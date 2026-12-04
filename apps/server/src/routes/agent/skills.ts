@@ -15,7 +15,10 @@ export default Router().get("/", validateFields({ directory: z.string().min(1).m
     const { name, description } = skill;
     const global = u.workspaceFile.isWithin(globalSkills, skill.filePath);
     if (global && bundledNames?.has(name) && !optionalBundledNames?.has(name)) return null;
-    const metadata = await u.readSkillMetadata(skill).catch(() => undefined);
+    const metadata = await u.readSkillMetadata(skill).catch(error => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
     return { name, displayName: (global ? displayNames.get(name) : undefined) ?? metadata?.displayName ?? name, description };
   }));
   res.set("Cache-Control", "no-store");

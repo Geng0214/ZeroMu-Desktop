@@ -8,6 +8,7 @@ import u from "@/utils";
 const planRequest = z.object({ directory: z.string().min(1).max(4096), sessionFile: z.string().regex(/^[\w-]+\.jsonl$/), active: z.boolean() });
 
 export default Router().post("/", validateFields(planRequest.shape), async (req, res) => {
+  u.mcpControl.assertAppRequest(req);
   const { directory, sessionFile, active } = planRequest.parse(req.body);
   const cwd = await u.workspace.resolveWorkspace(req, directory);
   const planMode = await u.agent.updateAgentSession(cwd, sessionFile, (history, running) => {
