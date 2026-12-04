@@ -101,7 +101,8 @@ export function usePanoramaCapture(source: () => string) {
       if (!controller.signal.aborted) showNodeError(error, "全景截图保存失败");
     } finally {
       if (!committed && workspace) {
-        const cleanup = await Promise.allSettled(pendingIds.map(id => workspace!.remove(`assets/${id}`, true)));
+        const mediaRoot = workspace.independentCanvasId ? "media" : "assets";
+        const cleanup = await Promise.allSettled(pendingIds.map(id => workspace!.remove(`${mediaRoot}/${id}`, true)));
         const failure = cleanup.find(result => result.status === "rejected" && result.reason?.response?.data?.data?.code !== "ENOENT");
         if (failure?.status === "rejected") showNodeError(failure.reason, "全景截图中断，临时图片清理失败");
       }

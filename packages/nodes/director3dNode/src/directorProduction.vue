@@ -10,7 +10,18 @@
       <p v-if="shotId !== (boundShot || '')" class="productionHint">对应镜头已更改，请先保存镜头绑定。</p>
       <p class="productionHint">参考保存为固定版本。动画视频使用所选方案的镜头轨道；准备生成节点后，在节点中选择实际模型能力并提交。</p>
       <p v-if="busy" role="status">正在保存或生成参考…</p>
-      <ul class="referenceRecords"><li v-for="item in references" :key="item.directorShotId"><strong>{{ item.name }} · {{ item.mediaType === 'video' ? '动画' : '截图' }}</strong><span>{{ context.shots.find(shot => shot.shotId === item.shotId)?.title || '原镜头' }} · {{ item.status === 'pending' ? '待完成' : item.stale ? '当前场景或机位已变化' : '参考一致' }}</span><div v-if="item.status === 'completed'"><el-button v-if="item.mediaType === 'image'" size="small" :disabled="busy" @click="prepare(item.directorShotId, 'image')">准备图片生成节点</el-button><el-button size="small" :disabled="busy" @click="prepare(item.directorShotId, 'video')">准备视频生成节点</el-button></div><el-button v-else size="small" :disabled="busy" @click="resume(item.directorShotId)">继续保存原参考</el-button></li></ul>
+      <ul class="referenceRecords">
+        <li v-for="item in references" :key="item.directorShotId">
+          <strong>{{ item.name }} · {{ item.mediaType === 'video' ? '动画' : '截图' }}</strong>
+          <span>{{ context.shots.find(shot => shot.shotId === item.shotId)?.title || '原镜头' }} · {{ item.status === 'pending' ? '待完成' : item.stale ? '当前场景或机位已变化' : '参考一致' }}</span>
+          <div v-if="item.status === 'completed'">
+            <el-button v-if="bridge?.view" size="small" :disabled="busy" @click="view(item.directorShotId)">回看机位</el-button>
+            <el-button v-if="item.mediaType === 'image'" size="small" :disabled="busy" @click="prepare(item.directorShotId, 'image')">准备图片生成节点</el-button>
+            <el-button size="small" :disabled="busy" @click="prepare(item.directorShotId, 'video')">准备视频生成节点</el-button>
+          </div>
+          <el-button v-else size="small" :disabled="busy" @click="resume(item.directorShotId)">继续保存原参考</el-button>
+        </li>
+      </ul>
       <p v-if="pendingJobs.length && !references.some(item => item.status === 'pending')" class="productionHint">有 {{ pendingJobs.length }} 条本机未完成记录，可继续原参考。</p><el-button v-for="job in pendingJobs.filter(job => !references.some(item => item.directorShotId === job.captureId))" :key="job.captureId" size="small" :disabled="busy" @click="resume(job.captureId)">继续未完成{{ job.mediaType === 'video' ? '视频' : '截图' }}</el-button>
     </template>
     <p v-if="error" class="productionError" role="alert">{{ error }}</p>
@@ -31,7 +42,8 @@ const anchorId = ref(""); const shotId = ref("");
 const boundShot = computed(() => context.value?.bindings.find(item => item.anchorId === anchorId.value)?.shotId);
 const bindingSaved = computed(() => !!shotId.value && shotId.value === boundShot.value);
 const state = computed(() => context.value?.states.find(item => item.anchorId === anchorId.value));
-const references = computed(() => (context.value?.references || []).filter(item => item.anchorId === anchorId.value).toReversed());
+const references = computed(() => (context.value?.references || []).filter(item =>
+  item.anchorId === anchorId.value || item.status === "completed" && !props.anchors.some(anchor => anchor.id === item.anchorId)).toReversed());
 let epoch = 0;
 let readPending = false;
 let disposed = false;
@@ -45,6 +57,7 @@ async function run(action: () => Promise<void>) { if (busy.value) return; workin
 function bind() { return run(async () => { await bridge?.bind(props.nodeId, anchorId.value, shotId.value || undefined); }); }
 function capture(mediaType: "image" | "video") { if (!boundShot.value || !state.value) return; const job: DirectorCaptureJob = { captureId: crypto.randomUUID(), createdAt: Date.now(), anchorId: anchorId.value, shotId: boundShot.value, stateHash: state.value.stateHash, mediaType }; return run(() => props.captureReference(job)); }
 function resume(id: string) { return run(() => props.resumeReference(id)); }
+function view(id: string) { return run(async () => { await bridge?.view?.(id); props.closeForGeneration(); }); }
 function prepare(id: string, type: "image" | "video") { return run(async () => { await bridge?.prepare(id, type); props.closeForGeneration(); }); }
 void load();
 onScopeDispose(() => { disposed = true; ++epoch; });

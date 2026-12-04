@@ -10,7 +10,7 @@ function conflict(error: unknown) {
 
 export default async function createCanvas(directory: string, signal?: AbortSignal, nodes: Node[] = []) {
   const files = useWorkspaceFiles(directory);
-  const { folder, folderCanvas } = await canvasLayout(directory);
+  const { folder, folderCanvas, recursive } = await canvasLayout(directory);
   const entries = (await files.list(folder, signal)).entries;
   let count = 0;
   let highestNumber = 0;
@@ -28,7 +28,7 @@ export default async function createCanvas(directory: string, signal?: AbortSign
   const flow = { nodes, edges: [], viewport: { x: 0, y: 0, zoom: 1 } };
   for (let number = Math.max(count, highestNumber) + 1; ; number++) {
     signal?.throwIfAborted();
-    const name = `无限画布${number}`;
+    const name = `${recursive ? '画布' : '无限画布'}${number}`;
     const diskText = JSON.stringify({ toonflowCanvas: true, ...flow });
     if (folderCanvas) {
       // 只清理由本次创建的文件夹；同名画布已存在时跳到下一个编号，绝不删除既有内容。

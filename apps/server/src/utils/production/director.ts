@@ -2,9 +2,10 @@ import { projectPath } from "@/utils/workspace/projectLayout";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { MediaGenerationRequest, MediaTaskSource } from "@toonflow/tools-scaffold/runtime";
-import type { ProductionOperation, ProjectRecord } from "./schema";
+import { previsSnapshotSchema, type ProductionOperation, type ProjectRecord } from "./schema";
 import { createVersion, readProjectFile, stableId, verifyVersion } from "./index";
 import { readProject } from "./format";
+import { directorNodeFilePaths, frozenPrevisDocument, readFrozenPrevisRenderHash, readPrevisDirector, stateForPrevis } from "./previsDirector";
 
 const digest = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 function fail(message: string, status = 409): never { throw Object.assign(new Error(message), { status }); }
@@ -13,39 +14,67 @@ const vector = z.strictObject({ x: coordinate, y: coordinate, z: coordinate });
 const anchorSchema = z.object({ id: z.string().min(1).max(256), name: z.string().max(80).optional(), time: z.number().finite().min(0).max(300).optional(), aspect: z.enum(["16:9", "9:16", "4:3", "1:1"]).optional(),
   camera: z.strictObject({ position: vector, fov: z.number().finite().min(10).max(120), near: z.number().finite().min(0.01).max(10), far: z.number().finite().min(20).max(10000) }), controls: z.strictObject({ target: vector }),
 });
+const directorNodeSchema = z.object({ id: z.string(), type: z.string(), data: z.record(z.string(), z.json()) });
 type DirectorRecord = ProjectRecord["directorShots"][number];
 type DirectorOperation = Extract<ProductionOperation, { type: "bindDirector" | "reserveDirectorCapture" | "finishDirectorCapture" }>;
+type VersionInput = Extract<ProductionOperation, { type: "createAssetVersion" }>;
 
-async function readDirector(directory: string, canvasId: string, nodeId: string) {
+async function readDirectorNode(directory: string, canvasId: string, nodeId: string) {
   const canvas = JSON.parse((await readProjectFile(directory, canvasId)).toString("utf8"));
   const node = canvas.toonflowCanvas === true && Array.isArray(canvas.nodes) ? canvas.nodes.find((node: { id?: string }) => node?.id === nodeId) : undefined;
-  if (!node || node.type !== "remote-director3dNode" || !node.data) fail("导演节点已失效，请重新打开画布", 404);
+  return directorNodeSchema.safeParse(node).data;
+}
+
+async function readDirector(directory: string, canvasId: string, nodeId: string) {
+  const node = await readDirectorNode(directory, canvasId, nodeId);
+  if (!node) fail("导演节点已失效，请重新打开画布", 404);
+  if (node.type === "remote-trumanMap" && !node.data.productionReferenceSource && !node.data.previsReferenceSource) {
+    return { kind: "previs" as const, node, ...await readPrevisDirector(directory, canvasId, node) };
+  }
+  if (node.type !== "remote-director3dNode") fail("导演节点已失效，请重新打开画布", 404);
   const anchors = z.array(anchorSchema).max(1000).parse(node.data.anchors || []);
-  const path = `assets/${nodeId}/model.json`;
-  if (node.data.modelPath !== path) return { node, anchors, document: undefined, documentHash: undefined };
+  const path = node.data.modelPath;
+  if (typeof path !== "string" || !directorNodeFilePaths(directory, canvasId, nodeId, "model.json").includes(path)) {
+    return { kind: "director" as const, node, anchors, document: undefined, documentHash: undefined, modelPath: undefined };
+  }
   const bytes = await readProjectFile(directory, path);
   const document = JSON.parse(bytes.toString("utf8"));
   if (document.version !== 1 || !document.scene || !Array.isArray(document.plans)) fail("导演场景文件不可读取，请保留原件并恢复", 422);
-  return { node, anchors, document, documentHash: digest(bytes) };
+  return { kind: "director" as const, node, anchors, document, documentHash: digest(bytes), modelPath: path };
 }
 
-function stateForAnchor(value: Awaited<ReturnType<typeof readDirector>>, anchorId: string) {
+function stateForAnchor(value: Extract<Awaited<ReturnType<typeof readDirector>>, { kind: "director" }>, anchorId: string) {
   const anchor = value.anchors.find(anchor => anchor.id === anchorId);
   if (!anchor) fail("机位已被移除，请重新选择机位", 404);
-  if (!value.document) fail("请先在导演台保存场景，再生成镜头参考");
+  if (!value.document || !value.modelPath) fail("请先在导演台保存场景，再生成镜头参考");
   const selectedPlanId = value.node.data.selectedPlanId as string | undefined;
   const plan = value.document.plans.find((plan: { id?: string }) => plan.id === selectedPlanId);
   const lighting = value.node.data.lighting ?? null;
   const settings = value.node.data.sceneSettings ?? null;
   const sceneHash = digest(JSON.stringify({ scene: value.document.scene, plan: plan ?? null, lighting, settings }));
-  const aspectName = anchor.aspect ?? value.node.data.aspectRatio ?? "16:9";
+  const aspectName = anchor.aspect ?? String(value.node.data.aspectRatio ?? "16:9");
   const [width, height] = String(aspectName).split(":").map(Number);
   if (!width || !height || !Number.isFinite(width / height)) fail("机位画幅无效", 422);
   const view = { camera: anchor.camera, controls: anchor.controls, time: anchor.time ?? 0, aspect: aspectName };
   const stateHash = digest(JSON.stringify({ sceneHash, view }));
   const focalLength = 35 / Math.max(width / height, 1) / (2 * Math.tan(anchor.camera.fov * Math.PI / 360));
   const snapshot = { anchor: { ...anchor, ...view }, aspect: width / height, focalLength, time: view.time, lighting, settings, selectedPlanId: plan?.id ?? null };
-  return { sceneHash, stateHash, snapshot, anchor, plan, modelPath: value.node.data.modelPath as string };
+  return { sceneHash, stateHash, snapshot, anchor, plan, modelPath: value.modelPath };
+}
+
+function prepareCaptureState(value: Awaited<ReturnType<typeof readDirector>>, operation: Extract<DirectorOperation, { type: "reserveDirectorCapture" }>): {
+  name?: string; stateHash: string; sceneHash: string; snapshot: DirectorRecord["cameraSnapshot"]; files: VersionInput["files"];
+  fileHashes?: string[]; details: VersionInput["details"];
+} {
+  if (value.kind === "previs") {
+    const state = stateForPrevis(value, operation.anchorId, operation.interval);
+    return { ...state, sceneHash: value.sceneHash, files: value.files, fileHashes: value.fileHashes, details: { sceneHash: value.sceneHash, previsScene: true } };
+  }
+  if (operation.interval) fail("导演台机位快照不接受镜头范围");
+  const state = stateForAnchor(value, operation.anchorId);
+  if (operation.mediaType === "video" && !state.plan) fail("动画视频参考需要先选择有效动画方案");
+  return { ...state, name: state.anchor.name, files: [{ path: state.modelPath, mimeType: "application/json" }], fileHashes: undefined,
+    details: { sceneHash: state.sceneHash, lighting: state.snapshot.lighting, settings: state.snapshot.settings } };
 }
 
 function captureFrom(project: ProjectRecord, id: string) {
@@ -63,29 +92,54 @@ export async function directorCapture(directory: string, captureId: string) {
   await verifyVersion(directory, sceneVersion);
   const file = sceneVersion.files.find(file => file.mimeType === "application/json");
   if (!file) fail("固定场景文件缺失", 422);
-  const modelDocument = JSON.parse((await readProjectFile(directory, file.path)).toString("utf8"));
+  const document = JSON.parse((await readProjectFile(directory, file.path)).toString("utf8"));
+  const snapshot = capture.source === "previs"
+    ? { ...previsSnapshotSchema.parse(capture.cameraSnapshot), sceneDocument: frozenPrevisDocument(document, sceneVersion) }
+    : { ...(capture.cameraSnapshot as object), modelDocument: document };
   const reference = project.assetVersions.find(version => version.versionId === capture.referenceVersionId);
   if (reference) await verifyVersion(directory, reference);
-  return { projectId: project.projectId, ...capture, snapshot: { ...(capture.cameraSnapshot as object), modelDocument }, file: reference?.files[0], referenceNodeId: stableId(captureId + ":referenceNode"), imageNodeId: stableId(captureId + ":imageNode"), videoNodeId: stableId(captureId + ":videoNode"), previewNodeId: stableId(captureId + ":previewNode") };
+  return { projectId: project.projectId, ...capture, snapshot, file: reference?.files[0], referenceNodeId: stableId(captureId + ":referenceNode"), imageNodeId: stableId(captureId + ":imageNode"), videoNodeId: stableId(captureId + ":videoNode"), previewNodeId: stableId(captureId + ":previewNode") };
 }
 
 export async function directorContext(directory: string, canvasId: string, nodeId: string) {
   const project = await readProject(directory);
-  if (!project) return { projectId: null, shots: [], bindings: [], states: [], references: [] };
+  if (!project) {
+    const node = await readDirectorNode(directory, canvasId, nodeId);
+    const previs = node?.type === "remote-trumanMap" && !node.data?.productionReferenceSource && !node.data?.previsReferenceSource
+      ? await readPrevisDirector(directory, canvasId, node) : undefined;
+    return { projectId: null, shots: [], bindings: [], states: [], references: [], ...(previs ? { previsTargets: previs.targets } : {}) };
+  }
   const value = await readDirector(directory, canvasId, nodeId);
-  const states = value.document ? value.anchors.map(anchor => { const state = stateForAnchor(value, anchor.id); return { anchorId: anchor.id, stateHash: state.stateHash }; }) : [];
-  const references = project.directorShots.filter(item => item.canvasId === canvasId && item.nodeId === nodeId).map(item => {
+  const states = value.kind === "director" && value.document ? value.anchors.map(anchor => { const state = stateForAnchor(value, anchor.id); return { anchorId: anchor.id, stateHash: state.stateHash }; }) : [];
+  const renderHashes = new Map<string, Promise<string | undefined>>();
+  const references = await Promise.all(project.directorShots.filter(item => item.canvasId === canvasId && item.nodeId === nodeId).map(async item => {
+    if (value.kind === "previs") {
+      const current = value.targets.find(target => target.anchorId === item.anchorId);
+      if (current?.intervals.some(interval => interval.stateHash === item.stateHash)) return { ...item, stale: false };
+      const snapshot = previsSnapshotSchema.safeParse(item.cameraSnapshot).data;
+      if (!snapshot || !current?.intervals.some(interval => interval.start === snapshot.start && interval.end === snapshot.end)) return { ...item, stale: true };
+      let renderHash = renderHashes.get(item.sceneVersionId);
+      if (!renderHash) {
+        const version = project.assetVersions.find(version => version.versionId === item.sceneVersionId);
+        if (!version) return { ...item, stale: true };
+        renderHash = readFrozenPrevisRenderHash(directory, version).catch(() => undefined);
+        renderHashes.set(item.sceneVersionId, renderHash);
+      }
+      return { ...item, stale: await renderHash !== value.renderHash };
+    }
     const current = states.find(state => state.anchorId === item.anchorId);
     return { ...item, stale: !current || current.stateHash !== item.stateHash };
-  });
+  }));
   return { projectId: project.projectId, revision: project.revision, shots: project.shots.filter(shot => !shot.archived).map(({ shotId, title, story, dialogue }) => ({ shotId, title, story, dialogue })),
-    bindings: project.directorBindings.filter(item => item.canvasId === canvasId && item.nodeId === nodeId), states, references };
+    bindings: project.directorBindings.filter(item => item.canvasId === canvasId && item.nodeId === nodeId), states, references,
+    ...(value.kind === "previs" ? { previsTargets: value.targets } : {}) };
 }
 
 export async function applyDirectorOperation(directory: string, project: ProjectRecord, operation: DirectorOperation): Promise<{ resultId?: string; unchanged?: boolean }> {
   if (operation.type === "bindDirector") {
     const value = await readDirector(directory, operation.canvasId, operation.nodeId);
-    if (!value.anchors.some(anchor => anchor.id === operation.anchorId)) fail("机位已失效，请重新选择", 404);
+    const anchors = value.kind === "previs" ? value.targets.map(target => target.anchorId) : value.anchors.map(anchor => anchor.id);
+    if (!anchors.includes(operation.anchorId) && operation.shotId) fail("机位已失效，请重新选择", 404);
     if (operation.shotId && !project.shots.some(shot => shot.shotId === operation.shotId && !shot.archived)) fail("镜头不存在或已归档", 404);
     const bindingId = stableId(JSON.stringify([project.projectId, operation.canvasId, operation.nodeId, operation.anchorId]));
     const old = project.directorBindings.find(item => item.bindingId === bindingId);
@@ -98,26 +152,31 @@ export async function applyDirectorOperation(directory: string, project: Project
     const old = project.directorShots.find(item => item.directorShotId === operation.captureId);
     if (old) {
       if (old.shotId !== operation.shotId || old.canvasId !== operation.canvasId || old.nodeId !== operation.nodeId || old.anchorId !== operation.anchorId || old.stateHash !== operation.stateHash || old.mediaType !== operation.mediaType || old.createdAt !== operation.createdAt) fail("同一机位快照编号已用于其他输入");
+      if (old.source === "previs") {
+        const snapshot = previsSnapshotSchema.parse(old.cameraSnapshot);
+        if (snapshot.start !== operation.interval?.start || snapshot.end !== operation.interval.end) fail("同一白模快照编号已用于其他时间范围");
+      } else if (operation.interval) fail("导演台机位快照不接受镜头范围");
       await verifyVersion(directory, project.assetVersions.find(version => version.versionId === old.sceneVersionId)!);
       return { resultId: old.directorShotId, unchanged: true };
     }
     const binding = project.directorBindings.find(item => item.canvasId === operation.canvasId && item.nodeId === operation.nodeId && item.anchorId === operation.anchorId && item.shotId === operation.shotId);
     if (!binding || !project.shots.some(shot => shot.shotId === binding.shotId && !shot.archived)) fail("机位对应镜头已变化，请重新读取绑定");
     const value = await readDirector(directory, operation.canvasId, operation.nodeId);
-    const state = stateForAnchor(value, operation.anchorId);
+    const source = value.kind === "previs" ? "previs" : undefined;
+    const state = prepareCaptureState(value, operation);
     if (state.stateHash !== operation.stateHash) fail("场景、方案或机位已变化，请重新读取后生成参考");
-    if (operation.mediaType === "video" && !state.plan) fail("动画视频参考需要先选择有效动画方案");
     const assetId = stableId(JSON.stringify([project.projectId, operation.canvasId, operation.nodeId, "scene"]));
     let asset = project.assets.find(item => item.assetId === assetId);
     if (!asset) { asset = { assetId, kind: "scene", name: `${String(value.node.data.label || '导演台').slice(0, 180)} · 场景`, versionIds: [] }; project.assets.push(asset); }
     let version = project.assetVersions.find(version => version.assetId === assetId && version.details.sceneHash === state.sceneHash);
     if (version) await verifyVersion(directory, version);
     else {
-      version = await createVersion(directory, { type: "createAssetVersion", assetId, files: [{ path: state.modelPath, mimeType: "application/json" }], text: "", description: "导演场景与动画方案快照", details: { sceneHash: state.sceneHash, lighting: state.snapshot.lighting, settings: state.snapshot.settings }, source: "director" }, { versionId: stableId(operation.captureId + ":scene"), createdAt: operation.createdAt, fileHash: value.documentHash });
+      version = await createVersion(directory, { type: "createAssetVersion", assetId, files: state.files, text: "", description: source ? "白模场景与引用模型快照" : "导演场景与动画方案快照", details: state.details, source: "director" },
+        { versionId: stableId(operation.captureId + ":scene"), createdAt: operation.createdAt, fileHash: value.kind === "director" ? value.documentHash : undefined, fileHashes: state.fileHashes });
       project.assetVersions.push(version); asset.versionIds.push(version.versionId);
     }
     asset.activeVersionId = version.versionId;
-    project.directorShots.push({ directorShotId: operation.captureId, shotId: operation.shotId, sceneVersionId: version.versionId, cameraSnapshot: state.snapshot, createdAt: operation.createdAt, canvasId: operation.canvasId, nodeId: operation.nodeId, anchorId: operation.anchorId, name: state.anchor.name || "机位", stateHash: state.stateHash, mediaType: operation.mediaType, status: "pending" });
+    project.directorShots.push({ directorShotId: operation.captureId, shotId: operation.shotId, sceneVersionId: version.versionId, cameraSnapshot: state.snapshot, createdAt: operation.createdAt, canvasId: operation.canvasId, nodeId: operation.nodeId, anchorId: operation.anchorId, name: state.name || "机位", stateHash: state.stateHash, mediaType: operation.mediaType, status: "pending", source });
     return { resultId: operation.captureId };
   }
   const capture = captureFrom(project, operation.captureId);
@@ -138,7 +197,8 @@ export async function applyDirectorOperation(directory: string, project: Project
   project.assetVersions.push(version); asset.versionIds.push(version.versionId); asset.activeVersionId = version.versionId;
   capture.referenceVersionId = version.versionId; capture.mediaSourcePath = operation.mediaPath; capture.mediaHash = operation.mediaHash; capture.status = "completed";
   const scene = project.assetVersions.find(version => version.versionId === capture.sceneVersionId)!;
-  const role = `导演参考:${capture.canvasId}:${capture.nodeId}:${capture.anchorId}`;
+  const role = capture.source === "previs" ? `白模参考:${stableId(JSON.stringify([capture.canvasId, capture.nodeId, capture.anchorId, capture.mediaType]))}`
+    : `导演参考:${capture.canvasId}:${capture.nodeId}:${capture.anchorId}`;
   shot.references = shot.references.filter(reference => reference.role !== role && reference.role !== role + ":场景");
   shot.references.push({ assetId, versionId: version.versionId, role }, { assetId: scene.assetId, versionId: scene.versionId, role: role + ":场景" });
   shot.directorShotId = capture.directorShotId;

@@ -1,6 +1,5 @@
-import { setLocaleFallback, t, translateMessage } from "@toonflow/server/i18n";
+import { t, translateMessage } from "@toonflow/server/i18n";
 import { redactCredentialText } from "@toonflow/server/media/credentialText";
-import { detectLocale, normalizeLocale } from "@toonflow/i18n";
 import { once } from "node:events";
 import { execFile } from "node:child_process";
 import { existsSync, writeAtomicSync } from "@toonflow/file";
@@ -14,6 +13,7 @@ import { showNativeSplash } from "@toonflow/startup";
 import Electrobun, { ApplicationMenu, BrowserWindow, PATHS, Screen, Utils, Updater } from "electrobun/main";
 import { parseInstallUrl } from "./protocol";
 import { claimWindowsInstance } from "./windowsInstance";
+import createWindowsTitleBar from "./windowsTitleBar";
 import { startLocalMedia } from "./localMedia";
 import saveFile, { selectSaveFile } from "./saveFile";
 import createWindowsUpdater, { confirmWindowsUpdateStartup, waitForWindowsUpdateCommit } from "./update/windowsUpdater";
@@ -130,8 +130,6 @@ async function start() {
       if (error.code !== "ENOENT") console.error("读取启动设置失败，使用默认启动动画：", error);
       return null;
     });
-    setLocaleFallback(() => normalizeLocale(startupSettings?.settings?.ui?.language)
-      ?? detectLocale([Intl.DateTimeFormat().resolvedOptions().locale]));
     if (process.platform === "darwin") {
       // ACT: WKWebView 的 Command 编辑快捷键由原生菜单角色交给当前响应者处理。
       ApplicationMenu.setApplicationMenu([
@@ -197,6 +195,8 @@ async function start() {
     if (localMedia) process.once("exit", localMedia.stop);
     const { initializeMcpRuntime } = await import("@toonflow/server/mcp");
     await initializeMcpRuntime(app, `http://127.0.0.1:${address.port}`, resolve(PATHS.VIEWS_FOLDER, "../mcp/stdio.js"));
+    const { startAutomations, stopAutomations } = await import("@toonflow/server/agent/automations");
+    startAutomations();
     console.log(`桌面服务：http://127.0.0.1:${address.port}`);
 
     const { workArea } = Screen.getPrimaryDisplay();
@@ -230,6 +230,8 @@ async function start() {
         y: workArea.y + Math.round((workArea.height - height) / 2),
       },
     });
+    const setTitleBarDark = process.platform === "win32" ? createWindowsTitleBar(mainWindow) : undefined;
+    setTitleBarDark?.(startupSettings?.settings?.homeTheme !== "light");
     // ACT: 两版 SDK 的全局事件不带 WebView ID，使用事件名后缀限定主窗口。
     Electrobun.events.on(`new-window-open-${mainWindow.webview.id}`, (event: { data: { detail: unknown } }) => {
       const detail = event.data.detail;
@@ -331,6 +333,7 @@ async function start() {
     }
     app.locals.desktop = {
       openUrl,
+      setTitleBarDark(dark) { if (!isClosing) setTitleBarDark?.(dark); },
       readClipboardText: Utils.clipboardReadText,
       writeClipboardText: Utils.clipboardWriteText,
       selectSaveFile: fileName => selectSaveFile(fileName, mainWindow.ptr),
@@ -422,7 +425,7 @@ async function start() {
       updater: process.platform === "win32" ? createWindowsUpdater(PATHS.RESOURCES_FOLDER, Utils as unknown as Parameters<typeof createWindowsUpdater>[1]) : Updater,
     } satisfies DesktopRuntime;
     if (process.platform === "win32") {
-      // ACT: Electrobun 2.0.1 未设置 Windows 窗口图标，复用构建产物中的应用 ICO。
+      // ACT: 复用构建产物中的应用 ICO 设置 Windows 窗口图标。
       const user32 = dlopen("user32.dll", {
         LoadImageW: { args: ["ptr", "ptr", "u32", "i32", "i32", "u32"], returns: "ptr" },
         SendMessageW: { args: ["ptr", "u32", "u64", "ptr"], returns: "ptr" },
@@ -452,6 +455,7 @@ async function start() {
     mainWindow.on("close", () => {
       isClosing = true;
       localMedia?.stop();
+      void stopAutomations();
       clearStartupTimers();
       deliverInstall = undefined;
       pendingInstalls.length = 0;

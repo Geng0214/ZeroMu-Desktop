@@ -63,9 +63,11 @@
         <p v-else class="localHint">本地检测分镜、提取关键帧与原音轨，结果直接生成到画布。</p>
         <div class="promptFooter">
           <el-select v-if="settings.aiEnabled" v-model="settings.aiModel" class="modelSelect" :loading="modelsLoading" :disabled="busy" filterable placeholder="选择语言模型" aria-label="拉片语言模型" noDataText="请先在设置中添加模型" placement="top-start" @visible-change="visible => visible && loadModels()">
-            <template #prefix><icon-sparkles :size="17" /></template>
+            <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
             <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-              <el-option v-for="item in provider.models" :key="item.modelId" :value="JSON.stringify([item.providerId, item.modelId])" :label="item.label" />
+              <el-option v-for="item in provider.models" :key="item.modelId" :value="JSON.stringify([item.providerId, item.modelId])" :label="item.label">
+                <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
+              </el-option>
             </el-option-group>
           </el-select>
           <span v-else class="localLabel"><icon-scissors :size="17" />本地分析</span>
@@ -86,6 +88,7 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
 import { computed, inject, nextTick, onScopeDispose, reactive, ref, shallowRef, watch } from "vue";
 import { IconMovie, IconPhoto, IconUpload, IconWaveSine, IconScissors, IconAdjustmentsHorizontal, IconSparkles, IconTransfer, IconMaximize, IconFileText, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
 import { ElMessage, ElSelect, ElOption, ElOptionGroup, ElButton, ElCard, ElCheckbox, ElPopover, ElInputNumber, ElSwitch, ElProgress } from "element-plus";

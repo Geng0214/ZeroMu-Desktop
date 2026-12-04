@@ -1,6 +1,7 @@
 import type { NodeFrameScope, NodeFrameState } from "./nodeFrameProtocol";
 import { sameNodeFrameScope } from "./nodeFrameProtocol";
 import useWorkspaceFiles from "./workspaceFiles";
+import { nodeMediaDirectory } from "@toonflow/nodes-scaffold/workspaceFiles";
 
 export type NodeFrameWorkspaceFiles = ReturnType<typeof useWorkspaceFiles>;
 
@@ -43,7 +44,9 @@ function fileRequest(value: unknown): FileRequest {
 function readablePaths(state: NodeFrameState) {
   const paths = new Set<string>();
   const textPath = (state.node.data as { textPath?: unknown }).textPath;
-  if (typeof textPath === "string" && (textPath === `references/nodes/${state.scope.nodeId}/content.md` || /^(?:assets\/production|references\/versions)\/[a-f0-9-]{36}\/reference\d+\.md$/i.test(textPath))) paths.add(textPath);
+  if (typeof textPath === "string" && (textPath === `references/nodes/${state.scope.nodeId}/content.md`
+    || state.scope.independentCanvasId && textPath === `assets/${state.scope.nodeId}/content.md`
+    || /^(?:assets\/production|references\/versions)\/[a-f0-9-]{36}\/reference\d+\.md$/i.test(textPath))) paths.add(textPath);
   const outputs = Object.values(state.node.data.outputs ?? {});
   const inputs = Object.values(state.inputs).flat();
   for (const item of [...inputs, ...outputs]) {
@@ -63,7 +66,8 @@ export function createNodeFrameFileOperations(
 ) {
   const { scope } = state;
   if (!/^[a-zA-Z0-9_-]{1,100}$/.test(scope.nodeId)) throw new Error("节点 ID 无效");
-  const ownDirectory = `assets/${scope.nodeId}`;
+  const ownDirectory = nodeMediaDirectory(undefined, scope.nodeId, false, !!scope.independentCanvasId);
+  const mediaRoot = scope.independentCanvasId ? "media" : "assets";
   const readGrants = readablePaths(state);
   const ensureCurrent = (signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -139,12 +143,12 @@ export function createNodeFrameFileOperations(
         return files.remove(own(request.path), request.recursive === true, signal);
       }
       case "files.mkdir": {
-        if (request.path === "assets") {
+        if (request.path === mediaRoot) {
           let pending = rootMkdirs.get(scope.directory);
           if (!pending) {
             // Shared initialization must survive one frame being evicted while peers still load.
             const sharedSignal = new AbortController().signal;
-            pending = retryBusy(() => files.mkdir("assets", sharedSignal), sharedSignal);
+            pending = retryBusy(() => files.mkdir(mediaRoot, sharedSignal), sharedSignal);
             rootMkdirs.set(scope.directory, pending);
             void pending.finally(() => { if (rootMkdirs.get(scope.directory) === pending) rootMkdirs.delete(scope.directory); }).catch(() => {});
           }

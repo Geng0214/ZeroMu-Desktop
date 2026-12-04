@@ -34,8 +34,11 @@
       <div class="inputContent"><slot name="input" /></div>
       <div class="inputActions">
         <el-select v-model="model" class="modelSelect" size="small" :loading="modelsLoading" filterable placeholder="选择模型" aria-label="生成模型" @visibleChange="$event && emit('loadModels')">
+          <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
           <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-            <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="JSON.stringify([item.providerId, item.modelId])" />
+            <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="JSON.stringify([item.providerId, item.modelId])">
+              <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
+            </el-option>
           </el-option-group>
         </el-select>
         <el-button class="sendButton" type="primary" round :disabled="generationEnabled === false || initializing || !prompt.trim() || !model" :title="generationEnabled === false ? '当前试运行已关闭生成' : undefined" aria-label="生成动画" @click="sendInstruction">
@@ -47,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
 import { computed } from "vue";
 import { ElButton, ElOption, ElOptionGroup, ElSelect } from "element-plus";
 import { IconLoader2, IconSparkles, IconMovie, IconCheck, IconAlertCircle, IconArrowBackUp } from "@tabler/icons-vue";
@@ -59,6 +63,7 @@ const emit = defineEmits<{ editInstruction: [value: string]; selectPlan: [id: st
 const prompt = defineModel<string>("prompt", { default: "" });
 const model = defineModel<string>("model", { default: "" });
 const modelGroups = computed(() => groupNodeModels(props.models));
+const selectedModel = computed(() => props.models.find(item => JSON.stringify([item.providerId, item.modelId]) === model.value));
 function sendInstruction() {
   if (props.initializing || !prompt.value.trim() || !model.value) return;
   emit("send");

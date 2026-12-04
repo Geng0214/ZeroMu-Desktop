@@ -2,7 +2,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { getBuiltinModels, getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
-import type { Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, type Api, type Context, type Model, type SimpleStreamOptions, type ThinkingLevelMap } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import conf from "@/utils/conf";
 import { orderByDefaultModel } from "@/utils/modelDefaults";
@@ -10,6 +10,7 @@ import { readReference } from "@/utils/media/generation";
 import modelContextLimits from "@/utils/ai/modelContextLimits";
 import { assertApiUrl } from "@/utils/conf/credentialSettings";
 import { credentialFetch } from "@/utils/conf/credentialFetch";
+import type { CredentialTransportFailure } from "@/utils/conf/credentialFetch";
 
 export { fetchProviderModels, providerModelCredentials } from "@/utils/ai/models";
 
@@ -24,7 +25,29 @@ export const providerSchema = z.object({
   })),
 });
 
-const builtinModels = getBuiltinProviders().flatMap(provider => getBuiltinModels(provider));
+const builtinModels: Model<Api>[] = getBuiltinProviders().flatMap(provider => getBuiltinModels(provider));
+
+export function getBuiltinModelCandidates(modelId: string) {
+  return builtinModels.filter(model => model.id === modelId);
+}
+
+export const nodeThinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+type NodeThinkingLevel = typeof nodeThinkingLevels[number];
+
+function getNodeModelReasoning(providerId: string, modelId: string, protocol: Api) {
+  const matches = getBuiltinModelCandidates(modelId).filter(candidate => candidate.api === protocol);
+  const exact = matches.find(candidate => candidate.provider === providerId);
+  const candidates = exact ? [exact] : matches;
+  const supported = candidates.map(candidate => candidate.reasoning ? getSupportedThinkingLevels(candidate) : []);
+  const reasoningLevels = candidates.length ? nodeThinkingLevels.filter(level => candidates.every((candidate, index) =>
+    supported[index]?.some(value => value === level) && candidate.thinkingLevelMap?.[level] === candidates[0]?.thinkingLevelMap?.[level]))
+    : ["off", "low", "medium", "high"] as const;
+  const thinkingLevelMap: ThinkingLevelMap = {};
+  for (const level of nodeThinkingLevels) {
+    thinkingLevelMap[level] = reasoningLevels.some(value => value === level) ? candidates[0]?.thinkingLevelMap?.[level] : null;
+  }
+  return { reasoningLevels, thinkingLevelMap, compat: exact?.compat };
+}
 
 export function getModelLimits(providerId: string, model: z.infer<typeof providerSchema>["models"][number]) {
   const limits = modelContextLimits.find(item => item.id === model.id)
@@ -33,7 +56,7 @@ export function getModelLimits(providerId: string, model: z.infer<typeof provide
   if (model.contextWindow != null && model.maxOutputTokens != null) {
     return { contextWindow: model.contextWindow, maxTokens: model.maxOutputTokens };
   }
-  const matches = builtinModels.filter(item => item.id === model.id);
+  const matches = getBuiltinModelCandidates(model.id);
   const exact = matches.find(item => item.provider === providerId);
   const candidates = exact ? [exact] : matches;
   // ACT: 只精确匹配 ID；跨供应商同名参数逐项一致才采用，不猜别名。
@@ -56,7 +79,8 @@ export function getConfiguredModel(providerId: string, modelId: string) {
   const baseUrl = new URL(provider.apiUrl);
   if (baseUrl.pathname === "/") baseUrl.pathname = "/v1";
   const limits = getModelLimits(providerId, model);
-  return { provider, model: { ...model, contextWindow: limits.contextWindow, maxOutputTokens: limits.maxTokens }, baseUrl: baseUrl.href.replace(/\/+$/, "") };
+  return { provider, model: { ...model, contextWindow: limits.contextWindow, maxOutputTokens: limits.maxTokens }, baseUrl: baseUrl.href.replace(/\/+$/, ""),
+    ...getNodeModelReasoning(providerId, model.id, provider.protocol) };
 }
 
 export function listAiModels() {
@@ -71,6 +95,7 @@ export function listAiModels() {
       return {
         providerId: provider.id, providerLabel: provider.label, protocol: provider.protocol, modelId: model.id, label: model.label,
         contextWindow: limits.contextWindow, maxOutputTokens: limits.maxTokens,
+        reasoningLevels: getNodeModelReasoning(provider.id, model.id, provider.protocol).reasoningLevels,
       };
     });
   }), () => "text", model => model);
@@ -82,9 +107,15 @@ const aiApis = {
   "anthropic-messages": anthropicMessagesApi(),
 };
 
-export function streamWithCredentials(provider: z.infer<typeof providerSchema>, model: Model<any>, context: Context, options?: SimpleStreamOptions) {
+export function streamWithCredentials(
+  provider: z.infer<typeof providerSchema>,
+  model: Model<any>,
+  context: Context,
+  options?: SimpleStreamOptions,
+  onTransportFailure?: (failure?: CredentialTransportFailure) => void,
+) {
   return aiApis[provider.protocol].streamSimple(model, context, {
-    ...options, apiKey: provider.apiKey, fetch: credentialFetch(provider.apiUrl, provider.apiKey), transport: "sse",
+    ...options, apiKey: provider.apiKey, fetch: credentialFetch(provider.apiUrl, provider.apiKey, fetch, onTransportFailure), transport: "sse",
   });
 }
 
@@ -134,18 +165,25 @@ export function streamAi(
   context: Context,
   signal: AbortSignal,
   references: Awaited<ReturnType<typeof readAiReferences>> = [],
+  thinkingLevel?: NodeThinkingLevel,
 ) {
   const { provider, model: configuredModel, baseUrl } = configured;
+  if (thinkingLevel && thinkingLevel !== "off" && !configured.reasoningLevels.some(level => level === thinkingLevel)) {
+    throw Object.assign(new Error("所选模型不支持此思考强度"), { status: 400 });
+  }
+  const reasoning = thinkingLevel && thinkingLevel !== "off" ? thinkingLevel : undefined;
   const model: Model<typeof provider.protocol> = {
     id: configuredModel.id, name: configuredModel.label, provider: "toonflow", api: provider.protocol, baseUrl,
-    reasoning: false, input: ["text", "image"],
+    reasoning: !!thinkingLevel && configured.reasoningLevels.length > 0,
+    ...(thinkingLevel ? { thinkingLevelMap: configured.thinkingLevelMap, compat: configured.compat } : {}), input: ["text", "image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: configuredModel.contextWindow,
     maxTokens: configuredModel.maxOutputTokens,
   };
   // ACT: 不按模型名预判附件能力；按供应商协议传递，是否支持由上游接口决定。
-  return streamWithCredentials(provider, model, context, {
-    signal,
+  let transportFailure: CredentialTransportFailure | undefined;
+  const stream = streamWithCredentials(provider, model, context, {
+    signal, reasoning,
     onPayload: references.length ? (payload) => {
       const body = payload as Record<string, unknown>;
       const field = provider.protocol === "openai-responses" ? "input" : "messages";
@@ -160,5 +198,13 @@ export function streamAi(
         ] }
         : message) };
     } : undefined,
-  });
+  }, failure => { transportFailure = failure; });
+  return {
+    stream,
+    getConnectionError(message: string) {
+      if (!transportFailure || signal.aborted || (message !== "Connection error." && message !== "Request timed out.")) return undefined;
+      const { host, detail } = transportFailure;
+      return new Error(`模型 API ${host} ${detail ?? (message === "Request timed out." ? "请求超时" : "未返回响应，请检查网络与 API 地址")}`);
+    },
+  };
 }

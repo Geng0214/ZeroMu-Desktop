@@ -29,10 +29,11 @@ import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import { Handle, Position, useNode, useVueFlow } from "@vue-flow/core";
 import { ElButton, ElCard } from "element-plus";
 import { IconRefresh, IconX } from "@tabler/icons-vue";
+import { getModelIcon, type ModelIconData } from "@toonflow/model-icons";
 import nodeSkeleton from "@toonflow/nodes-scaffold/nodeSkeleton";
 import savedNodeOutput from "./savedNodeOutput.vue";
 import { validateConnection, type NodeData } from "@toonflow/nodes-scaffold/connection";
-import { sameNodeFrameScope, type NodeFrameScope, type NodeFrameState } from "@/lib/nodeFrameProtocol";
+import { sameNodeFrameScope, type NodeFrameModels, type NodeFrameScope, type NodeFrameState } from "@/lib/nodeFrameProtocol";
 import { useNodeFrameAppearance } from "@/lib/nodeFrameAppearance";
 import { useNodeInputs } from "@toonflow/nodes-scaffold/nodeInputs";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
@@ -61,7 +62,7 @@ if (props.framePilot) {
 }
 const savedTextPath = computed(() => { const data = node.data as NodeData & { textPath?: unknown }; return typeof data.textPath === "string" ? data.textPath : undefined; });
 const production = useProductionStore();
-const getCanvas = inject<() => CanvasContext | undefined>("canvas");
+const getCanvas = inject<() => (CanvasContext & { folderCanvas?: boolean; independentCanvasId?: string }) | undefined>("canvas");
 const getDirectory = inject<() => string>("workspaceDirectory");
 const getNodeConfig = inject<(type: string) => Record<string, unknown>>("nodeConfig");
 const nodeInputs = useNodeInputs();
@@ -83,7 +84,7 @@ function currentFrameScope(): NodeFrameScope | undefined {
   try {
     const canvas = getCanvas?.();
     const directory = getDirectory?.();
-    return canvas && directory ? { directory, canvasId: canvas.id, nodeId: node.id, nodeType: node.type, sessionId: frameSessionId } : undefined;
+    return canvas && directory ? { directory, canvasId: canvas.id, folderCanvas: canvas.folderCanvas, independentCanvasId: canvas.independentCanvasId, nodeId: node.id, nodeType: node.type, sessionId: frameSessionId } : undefined;
   } catch { return; }
 }
 const frameState = computed<NodeFrameState | undefined>(() => {
@@ -102,7 +103,8 @@ async function operateFrame(action: string, payload: unknown, signal: AbortSigna
   if (action === "draft.get" || action === "draft.set" || action === "draft.remove") {
     signal.throwIfAborted();
     if (node.type !== "remote-textNode" || !initialFrameScope.value || !sameNodeFrameScope(currentFrameScope(), initialFrameScope.value)) throw new Error("文本草稿所属节点已切换");
-    const key = `toonflow.textDraft:${JSON.stringify([initialFrameScope.value.directory, `assets/${node.id}/content.md`])}`;
+    const canvasId = initialFrameScope.value.independentCanvasId;
+    const key = `toonflow.textDraft:${JSON.stringify([canvasId ?? initialFrameScope.value.directory, `${canvasId ? "media" : "assets"}/${node.id}/content.md`])}`;
     if (action === "draft.get") return localStorage.getItem(key);
     if (action === "draft.remove") return localStorage.removeItem(key);
     const value = (payload as { value?: unknown } | null)?.value;
@@ -114,7 +116,31 @@ async function operateFrame(action: string, payload: unknown, signal: AbortSigna
     const response = await fetch(action === "ai.models" ? "/api/ai/models" : "/api/ai/media/models", { signal, cache: "no-store" });
     const result = await response.json() as { code?: number; data?: unknown; message?: string };
     if (!response.ok || result.code !== 200 || !Array.isArray(result.data)) throw new Error(result.message || "节点模型列表读取失败");
-    return result.data;
+    const models = result.data as NodeFrameModels["models"];
+    const sources = new Map<string, { index: number; icon: ModelIconData }>();
+    const iconIndexes = models.map(model => {
+      const icon = getModelIcon(model.modelId, model.label);
+      if (!icon) return -1;
+      const found = sources.get(icon.src);
+      if (found) return found.index;
+      const index = sources.size;
+      sources.set(icon.src, { index, icon });
+      return index;
+    });
+    // 仅把本次模型列表需要的本机图标带进无同源权限的节点帧，重复品牌共享一份 SVG。
+    const icons = await Promise.all([...sources.values()].map(async ({ icon }) => {
+      const url = new URL(icon.src, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      try {
+        const asset = await fetch(url, { signal });
+        if (!asset.ok || !asset.headers.get("Content-Type")?.startsWith("image/svg+xml")) return;
+        const svg = await asset.text();
+        if (svg.length <= 32768) return { ...icon, src: `data:image/svg+xml,${encodeURIComponent(svg)}` };
+      } catch {
+        signal.throwIfAborted();
+      }
+    }));
+    return { models, iconIndexes, icons } satisfies NodeFrameModels;
   }
   if (action === "node.disconnect") {
     signal.throwIfAborted();
@@ -136,7 +162,7 @@ async function operateFrame(action: string, payload: unknown, signal: AbortSigna
   if (Object.keys(next).some(key => key === "__proto__" || key === "constructor" || key === "prototype")) throw new Error("节点状态字段无效");
   for (const key of Object.keys(node.data)) if (!(key in next)) delete (node.data as Record<string, unknown>)[key];
   Object.assign(node.data, next);
-  if (node.type === "remote-textNode" && (node.data as NodeData & { textPath?: string }).textPath === `assets/${node.id}/content.md` && node.data.outputs) {
+  if (node.type === "remote-textNode" && (node.data as NodeData & { textPath?: string }).textPath === `${current.independentCanvasId ? "media" : "assets"}/${node.id}/content.md` && node.data.outputs) {
     Object.defineProperty(node.data.outputs, "toJSON", { value: () => ({}), configurable: true });
   }
   acceptedData = JSON.stringify(node.data);

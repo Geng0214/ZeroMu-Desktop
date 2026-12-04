@@ -1,9 +1,9 @@
 @use "./lightTheme";
 @use "./indexTheme";
 @use "./accentTheme";
+@use "./typography";
 
 html:root {
-  --app-font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
   --app-gutter: clamp(12px, 2vw, 32px);
   // 自定义卡片与控件也使用这些变量；保留圆形手柄/状态点，避免覆盖组件的功能形状。
   --ui-radius: 8px;
@@ -73,18 +73,8 @@ body,
 
 html {
   height: 100%;
-  font-family: var(--app-font-family);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-}
-
-body {
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-button, input, select, textarea {
-  font-family: inherit;
 }
 
 *, *::before, *::after {

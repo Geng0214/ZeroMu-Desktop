@@ -13,8 +13,10 @@
     "./nodeInputs": "./src/nodeInputs.ts",
     "./utils": "./src/nodeInputs.ts",
     "./nodeEvent": "./src/nodeEvent.ts",
+    "./nodeDocument": "./src/nodeDocument.ts",
     "./nodeAi": "./src/nodeAi.ts",
     "./modelCache": "./src/modelCache.ts",
+    "./modelIcon": "./src/modelIcon.ts",
     "./nodeFfmpeg": "./src/nodeFfmpeg.ts",
     "./directorProduction": "./src/directorProduction.ts",
     "./workspaceFiles": "./src/workspaceFiles.ts",
@@ -35,6 +37,7 @@
   "dependencies": {
     "@toonflow/file": "workspace:*",
     "@toonflow/ffmpeg": "workspace:*",
+    "@toonflow/model-icons": "workspace:*",
     "@earendil-works/pi-agent-core": "0.85.1",
     "@earendil-works/pi-ai": "0.85.1",
     "@tabler/icons-vue": "^3.46.0",

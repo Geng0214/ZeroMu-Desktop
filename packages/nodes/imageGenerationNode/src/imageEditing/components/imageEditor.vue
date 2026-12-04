@@ -342,7 +342,7 @@ async function saveMark() {
   } catch (error) {
     if (!controller.signal.aborted) showNodeError(error, "标记保存失败");
   } finally {
-    if (!committed && workspace) await workspace.remove(`assets/${id}`, true).catch(error => {
+    if (!committed && workspace) await workspace.remove(`${workspace.independentCanvasId ? "media" : "assets"}/${id}`, true).catch(error => {
       if (error?.response?.data?.data?.code !== "ENOENT") showNodeError(error, "标记临时文件清理失败");
     });
     operation = undefined;
@@ -359,6 +359,7 @@ async function createInpaint(input: InpaintDraftInput, signal: AbortSignal) {
   const controller = operation = new AbortController();
   const requestSignal = AbortSignal.any([signal, controller.signal]);
   const nodeId = crypto.randomUUID();
+  const nodeDirectory = `${workspace.independentCanvasId ? "media" : "assets"}/${nodeId}`;
   busy.value = true;
   let committed = false;
   let canvas: HTMLCanvasElement | undefined;
@@ -378,7 +379,7 @@ async function createInpaint(input: InpaintDraftInput, signal: AbortSignal) {
     const mask = await uploadNodeFile(workspace, nodeId, await toFile(layer));
     requestSignal.throwIfAborted();
     // ACT: 编辑素材放入子目录，避免混入只扫描节点目录顶层的生成历史。
-    const directory = `assets/${nodeId}/inpaint`;
+    const directory = `${nodeDirectory}/inpaint`;
     await workspace.mkdir(directory);
     const paths = [original, guide, mask].map(path => `${directory}/${path.split("/").at(-1)}`);
     for (const [index, path] of [original, guide, mask].entries()) {
@@ -397,7 +398,7 @@ async function createInpaint(input: InpaintDraftInput, signal: AbortSignal) {
     return result;
   } finally {
     if (canvas) canvas.width = canvas.height = 0;
-    if (!committed) await workspace.remove(`assets/${nodeId}`, true).catch(error => {
+    if (!committed) await workspace.remove(nodeDirectory, true).catch(error => {
       if (error?.response?.data?.data?.code !== "ENOENT") showNodeError(error, "重绘临时文件清理失败");
     });
     operation = undefined;

@@ -8,8 +8,7 @@ import desktopRequest from "@/lib/desktop";
 import localRequest from "@/lib/localRequest";
 import initializePlugins from "@/utils/plugins/initialize";
 import { setToolConfigWorkerPath } from "@/utils/plugins/toolProcess";
-import { languageRequest, resolveRequestLocale, runWithLocale, setLocaleFallback, translateError, translateMessage } from "@/lib/i18n";
-import { detectLocale, normalizeLocale } from "@toonflow/i18n";
+import { languageRequest, translateError, translateMessage } from "@/lib/i18n";
 import { z } from "zod";
 
 
@@ -35,9 +34,7 @@ export async function createApp({
   // conf 由下方的路由动态加载，必须先确定整个进程共用的数据目录。
   if (dataDirectory) process.env.TOONFLOW_DATA_DIR = resolve(dataDirectory);
   setToolConfigWorkerPath(toolConfigWorkerPath);
-  const { default: conf } = await import("@/utils/conf");
-  setLocaleFallback(() => normalizeLocale((conf.get("settings", {}).ui as { language?: unknown } | undefined)?.language)
-    ?? detectLocale([Intl.DateTimeFormat().resolvedOptions().locale]));
+  await import("@/utils/conf");
   if (dataDirectory && toolsRoot)
     await initializePlugins(resolve(dataDirectory, "tools"), toolsRoot, /^[a-z][a-zA-Z0-9]*\.tool\.js$/, pluginRevision);
   if (dataDirectory && nodesRoot) await initializePlugins(resolve(dataDirectory, "nodes"), nodesRoot, /^[a-z][a-zA-Z0-9]*\.umd\.js$/, pluginRevision);
@@ -79,7 +76,6 @@ export async function createApp({
     import("@/utils/mcp/resources"),
   ]);
   app.use("/mcp", createMcpRouter({ getTools: getMcpTools, authorize: authorizeMcp, resources: skillResources,
-    runInRequest: (request, operation) => runWithLocale(resolveRequestLocale(request.get("accept-language")), operation),
     translate: translateMessage,
     translateError,
   }));

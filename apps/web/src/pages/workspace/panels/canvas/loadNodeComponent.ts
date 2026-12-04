@@ -1,14 +1,29 @@
 import type { NodeTypesObject } from "@vue-flow/core";
+import * as vueRuntime from "vue";
+import * as vueFlowRuntime from "@vue-flow/core";
+import * as elementPlusRuntime from "element-plus";
+import { modelIcon } from "@toonflow/model-icons";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 
 type NodeComponent = Exclude<NodeTypesObject[string], string>;
 
 const components = new Map<string, NodeComponent>();
 const requests = new Map<string, Promise<NodeComponent>>();
+const nodeHost = {
+  vue: vueRuntime, vueFlow: vueFlowRuntime, elementPlus: elementPlusRuntime,
+  modelIcons: { modelIcon },
+  ai: {
+    runAgentLoop: (...args: Parameters<typeof import("@earendil-works/pi-agent-core")["runAgentLoop"]>) =>
+      import("@earendil-works/pi-agent-core").then(({ runAgentLoop }) => runAgentLoop(...args)),
+    createAssistantMessageEventStream,
+  },
+};
 
 export function loadNodeComponent(name: string, url: string, force = false): Promise<NodeComponent> {
   const pending = requests.get(name);
   if (pending) return pending;
-  const nodeWindow = window as typeof window & { toonflowNodes?: NodeTypesObject };
+  const nodeWindow = window as typeof window & { toonflowNodes?: NodeTypesObject; toonflowNodeHost?: typeof nodeHost };
+  nodeWindow.toonflowNodeHost ??= nodeHost;
   const cached = components.get(name) ?? (Object.hasOwn(nodeWindow.toonflowNodes ?? {}, name) ? nodeWindow.toonflowNodes?.[name] : undefined);
   if (!force && cached && (typeof cached === "object" || typeof cached === "function")) {
     components.set(name, cached);

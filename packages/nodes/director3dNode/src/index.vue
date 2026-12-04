@@ -129,7 +129,7 @@ async function loadModel() {
     const { modelPath, modelSnapshot } = data.value;
     if (!modelPath && !modelSnapshot) return;
     const workspaceFiles = files.getWorkspaceFiles();
-    if (modelPath && modelPath !== getModelPath()) throw new Error("导演台模型文件路径无效");
+    if (modelPath && modelPath !== getModelPath() && !(workspaceFiles.independentCanvasId && modelPath === `assets/${node.id}/model.json`)) throw new Error("导演台模型文件路径无效");
     const value = modelDocumentSchema.parse(modelSnapshot ?? await workspaceFiles.readJson(modelPath!));
     if (disposed) return;
     // 复制、跨画布粘贴时只传递一次快照，写入新节点目录成功后才移除快照。
@@ -239,6 +239,7 @@ async function exportToCanvas(kind: "image" | "video", key: string, aspect: numb
   let uploadStarted = false;
   let stopWatching = () => {};
   let workspaceFiles: ReturnType<typeof files.getWorkspaceFiles> | undefined;
+  let outputDirectory = "";
   function addExportNode(label: string) {
     const width = 240 * aspect + 18;
     const x = node.computedPosition.x + (node.dimensions.width || 320) + 80;
@@ -267,6 +268,7 @@ async function exportToCanvas(kind: "image" | "video", key: string, aspect: numb
     exportController.signal.throwIfAborted();
     if (discarded) return;
     uploadStarted = true;
+    outputDirectory = mediaFiles.nodeDirectory(id);
     const path = await mediaFiles.uploadFile(id, file);
     exportController.signal.throwIfAborted();
     if (discarded) return;
@@ -286,7 +288,7 @@ async function exportToCanvas(kind: "image" | "video", key: string, aspect: numb
     stopWatching();
     if (exportNode) delete exportNode.data.exportProgress;
     if (uploadStarted && !committed) {
-      try { await workspaceFiles!.remove(`assets/${id}`, true); }
+      try { await workspaceFiles!.remove(outputDirectory, true); }
       catch (cleanupError) {
         const code = (cleanupError as { response?: { data?: { data?: { code?: string } } } })?.response?.data?.data?.code;
         if (!disposed && code !== "ENOENT") ElMessage.error("导出中断，临时素材清理失败");

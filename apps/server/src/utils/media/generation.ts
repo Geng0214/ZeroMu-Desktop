@@ -6,6 +6,7 @@ import { join, relative } from "node:path";
 import { mediaProviders, type Provider } from "@toonflow/providers";
 import type { GeneratedMedia, MediaGenerationRequest, MediaModel, MediaReference } from "@toonflow/tools-scaffold/runtime";
 import { projectPath } from "@/utils/workspace/projectLayout";
+import { assertNativeCanvasIdentity, getNativeCanvasLocation } from "@/utils/workspace/canvases";
 import conf from "@/utils/conf";
 import { orderByDefaultModel } from "@/utils/modelDefaults";
 import { getMediaProvider, getMediaProviderApiKey, listMediaProviders, loadMediaProviderSource } from "@/utils/media/provider";
@@ -161,6 +162,7 @@ async function assetBytes(asset: MediaAsset, mediaType: "image" | "video" | "aud
 }
 
 export interface GenerationRecovery {
+  canvas?: NonNullable<Awaited<ReturnType<typeof getNativeCanvasLocation>>>;
   onUsage?: ProviderTools["reportUsage"];
   validateCapabilities?: boolean;
   onGenerating?: () => Promise<void>;
@@ -212,6 +214,7 @@ export async function generateMedia(
   signal?: AbortSignal,
   recovery: GenerationRecovery = {},
 ): Promise<GeneratedMedia[]> {
+  if (recovery.canvas) await assertNativeCanvasIdentity(cwd, recovery.canvas.canvasId, recovery.canvas.identity);
   const directory = await realpath(cwd);
   // 持久任务在创建记录时保护参考目录，运行表阻止清理；直接调用仍在登记前检查工作区锁。
   const release = recovery.task ? undefined : lockWorkspaceFiles([join(directory, projectPath(directory, "studioReferences"))]);
@@ -242,7 +245,8 @@ async function generateMediaFiles(
   signal: AbortSignal | undefined, recovery: GenerationRecovery,
 ): Promise<GeneratedMedia[]> {
   signal?.throwIfAborted();
-  const outputDirectory = request.outputDirectory ?? "assets/generated";
+  const canvas = recovery.canvas ?? await getNativeCanvasLocation(directory);
+  const outputDirectory = request.outputDirectory ?? (canvas ? "media/generated" : "assets/generated");
   await resolveWorkspacePath(directory, outputDirectory, true);
   await assertProductionWrite(directory, [outputDirectory]);
   const result: GeneratedMedia[] = [];
@@ -261,10 +265,12 @@ async function generateMediaFiles(
       const release = lockWorkspaceFiles([output.path]);
       let item: GeneratedMedia;
       try {
+        if (canvas) await assertNativeCanvasIdentity(directory, canvas.canvasId, canvas.identity);
         await mkdir(output.path, { recursive: true });
         const sequence = String(await nextAssetIndex(output.path, mediaType)).padStart(2, "0");
         const file = join(outputDirectory, `${mediaType}-${sequence}.${mediaExtensions[mimeType]}`);
         const { path } = await resolveWorkspacePath(directory, file);
+        if (canvas) await assertNativeCanvasIdentity(directory, canvas.canvasId, canvas.identity);
         await writeWorkspaceFile(path, bytes, true);
         item = { path: relative(directory, path).replace(/\\/g, "/"), mimeType, mediaType, contentHash: createHash("sha256").update(bytes).digest("hex") };
         result.push(item);
@@ -297,7 +303,9 @@ async function generateMediaFiles(
       const firstFrame = request.firstFrame ? await readReference(directory, request.firstFrame, "image", signal) : undefined;
       const lastFrame = request.lastFrame ? await readReference(directory, request.lastFrame, "image", signal) : undefined;
       signal?.throwIfAborted();
+      if (canvas) await assertNativeCanvasIdentity(directory, canvas.canvasId, canvas.identity);
       await recovery.onGenerating?.();
+      if (canvas) await assertNativeCanvasIdentity(directory, canvas.canvasId, canvas.identity);
       const assets = mediaType === "audio"
         ? await provider.generateAudio!({
           model: request.modelId, text: request.prompt, audios,

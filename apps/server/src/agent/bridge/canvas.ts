@@ -1,12 +1,23 @@
-import { canvasOperations } from "@toonflow/tool-canvas/runtime";
+import { canvasOperations, isNodeToolAllowed, nodeToolPermissionsSchema } from "@toonflow/tool-canvas/runtime";
 import type { CanvasInfo, CanvasContext } from "@toonflow/tools-scaffold/runtime";
 import type { AgentEvent } from "@/agent/runtime/types";
+import conf from "@/utils/conf";
 
 type CanvasResult = { result?: unknown; error?: string };
 type PendingCall = { cwd: string; finish(response: CanvasResult): void };
 
 // ACT: 回传仅在当前 Server 进程存活期间有效；多进程部署需共享请求通道。
 const pendingCalls = new Map<string, PendingCall>();
+
+export function getAgentNodeToolPermissions() {
+  return nodeToolPermissionsSchema.parse(conf.get("settings", {}).agentNodeTools ?? {});
+}
+
+export function assertAgentNodeToolAllowed(name: string) {
+  if (!isNodeToolAllowed(name, getAgentNodeToolPermissions())) {
+    throw new Error(`节点函数 ${name} 已停用，请在创作 Agent 的节点工具控制中调整权限`);
+  }
+}
 
 export function createCanvasContext(cwd: string, canvas: CanvasInfo, send: (event: Extract<AgentEvent, { type: "canvasCall" }>) => void) {
   const activeCalls = new Set<string>();
@@ -22,6 +33,7 @@ export function createCanvasContext(cwd: string, canvas: CanvasInfo, send: (even
         const operation = canvasOperations.find(item => item.name === request.name);
         if (!operation) throw new Error("画布操作不存在");
         const args = operation.parameters.parse(request.args);
+        if (operation.name === "nodeTools" && "name" in args && typeof args.name === "string") assertAgentNodeToolAllowed(args.name);
         const callId = crypto.randomUUID();
         return new Promise((resolve, reject) => {
           const finish = ({ result, error }: CanvasResult) => {

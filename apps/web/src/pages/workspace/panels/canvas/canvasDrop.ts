@@ -26,9 +26,15 @@ export function isCanvasFileDrag(event: DragEvent) {
   return event.dataTransfer?.types.some(type => type === assetDragType || type === "Files") ?? false;
 }
 
+export async function readCanvasLibraryFile(directory: string, path: string, signal: AbortSignal) {
+  const { data } = await assetClient.get<Blob>("/api/assets/read", { params: { directory, path }, responseType: "blob", signal });
+  return new File([data], path.split("/").pop()!, { type: data.type });
+}
+
 type CanvasFileContext = {
   directory: string;
   canvasId: string;
+  independentCanvasId?: string;
   availableNodes: { type: string }[];
   signal: AbortSignal;
   flow: Pick<ReturnType<typeof useVueFlow>, "addNodes" | "screenToFlowCoordinate">;
@@ -46,8 +52,7 @@ export async function dropCanvasFiles(event: DragEvent, context: CanvasFileConte
     if (payload) {
       const { path, directory } = JSON.parse(payload);
       if (typeof path !== "string" || typeof directory !== "string" || !directory) throw new Error("素材拖拽信息已失效，请重新选择");
-      const { data } = await assetClient.get<Blob>("/api/assets/read", { params: { directory, path }, responseType: "blob", signal });
-      droppedFiles = [new File([data], path.split("/").pop()!, { type: data.type })];
+      droppedFiles = [await readCanvasLibraryFile(directory, path, signal)];
     }
     await importCanvasFiles(droppedFiles, position, context);
   } catch (error) {
@@ -57,7 +62,7 @@ export async function dropCanvasFiles(event: DragEvent, context: CanvasFileConte
 
 export async function importCanvasFiles(droppedFiles: File[], position: { x: number; y: number }, context: CanvasFileContext) {
   const { signal, flow, availableNodes } = context;
-  const files = useWorkspaceFiles(context.directory);
+  const files = useWorkspaceFiles(context.directory, context.independentCanvasId);
   for (const [index, file] of droppedFiles.entries()) {
     if (signal.aborted) break;
     const id = crypto.randomUUID();

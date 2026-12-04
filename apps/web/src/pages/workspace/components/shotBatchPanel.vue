@@ -12,7 +12,14 @@
             <div class="entryFields">
               <label>镜头<select v-model="entry.shotId" aria-label="镜头"><option v-for="shot in shots" :key="shot.shotId" :value="shot.shotId">{{ shot.title }}</option></select></label>
               <label>媒体类型<select v-model="entry.mediaType" aria-label="媒体类型" @change="resetModel(entry)"><option value="image">图片</option><option value="video">视频</option><option value="audio">音频</option></select></label>
-              <label class="wideField">生成模型<select :value="modelKey(entry)" aria-label="生成模型" @change="chooseModel(entry, ($event.target as HTMLSelectElement).value)"><option value="">选择模型</option><option v-for="model in models.filter(model => model.type === entry.mediaType)" :key="JSON.stringify([model.providerId, model.modelId])" :value="JSON.stringify([model.providerId, model.modelId])">{{ model.providerLabel }} / {{ model.label }}</option></select></label>
+              <label class="wideField">生成模型
+                <el-select :modelValue="modelKey(entry)" aria-label="生成模型" placeholder="选择模型" clearable @update:modelValue="(value: string) => chooseModel(entry, value ?? '')">
+                  <template v-if="entry.request.modelId" #prefix><modelIcon :model="entry.request.modelId" :label="modelFor(entry)?.label" aria-hidden="true" /></template>
+                  <el-option v-for="model in models.filter(model => model.type === entry.mediaType)" :key="JSON.stringify([model.providerId, model.modelId])" :value="JSON.stringify([model.providerId, model.modelId])" :label="`${model.providerLabel} / ${model.label}`">
+                    <modelIcon class="optionIcon" :model="model.modelId" :label="model.label" aria-hidden="true" /><span>{{ model.providerLabel }} / {{ model.label }}</span>
+                  </el-option>
+                </el-select>
+              </label>
               <label class="wideField">{{ entry.mediaType === 'audio' ? '朗读文本' : '生成提示词' }}<textarea v-model="entry.request.prompt" rows="3" maxlength="100000" required /></label>
               <template v-if="modelFor(entry)">
                 <label v-if="entry.mediaType === 'image'">数量<input v-model.number="entry.request.n" type="number" min="1" :max="modelFor(entry)?.maxImageCount || 1" :disabled="!modelFor(entry)?.maxImageCount" required /></label>
@@ -52,6 +59,7 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/model-icons";
 import { computed, onScopeDispose, reactive, ref, watch } from "vue";
 import axios from "axios";
 import { getMediaCapabilityError, type MediaModel, type MediaGenerationRequest } from "@toonflow/tools-scaffold/runtime";

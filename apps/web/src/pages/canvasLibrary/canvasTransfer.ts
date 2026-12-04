@@ -1,7 +1,7 @@
 import type { FlowExportObject } from '@vue-flow/core';
 import useWorkspaceFiles from '@/lib/workspaceFiles';
 import saveFile from '@/lib/saveFile';
-import { legacyProjectAssets, projectLayoutVersion } from '@/lib/projectPaths';
+import { legacyProjectAssets, projectLayoutVersion, toonflowLayoutVersion } from '@/lib/projectPaths';
 import { canvasFolderOf, isFolderCanvasId, writeCanvasInfo, canvasNameOf } from '@/pages/workspace/canvasFile';
 
 export type CanvasDocument = FlowExportObject & { toonflowCanvas: true; bundledAssets?: { path: string; base64: string }[] };
@@ -20,11 +20,22 @@ export function validCanvasName(value: string) {
     && !/[. ]$/.test(value.trim()) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value.trim());
 }
 
+export function canvasNameKey(name: string) {
+  return name.trim().normalize('NFC').toLowerCase();
+}
+
+export function canvasTrashFolder(version: number) {
+  return version === toonflowLayoutVersion ? ".agent/zeromu/trash" : version >= 3 ? "data/trash" : "zeromuTrash";
+}
+
 // 回收文件随工作空间保存；移动失败时保留原画布。v4 文件夹画布整文件夹移入。
 export async function trashCanvasFile(files: ReturnType<typeof useWorkspaceFiles>, path: string) {
-  const folder = await projectLayoutVersion(files.getDirectory()) >= 3 ? "data/trash" : "zeromuTrash";
+  const version = await projectLayoutVersion(files.getDirectory());
+  const toonflowLayout = version === toonflowLayoutVersion;
+  const folder = canvasTrashFolder(version);
+  const folderCanvas = (version === 4 || version === 5) && isFolderCanvasId(path);
   // ACT: 保留原画布名和删除时间，便于在文件夹里直接辨认；同名同分钟时追加序号。
-  const base = canvasNameOf(path) || "画布";
+  const base = canvasNameOf(path, folderCanvas) || "画布";
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, "0");
   const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${now.getDate()}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
@@ -32,10 +43,11 @@ export async function trashCanvasFile(files: ReturnType<typeof useWorkspaceFiles
     if (cause.response?.data?.data?.code !== "EEXIST") throw cause;
   });
   const used = new Set((await files.list(folder)).entries.map(item => item.name));
-  let name = `${base}_${stamp}`;
-  for (let index = 2; used.has(name); index++) name = `${base}_${stamp}（${index}）`;
+  const extension = toonflowLayout ? ".json" : "";
+  let name = `${base}_${stamp}${extension}`;
+  for (let index = 2; used.has(name); index++) name = `${base}_${stamp}（${index}）${extension}`;
   const target = `${folder}/${name}`;
-  await files.rename(isFolderCanvasId(path) ? canvasFolderOf(path) : path, target);
+  await files.rename(folderCanvas ? canvasFolderOf(path) : path, target);
   return target;
 }
 
@@ -75,8 +87,8 @@ async function bundleCanvas(directory: string, path: string) {
 }
 
 // 写入画布目标：v4 文件夹画布建文件夹并补信息文件，平铺画布直接写 JSON。
-async function saveCanvasDocument(files: ReturnType<typeof useWorkspaceFiles>, target: string, canvas: CanvasDocument) {
-  if (!isFolderCanvasId(target)) {
+async function saveCanvasDocument(files: ReturnType<typeof useWorkspaceFiles>, target: string, canvas: CanvasDocument, folderCanvas: boolean) {
+  if (!folderCanvas) {
     await files.writeJson(target, JSON.parse(JSON.stringify(canvas)), true);
     return;
   }
@@ -85,9 +97,9 @@ async function saveCanvasDocument(files: ReturnType<typeof useWorkspaceFiles>, t
   await writeCanvasInfo(files, target, { nodeCount: canvas.nodes.length, edgeCount: canvas.edges.length });
 }
 
-export async function exportCanvas(directory: string, path: string) {
+export async function exportCanvas(directory: string, path: string, fileName: string) {
   const data = await bundleCanvas(directory, path);
-  await saveFile(new Blob([JSON.stringify(data)], { type: "application/json" }), path.split("/").at(-1)!);
+  await saveFile(new Blob([JSON.stringify(data)], { type: "application/json" }), fileName);
 }
 
 export async function copyCanvasFile(directory: string, source: string, target: string) {
@@ -124,7 +136,7 @@ async function importBundledToCanvasMedia(
       paths.set(item.path, targetPath);
     }
     const imported = JSON.parse(JSON.stringify(canvas, (_key, value) => typeof value === 'string' ? paths.get(value) ?? nodeIds.get(value) ?? value : value)) as CanvasDocument;
-    await saveCanvasDocument(files, target, imported);
+    await saveCanvasDocument(files, target, imported, true);
   } catch (error) {
     await files.remove(mediaRoot, true).catch(cleanupError => console.warn('导入素材清理失败', cleanupError));
     throw error;
@@ -134,6 +146,8 @@ async function importBundledToCanvasMedia(
 export async function importCanvasAssets(directory: string, data: CanvasDocument, target: string) {
   const { bundledAssets, ...canvas } = data;
   const files = useWorkspaceFiles(directory);
+  const version = await projectLayoutVersion(directory);
+  const folderCanvas = (version === 4 || version === 5) && isFolderCanvasId(target);
   const references = canvasAssetPaths(canvas);
   if (bundledAssets === undefined || Array.isArray(bundledAssets) && !bundledAssets.length) {
     for (const path of references) {
@@ -144,12 +158,12 @@ export async function importCanvasAssets(directory: string, data: CanvasDocument
       } catch { throw new Error(`画布缺少素材 ${path}，请从原工作空间完整导出后重新导入`); }
     }
     const ids = new Map(canvas.nodes.map(node => [node.id, crypto.randomUUID()]));
-    return saveCanvasDocument(files, target, JSON.parse(JSON.stringify(canvas, (_key, value) => typeof value === 'string' ? ids.get(value) ?? value : value)));
+    return saveCanvasDocument(files, target, JSON.parse(JSON.stringify(canvas, (_key, value) => typeof value === 'string' ? ids.get(value) ?? value : value)), folderCanvas);
   }
   if (!Array.isArray(bundledAssets) || bundledAssets.some(item => !item || typeof item.path !== 'string' || !assetPath(item.path) || typeof item.base64 !== 'string')) throw new Error('画布素材数据无效');
   if (new Set(bundledAssets.map(item => item.path)).size !== bundledAssets.length) throw new Error('画布包含重复素材路径');
   for (const path of references) if (!bundledAssets.some(asset => asset.path === path)) throw new Error(`画布缺少素材 ${path}，请重新完整导出后导入`);
-  if (isFolderCanvasId(target)) return importBundledToCanvasMedia(directory, files, canvas, bundledAssets, target);
+  if (folderCanvas) return importBundledToCanvasMedia(directory, files, canvas, bundledAssets, target);
   const paths = new Map<string, string>();
   const nodeIds = new Map(canvas.nodes.map(node => [node.id, crypto.randomUUID()]));
   const createdDirectories: string[] = [];
@@ -179,7 +193,7 @@ export async function importCanvasAssets(directory: string, data: CanvasDocument
     paths.set(item.path, path);
   }
     const imported = JSON.parse(JSON.stringify(canvas, (_key, value) => typeof value === 'string' ? paths.get(value) ?? nodeIds.get(value) ?? value : value)) as CanvasDocument;
-    await saveCanvasDocument(files, target, imported);
+    await saveCanvasDocument(files, target, imported, false);
   } catch (error) {
     for (const path of createdDirectories.filter(path => path === prefix || path.split('/').length === nodeRoot.split('/').length + 1 && path.startsWith(nodeRoot + '/'))) {
       await files.remove(path, true).catch(cleanupError => console.warn('导入素材清理失败', cleanupError));

@@ -1,22 +1,30 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import axios from "axios";
 import { useTaskCenterStore } from "./taskCenter";
+import type { IndependentCanvas } from "@/lib/independentCanvas";
 
-export type Project = { directory: string; name: string; lastOpenedAt: number; projectId?: string; layout?: "organized" | "legacy"; canvasCount?: number; updatedAt?: number };
+export type Project = { directory: string; name: string; lastOpenedAt: number; projectId?: string; layout?: "organized" | "legacy" | "toonflow"; canvasCount?: number; updatedAt?: number };
 type WorkspaceRoot = { directory: string; name: string; workspaceId: string };
 type WorkspaceState = { workspace: WorkspaceRoot | null; projects: Project[]; project: Project | null; recoverableProjects?: Project[]; issues: string[] };
 const headers = { "x-toonflow-workspace": "1" };
 
 export const useWorkspaceStore = defineStore("workspace", () => {
   const workspaceRoot = ref<WorkspaceRoot | null>(null);
-  const project = ref<Project | null>(null);
+  const selectedProject = ref<Project | null>(null);
+  const independentCanvas = shallowRef<IndependentCanvas>();
+  // 独立画布的目录直接作为现有编辑器读写根，项目列表继续保存真实工作空间。
+  const project = computed<Project | null>(() => {
+    const canvas = independentCanvas.value;
+    return canvas ? { directory: canvas.directory, name: canvas.name, lastOpenedAt: canvas.updatedAt } : selectedProject.value;
+  });
   const projectList = ref<Project[]>([]);
   const legacyProjects = ref<Project[]>([]);
   const recoverableProjects = ref<Project[]>([]);
   const issues = ref<string[]>([]);
   const startupError = ref("");
   const lastCanvas = ref<{ directory: string; canvasId: string }>();
+  const previsScenes = ref<{ directory: string; name: string }[]>([]);
   let initializing: Promise<void> | undefined;
 
   function applyState(state: WorkspaceState) {
@@ -24,10 +32,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     projectList.value = state.projects;
     legacyProjects.value = [];
     recoverableProjects.value = state.recoverableProjects ?? [];
-    project.value = state.project;
+    selectedProject.value = state.project;
     issues.value = state.issues;
     startupError.value = "";
-    useTaskCenterStore().studioDirectory = state.project?.directory ?? "";
+    useTaskCenterStore().studioDirectory = project.value?.directory ?? "";
   }
   async function refresh() {
     const { data } = await axios.get<{ data: WorkspaceState }>("/api/workspace/state", { headers });
@@ -39,7 +47,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       legacyProjects.value = [...new Map([...legacyProjects.value, ...projectList.value.filter(item => !item.projectId)].map(item => [item.directory, item])).values()];
       try { await refresh(); }
       catch (cause) {
-        workspaceRoot.value = null; project.value = null;
+        workspaceRoot.value = null; selectedProject.value = null;
         if (projectList.value.length) projectList.value = [];
         startupError.value = axios.isAxiosError(cause) ? cause.response?.data?.message || cause.message : String(cause);
         initializing = undefined;
@@ -58,10 +66,14 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     signal?.throwIfAborted();
     const previous = projectList.value.find(item => item.directory === previousDirectory);
     const opened = previous ? { ...data.data, name: previous.name } : data.data;
-    project.value = opened;
+    selectedProject.value = opened;
     projectList.value = [opened, ...projectList.value.filter(item => item.directory !== previousDirectory && item.directory !== data.data.directory)];
-    useTaskCenterStore().studioDirectory = opened.directory;
+    useTaskCenterStore().studioDirectory = project.value?.directory ?? "";
     return opened;
   }
-  return { workspaceRoot, project, projectList, legacyProjects, recoverableProjects, issues, startupError, lastCanvas, initialize, refresh, selectWorkspace, openProject };
-}, { persist: { key: "toonflow.projectList", pick: ["project", "projectList", "legacyProjects", "lastCanvas"] } });
+  function setIndependentCanvas(canvas?: IndependentCanvas) {
+    independentCanvas.value = canvas;
+    useTaskCenterStore().studioDirectory = project.value?.directory ?? "";
+  }
+  return { workspaceRoot, project, selectedProject, independentCanvas, projectList, legacyProjects, recoverableProjects, issues, startupError, lastCanvas, previsScenes, initialize, refresh, selectWorkspace, openProject, setIndependentCanvas };
+}, { persist: { key: "toonflow.projectList", pick: ["projectList", "legacyProjects", "lastCanvas", "previsScenes"] } });

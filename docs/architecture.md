@@ -16,32 +16,27 @@
 
 ## 制作记录与文件
 
-### 工作空间目录（2026-10-28 改为一级）
+### 工作空间目录
 
-用户只选择一个工作空间文件夹，该文件夹本身就是画布与素材的容器，不再在其下新建项目子层。创作首页、无限画布、技能仓库、我的素材和设置可直接浏览；新建或导入画布、生成作品及进入画布编辑器时需要当前工作空间。左侧导航为 00 创作首页、01 无限画布、02 技能仓库、03 我的素材。原「创作中心」及其独立草稿已移除，旧链接跳转无限画布。
+所选文件夹就是工作空间根目录。新空间和直接接入的 Toonflow 空间采用 Toonflow 的目录结构。画布使用带有 `toonflowCanvas: true` 标记的 JSON，既可放在根目录，也可放在子目录。空空间的第一张画布为 `画布1.json`。
 
 ```text
-工作空间/                        # 用户选择的目录，即一级容器
-├─ zeromuWorkspace.json          # 空间标识
-├─ zeromuProject.json            # 制作关系与版本记录
-├─ 画布名称.json                 # 画布 JSON 平铺在根目录
-├─ assets/<节点id>/              # 该节点产出的素材
-├─ media/{images,videos,audio}/
-├─ references/                   # 节点上传、创作参考、固定版本
-├─ exports/                      # 成片导出
-├─ projectData/
-│  ├─ layout.json                # zeromuProjectLayout: 2
-│  ├─ drafts/                    # 图片、视频、音频分别保存
-│  ├─ history/
-│  ├─ tasks/                     # 任务历史快照
-│  ├─ backups/
-│  └─ cache/
-├─ library/{files/,metadata.json}
-├─ promptLibrary/{library.json,templates.json} # 旧版个人提示词文件（如有）
-└─ zeromuTrash/                  # 删除画布时移入的画布文件；旧版删除的项目容器也留在此处，均可手动取回
+工作空间/
+├─ 画布1.json
+├─ 子目录/其他画布.json
+├─ assets/
+│  ├─ <节点 ID>/                 # 节点素材
+│  └─ generated/                 # Agent 默认生成目录
+├─ .agent/
+│  ├─ sessions/                  # 会话 JSONL
+│  ├─ attachments/               # 会话附件
+│  └─ zeromu/                    # 零幕的空间标识、制作记录、历史和回收目录
+├─ skill/                        # 空间级技能
+├─ tools/                        # 空间级工具
+└─ AGENTS.md                     # 空间级说明
 ```
 
-内部仍以“项目”记录承载制作关系（`zeromuProject.json` 的 `projectId` 参与任务指纹与稳定标识），但它的目录恒等于工作空间根，界面与接口不再暴露第二级。`projectData/layout.json` 区分新旧布局，业务路径通过统一映射保持旧目录兼容；复制导入的旧结构保留原路径和相对引用，来源不改写、不覆盖。生成服务按媒体类型分类保存，节点上传归入 `references/nodes`，各页面与画布使用同一当前工作空间。
+素材路径相对于空间根目录。零幕的 `projectId` 继续用于关联制作记录与任务，新空间的索引保存在 `.agent/zeromu/project.json`。现有零幕空间按已有版本读取，`data/layout.json` 为第 5 版的空间沿用 `canvases/<画布名>/draftContent.json` 和各画布的 `media/`。
 
 任务在开始时固定目录，切换工作空间不改变其保存位置。应用数据目录保留调度恢复记录，工作空间内另存不含凭据的任务快照；移动目录后历史任务只读，不自动重新付费提交。
 

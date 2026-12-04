@@ -89,7 +89,7 @@ export function createNodeConfig(config: NodeConfig, configUrl: string) {
         fileName: () => fileName,
       },
       rolldownOptions: {
-        external: ["vue", "@vue/runtime-core", "@vue/runtime-dom", "@vue-flow/core", "element-plus", "@earendil-works/pi-agent-core", "@earendil-works/pi-ai"],
+        external: ["vue", "@vue/runtime-core", "@vue/runtime-dom", "@vue-flow/core", "element-plus", "@earendil-works/pi-agent-core", "@earendil-works/pi-ai", "@toonflow/model-icons"],
         output: {
           exports: "default",
           globals: {
@@ -100,6 +100,7 @@ export function createNodeConfig(config: NodeConfig, configUrl: string) {
             "element-plus": "toonflowNodeHost.elementPlus",
             "@earendil-works/pi-agent-core": "toonflowNodeHost.ai",
             "@earendil-works/pi-ai": "toonflowNodeHost.ai",
+            "@toonflow/model-icons": "toonflowNodeHost.modelIcons",
           },
         },
       },

@@ -148,7 +148,7 @@ export async function transferResult(directory: string, rawSource: unknown, rawT
     if (target.kind === "canvas") {
       await appendCanvas(directory, receipt);
       const project = await readProject(directory);
-      if (project && !project.canvases.some(canvas => canvas.canvasId === receipt.canvasId)) await updateProject(directory, project.revision, { type: "registerCanvas", canvasId: receipt.canvasId!, name: canvasDisplayName(receipt.canvasId!) });
+      if (project && !project.canvases.some(canvas => canvas.canvasId === receipt.canvasId)) await updateProject(directory, project.revision, { type: "registerCanvas", canvasId: receipt.canvasId!, name: canvasDisplayName(receipt.canvasId!, !!projectCanvasFolder(directory)) });
     } else {
       const project = await readProject(directory);
       if (!project) fail("请先建立制作记录并选择有效镜头", 404);

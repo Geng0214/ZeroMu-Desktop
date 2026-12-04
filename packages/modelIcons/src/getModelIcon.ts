@@ -1,3 +1,5 @@
+import type { ModelIconData } from "./modelIconSource";
+
 const iconFiles = import.meta.glob<string>([
   "../node_modules/@lobehub/icons-static-svg/icons/*.svg",
   "!../node_modules/@lobehub/icons-static-svg/icons/*-text*.svg",
@@ -8,7 +10,7 @@ const iconFiles = import.meta.glob<string>([
   query: "?url&no-inline",
 });
 
-const icons = new Map<string, { src: string; monochrome: boolean }>();
+const icons = new Map<string, ModelIconData>();
 for (const [path, src] of Object.entries(iconFiles)) {
   const file = path.split("/").pop()!.replace(/\.svg$/, "");
   const name = file.replace(/-color$/, "");
@@ -19,6 +21,8 @@ for (const [path, src] of Object.entries(iconFiles)) {
 
 // 模型家族名与品牌图标不同的映射；同名品牌自动使用整个图标包中的资源。
 const aliases: Record<string, string[]> = {
+  agnesai: ["agnes"],
+  nanobanana: ["nano-banana"],
   openai: ["gpt", "chatgpt", "codex", "whisper", "tts", "o1", "o3", "o4"],
   claude: ["anthropic"],
   qwen: ["qwq", "qvq", "qwenimage", "cosyvoice", "funasr", "sensevoice", "通义千问"],
@@ -51,16 +55,21 @@ const aliases: Record<string, string[]> = {
 
 const modelNames = [...icons.keys()].map(name => ({ prefix: name, brand: name }));
 for (const [brand, names] of Object.entries(aliases)) {
+  if (!icons.has(brand)) continue;
   for (const prefix of names) modelNames.unshift({ prefix, brand });
 }
 modelNames.sort((left, right) => right.prefix.length - left.prefix.length);
 
-export function getModelIcon(model: string) {
-  // ACT: 无法凭任意名称可靠识别品牌；优先模型路径末段，未匹配再尝试服务商，最终由组件显示默认图标。
-  const segments = model.trim().toLowerCase().replace(/[_.\s]+/g, "-").split("/").reverse();
+function findIcon(value: string) {
+  const segments = value.trim().toLowerCase().replace(/[_.\s]+/g, "-").split("/").reverse();
   for (const name of segments) {
     const match = modelNames.find(({ prefix }) => name.startsWith(prefix)
       && (!name[prefix.length] || /[-:0-9]/.test(name[prefix.length]!)));
     if (match) return icons.get(match.brand);
   }
+}
+
+export function getModelIcon(model: string, label?: string) {
+  // ACT: 先用模型 ID 的末段识别系列，再尝试命名空间和可识别的显示名称。
+  return findIcon(model) ?? (label ? findIcon(label) : undefined);
 }

@@ -1,6 +1,27 @@
 import { z } from "zod";
 export type { CanvasToolCall, CanvasInfo, CanvasContext } from "@toonflow/tools-scaffold/runtime";
 
+const nodeToolName = /^[a-z][a-zA-Z0-9]{0,63}$/;
+const additionalNodeToolNames = z.array(z.string().regex(nodeToolName, "名称需以小写字母开头，只能包含字母和数字，最多 64 个字符"))
+  .max(100, "每类最多追加 100 个工具名称").default([]);
+
+export const nodeToolPermissionsSchema = z.strictObject({
+  allowImage: z.boolean().default(true),
+  allowVideo: z.boolean().default(true),
+  allowAudio: z.boolean().default(true),
+  imageToolNames: additionalNodeToolNames,
+  videoToolNames: additionalNodeToolNames,
+  audioToolNames: additionalNodeToolNames,
+});
+export type NodeToolPermissions = z.output<typeof nodeToolPermissionsSchema>;
+
+export function isNodeToolAllowed(name: string, permissions: NodeToolPermissions) {
+  const toolName = name.replace(/^node:/, "");
+  return (permissions.allowImage || (toolName !== "generateImage" && !permissions.imageToolNames.includes(toolName)))
+    && (permissions.allowVideo || (toolName !== "generateVideo" && !permissions.videoToolNames.includes(toolName)))
+    && (permissions.allowAudio || (toolName !== "generateAudio" && !permissions.audioToolNames.includes(toolName)));
+}
+
 const nodeId = z.string().min(1).max(256);
 const position = z.strictObject({ x: z.number().finite(), y: z.number().finite() });
 const canvasId = nodeId.optional();
@@ -64,7 +85,7 @@ export const canvasSchemas = {
   selectNodes: z.strictObject({ nodeIds: z.array(nodeId) }),
   arrangeCanvas: z.strictObject({}),
   fitCanvas: z.strictObject({ nodeIds: z.array(nodeId).optional() }),
-  nodeTools: z.strictObject({ nodeId, name: z.templateLiteral(["node:", z.string().regex(/^[a-z][a-zA-Z0-9]{0,63}$/)]), args: z.record(z.string(), z.json()) }),
+  nodeTools: z.strictObject({ nodeId, name: z.templateLiteral(["node:", z.string().regex(nodeToolName)]), args: z.record(z.string(), z.json()) }),
 };
 
 export type CanvasOperationName = keyof typeof canvasSchemas;

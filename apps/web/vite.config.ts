@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { existsSync, readdirSync } from "@toonflow/file";
+import { existsSync, readFileSync, readdirSync } from "@toonflow/file";
 import { build, defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import components from "unplugin-vue-components/vite";
@@ -12,6 +13,9 @@ import { i18nPlugin } from "@toonflow/i18n/vite";
 
 // 后端端口与 apps/server 读同一个变量，换端口时两侧一起生效。
 const apiTarget = `http://127.0.0.1:${Number(process.env.TOONFLOW_PORT) || 3000}`;
+// 按说明内容区分已读状态，同一份记录重新打包时不重复提醒。
+const updateNotes = readFileSync(fileURLToPath(new URL("./src/components/updateBox.md", import.meta.url)), "utf8");
+const updateNotesRevision = createHash("sha256").update(updateNotes.replaceAll("\r\n", "\n").trim()).digest("hex");
 
 const elementPlusDirectory = dirname(createRequire(import.meta.url).resolve("element-plus/package.json"));
 const elementPlusStyles = readdirSync(join(elementPlusDirectory, "es/components"))
@@ -26,6 +30,7 @@ function buildFrame(name: string) {
     configFile: false,
     root: fileURLToPath(new URL(".", import.meta.url)),
     css: { postcss: postcssConfig },
+    plugins: name === "nodeFrame" ? [vue()] : [],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     build: {
       write: false,
@@ -51,6 +56,7 @@ export default defineConfig({
   css: { postcss: postcssConfig },
   define: {
     "import.meta.env.appVersion": JSON.stringify(appVersion),
+    "import.meta.env.updateNotesRevision": JSON.stringify(updateNotesRevision),
   },
   optimizeDeps: {
     // 自动导入的样式入口不会出现在初始扫描中；提前打包，避免切换面板时重建共享 Vue 依赖。
@@ -89,7 +95,7 @@ export default defineConfig({
       async load(id: string) { if (id === `\0${name}`) return `export default ${JSON.stringify(await buildFrame(name))};`; },
       handleHotUpdate(context: import("vite").HmrContext) {
         const path = context.file.replaceAll("\\", "/");
-        if (!/\/(?:src\/lib\/(?:nodeFrame|toolFrame|frameRuntime)[^/]*|src\/assets\/accentTheme\.scss|packages\/nodeScaffold\/)/.test(path)) return;
+        if (!/\/(?:src\/lib\/(?:nodeFrame|toolFrame|frameRuntime)[^/]*|src\/assets\/(?:accentTheme|typography)\.scss|packages\/(?:nodeScaffold|modelIcons)\/)/.test(path)) return;
         frameBuilds.delete(name);
         const module = context.server.moduleGraph.getModuleById(`\0${name}`);
         if (module) return [module];

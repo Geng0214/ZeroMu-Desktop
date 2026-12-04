@@ -52,13 +52,15 @@
             noDataText="请先在设置中添加视频模型"
             placement="top-start"
             @visible-change="(visible) => visible && loadModels().catch((error) => showNodeError(error, '模型读取失败'))">
-            <template #prefix><icon-sparkles :size="17" /></template>
+            <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
             <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
               <el-option
                 v-for="item in provider.models"
                 :key="item.modelId"
                 :label="item.label"
-                :value="JSON.stringify([item.providerId, item.modelId])" />
+                :value="JSON.stringify([item.providerId, item.modelId])">
+                <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
+              </el-option>
             </el-option-group>
           </el-select>
           <videoModeSelect v-model="data.mode" :modes="modeOptions" :disabled="generating || deleting || exporting || !selectedModel" />
@@ -90,11 +92,12 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
 import { videoNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { useVueFlow } from "@vue-flow/core";
 import { ElButton, ElSelect, ElOption, ElOptionGroup, ElLoading, ElProgress } from "element-plus";
-import { IconUpload, IconSparkles, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
+import { IconUpload, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
 import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, groupNodeModels, nodeSkeleton, nodeComposer, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import promptInput from "@toonflow/nodes-scaffold/promptInput";
 import videoPlayer from "@toonflow/nodes-scaffold/videoPlayer";
@@ -114,6 +117,7 @@ defineOptions({
 const vLoading = ElLoading.directive;
 const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals } = useNode({
   label: "视频",
+  restoreMediaTask: "video",
 });
 const flow = useVueFlow();
 // ACT: 保留旧类型、节点 ID 和文件引用，只统一内置默认标题。
@@ -301,7 +305,7 @@ async function startGeneration() {
   const controller = new AbortController();
   const input = { ...generationInput.value };
   generationController = controller;
-  // ACT: 工具立即返回，任务由节点持有，停止或卸载时取消。
+  // ACT: 工具立即返回，节点卸载时停止轮询，持久任务继续落盘。
   generation = generationState.run(() => workspace
     .list()
     .then(({ directory }) => {
@@ -312,6 +316,7 @@ async function startGeneration() {
       controller.signal.throwIfAborted();
       if (!result) throw new Error("供应商未返回视频");
       outputs.value.video = { dataType: "VIDEO", value: { url: result.path, mimeType: result.mimeType } };
+      delete node.data.generationTaskId;
     }))
     .catch((error) => showNodeError(error, "视频生成失败"))
     .finally(() => {

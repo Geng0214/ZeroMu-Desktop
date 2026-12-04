@@ -9,6 +9,11 @@ const client = axios.create({ baseURL: "/api/workspaces/files", headers: { "x-to
 registerApiLanguage(client);
 const fileUrls = new Map<string, { directory: string; path: string; url: Promise<string>; users: number; size?: number }>();
 
+export async function workspaceContentHash(text: string) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, "0")).join("");
+}
+
 function cachePath(path: string) {
   return path.replaceAll("\\", "/").split("/").filter(part => part && part !== ".").join("/").toLowerCase();
 }
@@ -23,7 +28,7 @@ function invalidateUrls(directory: string, path: string) {
   }
 }
 
-export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | undefined>) {
+export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | undefined>, independentCanvasId?: string) {
   const workspace = directory === undefined ? useWorkspaceStore() : undefined;
   function getDirectory() {
     const path = directory === undefined ? workspace?.project?.directory : toValue(directory);
@@ -126,15 +131,15 @@ export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | 
     };
   }
 
-  async function write(path: string, content: string | Blob | ArrayBuffer, exclusive = false, signal?: AbortSignal, expectedText?: string) {
+  async function write(path: string, content: string | Blob | ArrayBuffer, exclusive = false, signal?: AbortSignal, expectedText?: string, canvasId?: string) {
     const directory = getDirectory();
-    const expectedHash = expectedText === undefined ? undefined : Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(expectedText))), value => value.toString(16).padStart(2, "0")).join("");
-    await client.put("/write", content, { params: { directory, path, exclusive, expectedHash }, signal, headers: { "Content-Type": "application/octet-stream" } });
+    const expectedHash = expectedText === undefined ? undefined : await workspaceContentHash(expectedText);
+    await client.put("/write", content, { params: { directory, path, exclusive, expectedHash, canvasId }, signal, headers: { "Content-Type": "application/octet-stream" } });
     invalidateUrls(directory, path);
   }
 
-  function writeJson(path: string, data: unknown, exclusive = false, signal?: AbortSignal, expectedText?: string) {
-    return write(path, `${JSON.stringify(data, null, 2)}\n`, exclusive, signal, expectedText);
+  function writeJson(path: string, data: unknown, exclusive = false, signal?: AbortSignal, expectedText?: string, canvasId?: string) {
+    return write(path, `${JSON.stringify(data, null, 2)}\n`, exclusive, signal, expectedText, canvasId);
   }
 
   async function rename(path: string, target: string, signal?: AbortSignal) {
@@ -155,5 +160,5 @@ export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | 
   }
 
   // ACT: 当前目录逐次读取；跨 await 或防抖的操作传入目录字符串，固定本次目标。
-  return { getDirectory, list, read, readRange, acquireUrl, previewUrl, mediaPreview, readText, readJson, readJsonInfo, write, writeJson, rename, remove, mkdir };
+  return { getDirectory, independentCanvasId, list, read, readRange, acquireUrl, previewUrl, mediaPreview, readText, readJson, readJsonInfo, write, writeJson, rename, remove, mkdir };
 }

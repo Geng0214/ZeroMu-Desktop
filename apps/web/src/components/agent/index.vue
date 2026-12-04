@@ -11,12 +11,16 @@
       @open-sub-agent="selectConversation"
       @back="backToParent"
       @history="loadHistory(!initialized)"
-      @new-chat="showConversation(null)"
+      @new-chat="newConversation"
       @select="selectConversation"
       @rename="renameConversation"
       @remove="removeConversation"
       @close="visible = false">
-      <template #actions><slot name="menuActions" /></template>
+      <template #actions>
+        <el-button text circle :icon="IconAdjustmentsHorizontal" aria-label="节点工具控制" title="节点工具控制" @click="nodeToolsVisible = true" />
+        <el-button v-if="!selectedConversation?.parentFile" text circle :icon="IconCalendarClock" :disabled="!directory" aria-label="自动化任务" title="自动化任务" @click="openAutomation()" />
+        <slot name="menuActions" />
+      </template>
     </agentMenu>
     <conversation
       v-for="item in conversations"
@@ -27,9 +31,18 @@
       :initialSession="item.session"
       :sessionFile="item.file"
       :disabled="loading || !initialized"
+      :homeDraft="item.homeDraft"
+      :ensureSession="ensureSession"
+      @homeDraftReady="consumeHomeDraft(item)"
       @session="setSessionFile(item, $event)"
       @event="receiveAgentEvent"
+      @automation="openAutomation($event)"
+      @branch="branchConversation(item, $event)"
       @sent="updateConversationName(item, $event)" />
+    <nodeToolsDialog v-model="nodeToolsVisible" />
+    <automationDialog v-if="automationVisible && directory" :directory="directory" :sourceFile="sessionFile"
+      :allowCurrent="!selectedConversation?.parentFile" :ensureSession="ensureSession" :timer="automationTimer" :initialPrompt="automationPrompt"
+      @close="automationVisible = false" @result="showAutomationResult" />
   </section>
 </template>
 
@@ -38,16 +51,21 @@ import { computed, onBeforeUnmount, ref, watch, type ComponentPublicInstance } f
 import axios from "axios";
 import { translate } from "@toonflow/i18n/vue";
 import { ElMessage } from "element-plus";
+import { IconAdjustmentsHorizontal, IconCalendarClock } from "@tabler/icons-vue";
 import confirmDestructiveAction from "@/lib/confirmDestructiveAction";
 import { useWorkspaceStore } from "@/stores/workspace";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import type { AgentConversation, AgentHistory } from "./types";
+import { homeAgentDraft, type HomeAgentDraft } from "./homeAgentDraft";
 import type { AgentEvent, AgentSubAgent } from "@toonflow/server/agent/types";
 import agentMenu from "./menu.vue";
 import conversation from "./conversation.vue";
+import nodeToolsDialog from "./nodeToolsDialog.vue";
+import automationDialog from "./automationDialog.vue";
 
 const visible = defineModel<boolean>({ default: false });
-type OpenConversation = { key: number; name: string; file?: string; parentFile?: string; subAgents: AgentSubAgent[]; session: AgentConversation | null };
+const props = defineProps<{ homeDraft?: HomeAgentDraft }>();
+type OpenConversation = { key: number; name: string; file?: string; parentFile?: string; subAgents: AgentSubAgent[]; session: AgentConversation | null; homeDraft?: HomeAgentDraft };
 // ACT: 会话实例保留到工作区关闭，让切换后的回复继续接收流式内容。
 const conversations = ref<OpenConversation[]>([]);
 const conversationKey = ref(0);
@@ -59,6 +77,11 @@ const name = computed(() => {
 });
 const sessionFile = computed(() => selectedConversation.value?.file);
 const workspaceStore = useWorkspaceStore();
+const directory = computed(() => workspaceStore.project?.directory);
+const nodeToolsVisible = ref(false);
+const automationVisible = ref(false);
+const automationTimer = ref(false);
+const automationPrompt = ref("");
 const history = ref<AgentHistory[]>([]);
 const loading = ref(false);
 const historyLoading = ref(false);
@@ -67,18 +90,24 @@ let requestId = 0;
 let nextConversationKey = 0;
 const conversationRefs = new Map<number, InstanceType<typeof conversation>>();
 const pendingEvents = new Map<number, AgentEvent[]>();
+const workspaceHeaders = { "x-toonflow-workspace": "1" };
 
-function showConversation(session: AgentConversation | null, activate = true) {
+function showConversation(session: AgentConversation | null, activate = true, draft?: HomeAgentDraft) {
   const existing = session && conversations.value.find(item => item.file === session.file);
   if (existing) {
     if (activate) conversationKey.value = existing.key;
     return existing;
   }
   const key = ++nextConversationKey;
-  const item = { key, name: session?.name || "新对话", file: session?.file, parentFile: session?.parentFile, subAgents: session?.subAgents ?? [], session };
+  const item = { key, name: session?.name || "新对话", file: session?.file, parentFile: session?.parentFile, subAgents: session?.subAgents ?? [], session, homeDraft: draft };
   conversations.value.push(item);
   if (activate) conversationKey.value = key;
   return conversations.value[conversations.value.length - 1]!;
+}
+
+function consumeHomeDraft(item: OpenConversation) {
+  if (item.homeDraft && homeAgentDraft.value?.id === item.homeDraft.id) homeAgentDraft.value = undefined;
+  item.homeDraft = undefined;
 }
 
 function setConversationRef(item: OpenConversation, instance: Element | ComponentPublicInstance | null) {
@@ -152,6 +181,90 @@ async function readConversation(directory: string, file: string) {
   });
   if (data.code !== 200) throw new Error(data.message || "读取对话失败");
   return data.data;
+}
+
+async function startConversation(path: "create" | "branch", payload: { directory: string; sessionFile?: string; entryId?: string; replyTo?: string }) {
+  const { data } = await axios.post<{ code: number; data: AgentConversation; message?: string }>(`/api/agent/${path}`, payload, { headers: workspaceHeaders });
+  if (data.code !== 200) throw new Error(data.message || "创建对话失败");
+  return data.data;
+}
+
+function conversationError(error: unknown) {
+  return axios.isAxiosError(error) ? error.response?.data?.message || "处理对话失败" : error instanceof Error ? error.message : "处理对话失败";
+}
+
+async function openCreatedConversation(path: "create" | "branch", sessionFile?: string, anchor?: { entryId?: string; replyTo?: string }) {
+  const cwd = directory.value;
+  if (!cwd || loading.value || historyLoading.value) return;
+  const currentRequest = ++requestId;
+  loading.value = true;
+  try {
+    const session = await startConversation(path, { directory: cwd, sessionFile, ...anchor });
+    if (currentRequest !== requestId) return;
+    const item = showConversation(session);
+    setSessionFile(item, session.file);
+    initialized.value = true;
+  } catch (error) {
+    if (currentRequest === requestId) ElMessage.error(conversationError(error));
+  } finally {
+    if (currentRequest === requestId) loading.value = false;
+  }
+}
+
+function newConversation() {
+  return openCreatedConversation("create");
+}
+
+function branchConversation(item: OpenConversation, anchor: { entryId?: string; replyTo?: string }) {
+  if (item.file) return openCreatedConversation("branch", item.file, anchor);
+}
+
+async function ensureSession() {
+  const cwd = directory.value;
+  const item = selectedConversation.value;
+  if (!cwd || !item || item.parentFile || loading.value || historyLoading.value) throw new Error("请打开一个主对话");
+  if (item.file) return item.file;
+  const currentRequest = ++requestId;
+  loading.value = true;
+  try {
+    const session = await startConversation("create", { directory: cwd });
+    if (currentRequest !== requestId || selectedConversation.value !== item) throw new Error("对话已切换，请重新选择");
+    if (!item.file) setSessionFile(item, session.file);
+    return item.file!;
+  } finally {
+    if (currentRequest === requestId) loading.value = false;
+  }
+}
+
+function openAutomation(command?: { timer: boolean; prompt?: string }) {
+  automationTimer.value = command?.timer ?? false;
+  automationPrompt.value = command?.prompt ?? "";
+  automationVisible.value = true;
+}
+
+async function showAutomationResult(file: string) {
+  const cwd = directory.value;
+  if (!cwd || loading.value || historyLoading.value) return;
+  const currentRequest = ++requestId;
+  loading.value = true;
+  try {
+    const session = await readConversation(cwd, file);
+    if (currentRequest !== requestId) return;
+    const item = showConversation(session);
+    const view = conversationRefs.get(item.key);
+    if (view && !view.refreshSession(session)) {
+      ElMessage.warning("请先完成当前消息的编辑或回复，再查看自动化结果");
+      return;
+    }
+    item.name = session.name;
+    item.subAgents = session.subAgents ?? [];
+    setSessionFile(item, session.file);
+    automationVisible.value = false;
+  } catch (error) {
+    if (currentRequest === requestId) ElMessage.error(conversationError(error));
+  } finally {
+    if (currentRequest === requestId) loading.value = false;
+  }
 }
 
 async function loadHistory(openLatest = false) {
@@ -240,10 +353,11 @@ async function removeConversation(file: string) {
   if (!/^[\w-]+\.jsonl$/.test(file)) return ElMessage.error("对话文件名无效");
   // 按钮写的是“移除”，实际会连对话文件一起删掉；单次点击就永久删除提示词与整理结果，先要一次确认。
   const name = history.value.find(entry => entry.file === file)?.name ?? file;
+  const confirmationRequest = requestId;
   const confirmed = await confirmDestructiveAction("删除历史对话", `将删除“${name}”及对话文件 ${file}，其中的提示词与整理结果无法找回。`, "删除对话");
   if (!confirmed) return;
   // 确认框可以挂起任意久：期间可能切换工作空间或刷新列表，动手前重新核对目标还在原处。
-  if (workspaceStore.project?.directory !== directory || !history.value.some(entry => entry.file === file)) return;
+  if (requestId !== confirmationRequest || workspaceStore.project?.directory !== directory || !history.value.some(entry => entry.file === file)) return;
   const currentRequest = ++requestId;
   loading.value = true;
   try {
@@ -264,8 +378,9 @@ async function removeConversation(file: string) {
   }
 }
 
-watch(() => workspaceStore.project?.directory, directory => {
+watch(directory, directory => {
   requestId++;
+  automationVisible.value = false;
   history.value = [];
   conversations.value = [];
   conversationRefs.clear();
@@ -273,8 +388,10 @@ watch(() => workspaceStore.project?.directory, directory => {
   initialized.value = false;
   loading.value = false;
   historyLoading.value = false;
-  showConversation(null);
-  if (visible.value && directory) void loadHistory(true);
+  const draft = props.homeDraft?.directory === directory ? props.homeDraft : undefined;
+  showConversation(null, true, draft);
+  if (draft) initialized.value = true;
+  if (directory && (visible.value || draft)) void loadHistory(!draft);
 }, { immediate: true });
 watch(visible, active => {
   if (active && !initialized.value) void loadHistory(true);
@@ -305,7 +422,6 @@ onBeforeUnmount(() => { requestId++; });
   padding-bottom: 0;
   overflow: hidden;
   font-size: 13px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
 </style>

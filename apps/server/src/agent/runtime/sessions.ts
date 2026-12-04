@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { basename, dirname, resolve } from "node:path";
-import { readFile, readdir } from "@toonflow/file";
+import { readFile, readdir, stat } from "@toonflow/file";
 import { calculateContextTokens, estimateTokens, getLastAssistantUsage, parseSessionEntries, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AgentSession, FileEntry, SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { AgentEvent, AgentMention, AgentSubAgent, AgentToolCall } from "@/agent/runtime/types";
+import type { AgentEvent, AgentGoalCommand, AgentGoalRef, AgentMention, AgentSubAgent, AgentToolCall } from "@/agent/runtime/types";
+import { applyGoalCommand, readAgentGoal } from "@/agent/runtime/goal";
+import { readAgentPlan } from "@/agent/runtime/plan";
+import { getAgentQueue } from "@/agent/runtime/delivery";
 import { agentMentionsSchema } from "@/agent/runtime/mentions";
 import conf from "@/utils/conf";
 import { providerSchema, getModelLimits } from "@/utils/ai";
+import { getNativeCanvasId } from "@/utils/workspace/canvases";
 import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 import { projectPath } from "@/utils/workspace/projectLayout";
 
@@ -23,6 +27,9 @@ export const agentAttachmentsSchema = z
 export type ActiveAgentSession = {
   history: SessionManager; session?: AgentSession; send: (event: AgentEvent) => void;
   entryOffset: number; tools: Map<string, AgentToolCall>;
+  signal: AbortSignal;
+  planning?: boolean;
+  goalRound?: AgentGoalRef & { firstRound: number };
   abort(): Promise<void>;
 };
 type SessionMessage = {
@@ -76,19 +83,37 @@ export function getSubAgentInfo(history: SessionManager) {
 
 export function getParentSessionFile(history: SessionManager) {
   const parent = history.getHeader()?.parentSession;
-  return parent && getSubAgentInfo(history) ? basename(parent) : undefined;
+  return typeof parent === "string" && parent && getSubAgentInfo(history) ? basename(parent.replaceAll("\\", "/")) : undefined;
 }
 
-async function updateAgentSession(cwd: string, file: string, update: (history: SessionManager, active?: ActiveAgentSession) => void | Promise<void>) {
+export async function updateAgentSession<T>(cwd: string, file: string, update: (history: SessionManager, active?: ActiveAgentSession) => T | Promise<T>) {
   if (!/^[\w-]+\.jsonl$/.test(file)) throw new Error("父会话标识无效");
   const { path } = await resolveWorkspacePath(cwd, `.agent/sessions/${file}`);
   const active = getActiveAgentSession(path);
   if (active) return update(active.history, active);
   const release = lockWorkspaceFiles([path]);
   try {
-    const pending = update(SessionManager.open(path, dirname(path), cwd));
-    if (pending) await pending;
+    const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") throw Object.assign(new Error("会话不存在，请重新打开对话"), { status: 404 });
+      throw error;
+    });
+    if (!info.isFile() || !info.size) throw Object.assign(new Error("会话文件无效"), { status: 400 });
+    const history = SessionManager.open(path, dirname(path), cwd);
+    const originalLeaf = history.getLeafId();
+    const result = await update(history);
+    // ACT: 现有空会话已手动落盘，首条助手回复前 SDK 不一定写入新的模式记录。
+    if (history.getLeafId() !== originalLeaf && !history.getEntries().some(entry => entry.type === "message" && entry.message.role === "assistant")) {
+      await writeWorkspaceFile(path, [history.getHeader(), ...history.getEntries()].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+    }
+    return result;
   } finally { release(); }
+}
+
+export function updateAgentGoal(cwd: string, file: string, command: AgentGoalCommand) {
+  return updateAgentSession(cwd, file, (history, active) => {
+    if (getParentSessionFile(history)) throw Object.assign(new Error("请在主对话中管理目标"), { status: 400 });
+    return applyGoalCommand(history, command, active);
+  });
 }
 
 export async function updateSubAgent(cwd: string, parentFile: string, agent: AgentSubAgent) {
@@ -212,6 +237,61 @@ export async function deleteAgentMessage(cwd: string, path: string, options: { e
   }
 }
 
+export async function branchAgentConversation(cwd: string, path: string, anchor: { entryId?: string; replyTo?: string }) {
+  if (Boolean(anchor.entryId) === Boolean(anchor.replyTo)) throw Object.assign(new Error("请选择要创建分支的消息"), { status: 400 });
+  const release = lockWorkspaceFiles([path]);
+  try {
+    const content = await readFile(path, "utf8");
+    const entries = parseSessionEntries(content);
+    if (entries[0]?.type !== "session" || entries.length !== content.split("\n").filter(line => line.trim()).length) {
+      throw Object.assign(new Error("会话文件损坏，无法创建分支"), { status: 400 });
+    }
+    const ids = new Set<string>();
+    for (const entry of entries.slice(1)) {
+      if (entry.type === "session" || typeof entry.id !== "string" || !entry.id || ids.has(entry.id) || (entry.parentId !== null && !ids.has(entry.parentId))) {
+        throw Object.assign(new Error("会话记录结构无效，无法创建分支"), { status: 400 });
+      }
+      ids.add(entry.id);
+    }
+    const branch = SessionManager.inMemory(cwd, undefined, entries).getBranch();
+    const index = branch.findIndex(entry => entry.id === (anchor.entryId ?? anchor.replyTo) && entry.type === "message" && entry.message.role === "user");
+    if (index < 0) throw Object.assign(new Error("消息不在当前对话中，请重新打开对话"), { status: 400 });
+    const nextUser = anchor.replyTo ? branch.findIndex((entry, position) => position > index && entry.type === "message" && entry.message.role === "user") : -1;
+    const end = anchor.entryId ? index + 1 : nextUser < 0 ? branch.length : nextUser;
+    if (anchor.replyTo && !branch.slice(index + 1, end).some(entry => entry.type === "message" && entry.message.role === "assistant")) {
+      throw Object.assign(new Error("回复尚未保存，请重新打开对话后再创建分支"), { status: 400 });
+    }
+    const retained = branch.slice(0, end);
+    const userIds = new Set(retained.filter(entry => entry.type === "message" && entry.message.role === "user").map(entry => entry.id));
+    // 用户消息的附件和引用独立落盘，补齐已复制的消息所需的元数据。
+    retained.push(...branch.slice(end).filter(entry => entry.type === "custom"
+      && ["toonflowAttachments", "toonflowUserMessage"].includes(entry.customType)
+      && userIds.has((entry.data as { messageId?: string } | undefined)?.messageId ?? "")));
+    const copied: SessionEntry[] = [];
+    const replacements = new Map<string, string>();
+    const skippedIds: string[] = [];
+    for (const entry of retained) {
+      if (entry.type === "custom" && ["toonflowSubAgentInfo", "toonflowSubAgent", "toonflowGoal"].includes(entry.customType)) {
+        skippedIds.push(entry.id);
+        continue;
+      }
+      for (const id of skippedIds) replacements.set(id, entry.id);
+      skippedIds.length = 0;
+      copied.push({ ...entry, parentId: copied.at(-1)?.id ?? null,
+        ...(entry.type === "compaction" ? { firstKeptEntryId: replacements.get(entry.firstKeptEntryId) ?? entry.firstKeptEntryId } : {}) });
+    }
+    const source = await getAgentSession(cwd, path);
+    const target = SessionManager.create(cwd, dirname(path));
+    const snapshot = SessionManager.inMemory(cwd, undefined, [target.getHeader()!, ...copied]);
+    snapshot.appendSessionInfo(`${source.name.slice(0, 75)} · 分支`);
+    const targetPath = target.getSessionFile()!;
+    await writeWorkspaceFile(targetPath, [snapshot.getHeader(), ...snapshot.getEntries()].map(entry => JSON.stringify(entry)).join("\n") + "\n", true);
+    return getAgentSession(cwd, targetPath);
+  } finally {
+    release();
+  }
+}
+
 export async function createAgentConversation(cwd: string, child?: Omit<AgentSubAgent, "file" | "status">) {
   const { path: directory } = await resolveWorkspacePath(cwd, ".agent/sessions", true);
   const history = SessionManager.create(cwd, directory, child ? { parentSession: child.parentFile } : undefined);
@@ -241,8 +321,10 @@ export async function renameAgentSession(cwd: string, path: string, name: string
 }
 
 export async function listAgentSessions(cwd: string, directory: string) {
-  const files = new Set((await readdir(directory, { withFileTypes: true })).filter((item) => item.isFile()).map((item) => item.name));
-  const sessions = await SessionManager.list(cwd, directory);
+  const files = new Set((await readdir(directory, { withFileTypes: true })).filter(item => item.isFile()).map(item => item.name));
+  const canvasId = await getNativeCanvasId(cwd);
+  // SDK 的 list 会按会话头的绝对 cwd 过滤；独立画布搬迁后以已授权的包内会话目录为准。
+  const sessions = await (canvasId ? SessionManager.listAll(directory) : SessionManager.list(cwd, directory));
   return sessions
     .filter((item) => files.has(basename(item.path)) && !item.parentSessionPath)
     .sort((left, right) => right.modified.getTime() - left.modified.getTime())
@@ -388,6 +470,9 @@ export async function getAgentSession(cwd: string, path: string) {
     name: history.getSessionName() || (firstUserMessage?.content.trim() || firstUserMessage?.attachments?.[0]?.name)?.slice(0, 60) || "新对话",
     messages,
     stats: getAgentStats(history),
+    goal: readAgentGoal(history, active),
+    planMode: readAgentPlan(history),
+    queue: getAgentQueue(active?.session),
     contextUsage: configuredModel && model ? getAgentContext(history, getModelLimits(model.provider, configuredModel).contextWindow) : undefined,
     providerId: model?.provider,
     modelId: model?.modelId,

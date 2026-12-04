@@ -1,13 +1,14 @@
 import axios from "axios";
-import { detectLocale, normalizeLocale, supportedLocales } from "@toonflow/i18n";
 import { computed, nextTick, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCache";
+import { nodeToolPermissionsSchema } from "@toonflow/tool-canvas/runtime";
 import { debounce } from "lodash-es";
 import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isShortcutAllowed, normalizeShortcut, type CanvasShortcuts } from "@/lib/canvasShortcuts";
 import "element-plus/es/components/message/style/css";
 
 export const settings = ref<Record<string, unknown>>({});
+export const agentNodeToolPermissions = computed(() => nodeToolPermissionsSchema.parse(settings.value.agentNodeTools ?? {}));
 export const agentPreferences = computed(() => {
   const raw = settings.value.agentPreferences;
   const value = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
@@ -65,18 +66,26 @@ export const settingsStorage = {
   },
 };
 
-export const uiLanguages = supportedLocales;
-export const themeAccentColors: Record<"light" | "dark", string> = { light: "#6a5c8e", dark: "#e7b56a" };
-export const defaultUiSettings = { theme: "light", language: "zh-CN", primaryColor: themeAccentColors.light, fontScale: 100, radius: 8, startupAnimation: true };
+export const themeAccentColors: Record<"light" | "dark", string> = { light: "#26734f", dark: "#e7b56a" };
+const legacyDefaultAccents = ["#409eff", "#6a5c8e", themeAccentColors.dark];
+export const defaultUiSettings = { theme: "light", primaryColor: themeAccentColors.light, fontScale: 100, radius: 8, startupAnimation: true };
+
+function readAccentColor(value: unknown) {
+  return typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : undefined;
+}
+
 export const uiSettings = computed(() => {
   const raw = settings.value.ui;
   const ui = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
-  const language = ui.language === "system" ? detectLocale(navigator.languages) : normalizeLocale(ui.language);
+  const theme: "light" | "dark" = settings.value.homeTheme === "light" ? "light" : "dark";
+  const savedAccent = readAccentColor(ui[`${theme}PrimaryColor`]);
+  const legacyAccent = readAccentColor(ui.primaryColor);
+  // ACT: 旧版共用一项颜色，日间沿用非默认旧值；新版明确选色按主题记录。
+  const keptLegacyAccent = legacyAccent && theme === "light" && legacyDefaultAccents.includes(legacyAccent) ? undefined : legacyAccent;
   return {
-    language: uiLanguages.find(item => item.code === language)?.code ?? "zh-CN",
     // ACT: 顶部外观入口统一控制页面和弹窗，沿用页面未配置时的深色默认值。
-    theme: settings.value.homeTheme === "light" ? "light" as const : "dark" as const,
-    primaryColor: typeof ui.primaryColor === "string" && /^#[\da-f]{6}$/i.test(ui.primaryColor) ? ui.primaryColor : themeAccentColors[settings.value.homeTheme === "light" ? "light" : "dark"],
+    theme,
+    primaryColor: savedAccent ?? keptLegacyAccent ?? themeAccentColors[theme],
     fontScale: typeof ui.fontScale === "number" && Number.isFinite(ui.fontScale) ? Math.min(150, Math.max(85, ui.fontScale)) : defaultUiSettings.fontScale,
     radius: typeof ui.radius === "number" && Number.isFinite(ui.radius) ? Math.min(16, Math.max(0, ui.radius)) : defaultUiSettings.radius,
     startupAnimation: ui.startupAnimation !== false,
@@ -85,7 +94,9 @@ export const uiSettings = computed(() => {
 
 export function updateUiSettings(patch: Partial<typeof defaultUiSettings>) {
   const current = settings.value.ui;
-  settings.value = { ...settings.value, ui: { ...(current && typeof current === "object" && !Array.isArray(current) ? current : {}), ...patch } };
+  const { primaryColor, ...appearance } = patch;
+  const accent = primaryColor === undefined ? {} : { [`${uiSettings.value.theme}PrimaryColor`]: primaryColor };
+  settings.value = { ...settings.value, ui: { ...(current && typeof current === "object" && !Array.isArray(current) ? current : {}), ...appearance, ...accent } };
 }
 
 export const canvasAppearance = computed(() => {

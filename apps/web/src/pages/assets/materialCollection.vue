@@ -1,22 +1,34 @@
 <template>
   <section class="materials" aria-label="素材管理">
-    <header class="materialHeading">
-      <div class="headingCopy"><h1>素材仓库</h1><span v-if="!loading">{{ files.length }} 项素材</span></div>
-      <div class="materialActions">
-        <button :disabled="saving || !filtered.length" title="导出当前筛选结果，包含素材文件" @click="exportAssets">导出素材</button>
-        <button type="button" :class="{ active: managing }" :aria-pressed="managing" :disabled="saving" @click="toggleManagement"><icon-adjustments-horizontal :size="16" />{{ managing ? '完成管理' : '资产管理' }}</button>
-        <button type="button" class="addMaterial" :disabled="saving" title="上传文件，支持批量选择和导入素材包" @click="importInput?.click()"><icon-plus :size="16" />添加素材</button>
+    <header class="materialHeading indexPageHeader">
+      <div class="indexPageHeading"><h1>素材仓库</h1><span v-if="!loading">{{ files.length }} 项素材</span></div>
+      <div class="materialActions indexPageActions">
+        <form class="materialSearch indexPageSearch" role="search" @submit.prevent="page = 1">
+          <icon-search :size="16" aria-hidden="true" />
+          <input v-model="query" :disabled="saving" aria-label="搜索素材" placeholder="搜索素材" />
+        </form>
+        <button type="button" :disabled="saving || !filtered.length" title="导出当前筛选结果，包含素材文件" @click="exportAssets"><icon-download :size="16" aria-hidden="true" />导出素材</button>
+        <button type="button" :class="{ active: managing }" :aria-pressed="managing" :disabled="saving" @click="toggleManagement"><icon-adjustments-horizontal :size="16" aria-hidden="true" />{{ managing ? '完成管理' : '资产管理' }}</button>
+        <button type="button" class="addMaterial" :disabled="saving" title="上传文件，支持批量选择和导入素材包" @click="importInput?.click()"><icon-plus :size="16" aria-hidden="true" />添加素材</button>
       </div>
     </header>
-    <div class="materialToolbar">
-      <form class="materialSearch" role="search" @submit.prevent="page = 1"><icon-search :size="18" /><input v-model="query" :disabled="saving" aria-label="搜索素材" placeholder="搜索素材、内容、分类、标签或来源" /><button type="submit" :disabled="saving" aria-label="搜索"><icon-search :size="18" /></button></form>
-      <div class="materialView" role="group" aria-label="素材视图"><button :aria-pressed="view === 'grid'" aria-label="网格视图" title="网格视图" @click="view = 'grid'"><icon-layout-grid :size="17" /></button><button :aria-pressed="view === 'list'" aria-label="列表视图" title="列表视图" @click="view = 'list'"><icon-list :size="17" /></button></div>
-    </div>
     <div class="filterToolbar">
-      <div class="filterRows">
-        <div class="filterRow"><nav aria-label="素材类型"><button v-for="item in kinds" :key="item.id" :disabled="saving" :class="{ active: kind === item.id }" :aria-pressed="kind === item.id" @click="kind = item.id">{{ item.label }}</button></nav></div>
-        <div v-if="categories.length" class="filterRow"><span>分类</span><nav aria-label="素材分类"><button :disabled="saving" :class="{ active: !category }" :aria-pressed="!category" @click="category = ''">全部</button><button v-for="value in categories" :key="value" :disabled="saving" :class="{ active: category === value }" :aria-pressed="category === value" @click="category = value">{{ value }}</button></nav></div>
-        <div v-if="tags.length" class="filterRow"><span>标签</span><nav aria-label="素材标签"><button :disabled="saving" :class="{ active: !tag }" :aria-pressed="!tag" @click="tag = ''">全部</button><button v-for="value in tags" :key="value" :disabled="saving" :class="{ active: tag === value }" :aria-pressed="tag === value" @click="tag = value">{{ value }}</button></nav></div>
+      <div class="filterTypes" role="group" aria-label="素材类型">
+        <button v-for="item in kinds" :key="item.id" type="button" :disabled="saving" :aria-pressed="kind === item.id" @click="kind = item.id">{{ item.label }}</button>
+      </div>
+      <div class="filterOptions">
+        <select v-if="categories.length" v-model="category" :disabled="saving" aria-label="素材分类">
+          <option value="">全部分类</option>
+          <option v-for="value in categories" :key="value" :value="value">{{ value }}</option>
+        </select>
+        <select v-if="tags.length" v-model="tag" :disabled="saving" aria-label="素材标签">
+          <option value="">全部标签</option>
+          <option v-for="value in tags" :key="value" :value="value">{{ value }}</option>
+        </select>
+        <div class="indexViewSwitch" role="group" aria-label="素材视图">
+          <button type="button" :aria-pressed="view === 'grid'" aria-label="网格视图" title="网格视图" @click="view = 'grid'"><icon-layout-grid :size="16" aria-hidden="true" /></button>
+          <button type="button" :aria-pressed="view === 'list'" aria-label="列表视图" title="列表视图" @click="view = 'list'"><icon-list :size="16" aria-hidden="true" /></button>
+        </div>
       </div>
     </div>
     <div v-if="managing" class="managementPanel" aria-label="资产管理">
@@ -50,17 +62,41 @@
     </div>
     <p v-if="loading" class="materialState" role="status">正在读取素材…</p>
     <div v-else-if="loadError" class="materialState" role="alert"><p>{{ loadError }}</p><button @click="loadAssets">重新加载</button></div>
-    <div v-else-if="!filtered.length" class="materialState" :class="{ uploadState: !files.length, dragging }" @dragover.prevent @dragenter.prevent="dragging = !files.length && !saving" @dragleave.self="dragging = false" @drop.prevent="dropAssets"><icon-photo v-if="files.length" :size="30" :strokeWidth="1.5" /><icon-upload v-else :size="30" :strokeWidth="1.5" /><h2>{{ files.length ? '没有找到匹配的素材' : '拖入文件，或添加素材' }}</h2><p>{{ files.length ? '试试其他关键词，或清除筛选。' : '收集文字、图片、视频与音频，留给下一次创作。' }}</p><button v-if="files.length" @click="query = ''; kind = 'all'; category = ''; tag = ''">清除筛选</button><button v-else :disabled="saving" @click="importInput?.click()"><icon-plus :size="16" />添加素材</button></div>
+    <div v-else-if="!filtered.length" class="materialState" :class="{ uploadState: !files.length, dragging }" @dragover.prevent @dragenter.prevent="dragging = !files.length && !saving" @dragleave.self="dragging = false" @drop.prevent="dropAssets">
+      <icon-photo v-if="files.length" :size="28" :strokeWidth="1.5" aria-hidden="true" />
+      <icon-upload v-else :size="28" :strokeWidth="1.5" aria-hidden="true" />
+      <h2>{{ files.length ? '没有找到匹配的素材' : '拖入文件，或添加素材' }}</h2>
+      <button v-if="files.length" type="button" @click="query = ''; kind = 'all'; category = ''; tag = ''">清除筛选</button>
+      <button v-else type="button" :disabled="saving" @click="importInput?.click()"><icon-plus :size="16" aria-hidden="true" />添加素材</button>
+    </div>
     <div v-else class="materialGrid" :class="{ listView: view === 'list' }">
       <article v-for="entry in paged" :key="entry.path" class="materialCard" :class="{ selected: managing && selectedPaths.includes(entry.path) }">
-        <label v-if="managing" class="materialSelection"><input type="checkbox" :checked="selectedPaths.includes(entry.path)" :disabled="saving" :aria-label="`选择 ${titleOf(entry)}`" @change="toggleSelection(entry.path)" /><span>选择素材</span></label>
-        <button class="materialPreview" :aria-label="`查看 ${titleOf(entry)}`" @click="openPreview(entry)">
+        <label v-if="managing" class="materialSelection"><input type="checkbox" :checked="selectedPaths.includes(entry.path)" :disabled="saving" :aria-label="`选择 ${titleOf(entry)}`" @change="toggleSelection(entry.path)" /></label>
+        <button type="button" class="materialPreview" :aria-label="`查看 ${titleOf(entry)}`" @click="openPreview(entry)">
           <el-image v-if="mediaKind(entry) === 'image'" :src="assetUrl(entry.path)" fit="contain" loading="lazy" @load="readImageSize($event, entry.path)"><template #error><icon-photo :size="38" /></template></el-image>
           <video v-else-if="mediaKind(entry) === 'video'" :src="assetUrl(entry.path)" muted playsinline preload="metadata" @loadedmetadata="readVideoSize($event, entry.path)" />
           <pre v-else-if="mediaKind(entry) === 'text' && entry.content">{{ entry.content.slice(0, 600) }}</pre>
           <icon-music v-else-if="mediaKind(entry) === 'audio'" :size="42" :strokeWidth="1.5" /><icon-file-text v-else :size="42" :strokeWidth="1.5" />
         </button>
-        <div class="materialInfo"><div class="materialTitle"><h2 :title="titleOf(entry)">{{ titleOf(entry) }}</h2><span>{{ kindLabel(entry) }}</span></div><p class="materialSource" :title="entry.metadata?.source || entry.path">{{ entry.metadata?.source || '本地素材' }}</p><p class="materialFacts">{{ dimensions[entry.path] ? dimensions[entry.path] + ' · ' : '' }}{{ formatSize(entry.size) }} · {{ extension(entry) }}</p><div v-if="categoryOf(entry) || entry.metadata?.tags?.length" class="materialTags"><span v-if="categoryOf(entry)">{{ categoryOf(entry) }}</span><span v-for="value in entry.metadata?.tags" :key="value">{{ value }}</span></div><div class="cardActions"><button :disabled="saving" @click="libraryPath = entry.path; libraryVisible = true">带入工作空间</button><button :disabled="saving" @click="openEditor(entry)"><icon-pencil :size="14" />编辑</button><button class="iconAction" :disabled="saving" :aria-label="'下载 ' + titleOf(entry)" title="下载素材" @click="download(entry)"><icon-download :size="16" /></button><el-dropdown trigger="click" placement="bottom-end"><button class="iconAction" :aria-label="'更多操作 ' + titleOf(entry)" title="更多操作"><icon-dots :size="16" /></button><template #dropdown><el-dropdown-menu><el-dropdown-item @click="openPreview(entry)">查看素材</el-dropdown-item><el-dropdown-item :disabled="saving" @click="removeAsset(entry)">删除素材</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div></div>
+        <div class="materialInfo">
+          <div class="materialDetails">
+            <h2 :title="titleOf(entry)">{{ titleOf(entry) }}</h2>
+            <p class="materialFacts" :title="entry.metadata?.source || entry.path">{{ kindLabel(entry) }} · {{ extension(entry) }} · {{ formatSize(entry.size) }}<template v-if="view === 'list' && dimensions[entry.path]"> · {{ dimensions[entry.path] }}</template></p>
+            <p v-if="view === 'list' && (entry.metadata?.source || categoryOf(entry) || entry.metadata?.tags?.length)" class="materialFacts">{{ [entry.metadata?.source, categoryOf(entry), ...(entry.metadata?.tags ?? [])].filter(Boolean).join(' · ') }}</p>
+          </div>
+          <el-dropdown trigger="click" placement="bottom-end">
+            <button type="button" class="iconAction" :aria-label="'更多操作 ' + titleOf(entry)" title="更多操作"><icon-dots :size="17" aria-hidden="true" /></button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item @click="openPreview(entry)">查看素材</el-dropdown-item>
+                <el-dropdown-item :disabled="saving" @click="libraryPath = entry.path; libraryVisible = true">带入工作空间</el-dropdown-item>
+                <el-dropdown-item :disabled="saving" @click="openEditor(entry)">编辑</el-dropdown-item>
+                <el-dropdown-item :disabled="saving" @click="download(entry)">下载素材</el-dropdown-item>
+                <el-dropdown-item divided :disabled="saving" @click="removeAsset(entry)">删除素材</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
       </article>
     </div>
     <div v-if="filtered.length" class="materialPagination"><el-pagination v-model:currentPage="page" v-model:pageSize="pageSize" :total="filtered.length" :pageSizes="[12, 24, 48]" layout="prev, pager, next, sizes" :pagerCount="5" /></div>
@@ -88,7 +124,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import axios from "axios";
 import assetClient from "@/lib/assetClient";
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { IconSearch, IconPhoto, IconMusic, IconFileText, IconPencil, IconDownload, IconDots, IconPlus, IconAdjustmentsHorizontal, IconFolder, IconTag, IconUpload, IconLayoutGrid, IconList } from '@tabler/icons-vue';
+import { IconSearch, IconPhoto, IconMusic, IconFileText, IconDownload, IconDots, IconPlus, IconAdjustmentsHorizontal, IconFolder, IconTag, IconUpload, IconLayoutGrid, IconList } from '@tabler/icons-vue';
 import saveFile from '@/lib/saveFile';
 import { onBeforeRouteLeave } from "vue-router";
 import confirmDestructiveAction from "@/lib/confirmDestructiveAction";
@@ -308,47 +344,248 @@ onBeforeUnmount(() => { controller?.abort(); window.removeEventListener("beforeu
 </script>
 
 <style scoped lang="scss">
-.materials { width: 100%; min-width: 0; margin: 0 auto; color: var(--homeText); }
-.materials button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; color: inherit; background: none; border: 1px solid var(--homeLine); border-radius: var(--ui-radius, 8px); padding: 8px 12px; font-size: 12px; &:hover:not(:disabled) { background: var(--homeRaised); } }
-.materialHeading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 28px; .headingCopy { display: flex; align-items: baseline; gap: 16px; h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -.025em; } span { color: var(--homeMuted); font-size: 12px; font-variant-numeric: tabular-nums; } } }
-.materialToolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.materialView { display: flex; flex-shrink: 0; border: 1px solid var(--homeLine); border-radius: 4px; overflow: hidden; button { width: 40px; border: 0; border-radius: 0; &[aria-pressed=true] { background: var(--homeText); color: var(--homeBg); } } }
-.materialSearch { display: flex; align-items: center; flex: 1; min-width: 0; height: 38px; border: 1px solid var(--homeLine); background: transparent; border-radius: 4px; padding-left: 12px; color: var(--homeMuted); &:focus-within { border-color: var(--homeAccent); outline: 2px solid var(--homeAccent); outline-offset: 2px; } >svg { flex-shrink: 0; } input { flex: 1; min-width: 0; height: 100%; padding: 0 8px; border: 0; outline: none; background: none; color: var(--homeText); font-size: 13px; &::placeholder { color: var(--homeMuted); } &:focus-visible { outline: none; } } button { height: 100%; width: 40px; border: 0; border-radius: 0; } }
-.filterToolbar { padding-bottom: 20px; margin-bottom: 24px; border-bottom: 1px solid var(--homeLine); }
-.filterRows { display: grid; gap: 8px; min-width: 0; }
-.filterRow { display: flex; gap: 20px; align-items: baseline; font-size: 12px; >span { flex-shrink: 0; color: var(--homeMuted); padding-block: 8px; } nav { display: flex; flex-wrap: wrap; gap: 24px; } button { position: relative; border: 0; border-radius: 0; padding: 6px 0 12px; min-height: 36px; color: var(--homeMuted); &.active { color: var(--homeText); font-weight: 600; &::after { position: absolute; inset: auto 0 0; height: 2px; background: currentColor; content: ""; } } } }
-.materialActions { display: flex; flex-wrap: wrap; flex-shrink: 0; max-width: 100%; gap: 8px; button { white-space: nowrap; &.active { color: var(--homeAccent); border-color: var(--homeAccent); } } .addMaterial { background: var(--homeAccent); color: var(--homeBg); border-color: transparent; font-weight: 550; &:hover:not(:disabled) { background: var(--homeAccent); filter: brightness(.94); } } }
-.managementPanel { margin-bottom: 24px;
-  .selectionToolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 40px; :deep(.el-checkbox) { margin-right: 0; color: var(--homeText); } }
+.materials {
+  width: 100%;
+  min-width: 0;
+  color: var(--homeText);
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--indexControlHeight);
+    padding: 0 10px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--homeLine);
+    border-radius: var(--indexControlRadius);
+    font-size: 13px;
+    &:hover:not(:disabled) { background: var(--homeRaised); }
+    svg { flex-shrink: 0; }
+  }
+}
+
+.materialHeading {
+  .materialActions {
+    .materialSearch {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      padding-inline: 10px;
+      color: var(--homeMuted);
+      background: var(--homeSurface);
+      border: 1px solid var(--homeLine);
+      border-radius: var(--indexControlRadius);
+      &:focus-within { outline: 2px solid var(--homeAccent); outline-offset: 2px; }
+      > svg { flex-shrink: 0; }
+      input {
+        width: 100%;
+        min-width: 0;
+        padding: 6px 0;
+        color: var(--homeText);
+        background: transparent;
+        border: 0;
+        font-size: 13px;
+        &::placeholder { color: var(--homeMuted); }
+        &:focus-visible { outline: none; }
+      }
+    }
+
+    button { white-space: nowrap; }
+    button.active { color: var(--homeAccent); border-color: var(--homeAccent); background: var(--homeRaised); }
+    .addMaterial {
+      font-weight: 600;
+      color: #fff;
+      background: var(--indexAction);
+      border-color: transparent;
+      &:hover:not(:disabled) { background: var(--indexActionHover); }
+    }
+  }
+}
+
+.filterToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--homeLine);
+
+  .filterTypes, .filterOptions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .filterTypes button {
+    min-height: 32px;
+    border-color: transparent;
+    color: var(--homeMuted);
+    &[aria-pressed=true] {
+      color: var(--homeText);
+      background: var(--homeRaised);
+      font-weight: 600;
+    }
+  }
+
+  .filterOptions {
+    select {
+      width: 124px;
+      max-width: 100%;
+      height: 32px;
+      padding: 0 7px;
+      color: var(--homeText);
+      background: var(--homeSurface);
+      border: 1px solid var(--homeLine);
+      border-radius: var(--indexControlRadius);
+      font-size: 12px;
+    }
+
+  }
+}
+
+.managementPanel {
+  margin-bottom: 16px;
+  .selectionToolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-height: 38px;
+    :deep(.el-checkbox) { margin-right: 0; color: var(--homeText); }
+  }
   .selectionCount { color: var(--homeMuted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .selectionActions { display: flex; gap: 8px; margin-left: auto; }
-  .organizeForm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; padding: 20px; margin-top: 12px; border: 1px solid var(--homeLine); border-radius: var(--ui-radius, 8px); background: var(--homeSurface);
+  .selectionActions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .organizeForm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; padding: 16px; margin-top: 10px; border: 1px solid var(--homeLine); border-radius: 8px; background: var(--homeSurface);
     .organizeFields { flex: 1 1 280px; min-width: 0; display: grid; gap: 10px; label { font-size: 13px; font-weight: 550; } p { margin: 0; color: var(--homeMuted); font-size: 12px; } :deep(.el-select), :deep(.el-autocomplete) { width: 100%; } }
-    .organizeActions { display: flex; flex-wrap: wrap; gap: 8px; :deep(.el-button) { margin-left: 0; } :deep(.el-button--primary) { color: var(--homeBg); background: var(--homeAccent); border-color: transparent; &:hover:not(:disabled) { background: var(--homeAccent); filter: brightness(.94); } } }
+    .organizeActions { display: flex; flex-wrap: wrap; gap: 8px; :deep(.el-button) { margin-left: 0; } }
     .organizeError { flex-basis: 100%; margin: 0; color: var(--el-color-danger); font-size: 13px; overflow-wrap: anywhere; }
   }
 }
-.materialGrid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(256px,100%),1fr)); gap: 20px; align-items: start; }
-.materialGrid.listView { grid-template-columns: minmax(0, 1fr); gap: 0; .materialCard { display: grid; grid-template-columns: 160px minmax(0, 1fr); border: 0; border-bottom: 1px solid var(--homeLine); border-radius: 0; background: transparent; padding-block: 16px; .materialPreview { align-self: start; border-radius: 4px; } .materialInfo { padding: 0 0 0 24px; } .materialFacts, .materialSource { margin-block: 4px; } .cardActions { margin-top: 12px; padding-top: 8px; } &.selected { background: var(--homeSurface); } } }
-.materialCard { position: relative; min-width: 0; overflow: hidden; background: var(--homeSurface); border: 1px solid var(--homeLine); border-radius: var(--ui-radius-large, 12px); &:hover { border-color: var(--homeMuted); } &.selected { border-color: var(--homeAccent); }
-  .materialSelection { position: absolute; top: 8px; left: 8px; z-index: 1; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px; background: var(--homeSurface); border: 1px solid var(--homeLine); border-radius: var(--ui-radius-small, 4px); cursor: pointer; font-size: 12px; input { width: 16px; height: 16px; margin: 0; accent-color: var(--homeAccent); } }
-  .materialPreview { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 10; border: 0; padding: 0; border-radius: 0; color: var(--homeMuted); background: var(--homeBg); overflow: hidden; position: relative;
-    :deep(.el-image),video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-    pre { position: absolute; inset: 0; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; margin: 0; padding: 20px; font: inherit; font-size: 13px; line-height: 1.8; overflow: hidden; }
+
+.materialGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--indexCardMin), 100%), 1fr));
+  gap: 14px;
+  align-items: start;
+
+  .materialCard {
+    position: relative;
+    min-width: 0;
+    border: 1px solid var(--homeLine);
+    border-radius: var(--indexCardRadius);
+    background: var(--homeSurface);
+    &:hover, &:focus-within { border-color: color-mix(in srgb, var(--homeMuted) 52%, var(--homeLine)); }
+    &.selected { border-color: var(--homeAccent); }
+
+    .materialSelection {
+      position: absolute;
+      inset: 7px auto auto 7px;
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      background: var(--homeSurface);
+      border: 1px solid var(--homeLine);
+      border-radius: 6px;
+      cursor: pointer;
+
+      input { width: 16px; height: 16px; margin: 0; accent-color: var(--homeAccent); }
+    }
+
+    .materialPreview {
+      position: relative;
+      overflow: hidden;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      padding: 0;
+      border: 0;
+      border-radius: 7px 7px 0 0;
+      color: var(--homeMuted);
+      background: color-mix(in srgb, var(--homeBg) 72%, var(--homeLine));
+      &:focus-visible { outline-offset: -3px; }
+      :deep(.el-image), video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+      :deep(.el-image) { display: grid; place-items: center; }
+      pre { position: absolute; inset: 0; overflow: hidden; margin: 0; padding: 12px; font: inherit; line-height: 1.6; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+    }
+
+    .materialInfo {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+      padding: 9px 8px 9px 11px;
+
+      .materialDetails {
+        min-width: 0;
+        h2, .materialFacts { overflow: hidden; margin: 0; white-space: nowrap; text-overflow: ellipsis; }
+        h2 { font-size: 14px; font-weight: 600; line-height: 1.45; }
+        .materialFacts { margin-top: 3px; color: var(--homeMuted); font-size: 11px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+      }
+
+      .iconAction { width: 32px; min-height: 32px; padding: 0; border: 0; color: var(--homeMuted); }
+    }
   }
-  .materialInfo { padding: 16px; }
-  .materialTitle { display: flex; align-items: center; gap: 8px; h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 550; line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } >span { flex-shrink: 0; font-size: 11px; color: var(--homeMuted); } }
-  .materialSource,.materialFacts { font-size: 11px; line-height: 1.5; color: var(--homeMuted); margin: 8px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .materialFacts { font-variant-numeric: tabular-nums; }
-  .materialTags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; span { font-size: 11px; padding: 4px 6px; border-radius: var(--ui-radius-small, 4px); background: var(--homeRaised); color: var(--homeMuted); max-width: 100%; overflow-wrap: anywhere; } }
-  .cardActions { display: flex; align-items: center; gap: 4px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--homeLine); button { border: 0; color: var(--homeMuted); padding: 6px; &:hover { color: var(--homeText); } } >button:first-child { margin-right: auto; padding-left: 0; } .iconAction { width: 36px; } }
+
+  &.listView {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+
+    .materialCard {
+      display: grid;
+      grid-template-columns: 96px minmax(0, 1fr);
+      align-items: center;
+      gap: 12px;
+      padding: 8px;
+      border: 0;
+      border-bottom: 1px solid var(--homeLine);
+      border-radius: 0;
+      background: transparent;
+
+      &:hover, &:focus-within { background: var(--homeSurface); }
+      &.selected { background: var(--homeRaised); }
+      .materialSelection { inset: 11px auto auto 11px; }
+      .materialPreview { border-radius: 5px; }
+      .materialInfo { padding: 0; }
+    }
+  }
 }
-.materialPagination { display: flex; justify-content: center; padding: 24px 0 12px; :deep(.el-pagination) { --el-pagination-bg-color: var(--homeBg); --el-pagination-text-color: var(--homeText); --el-pagination-button-disabled-bg-color: transparent; flex-wrap: wrap; gap: 6px; } }
-.materialState { text-align: center; padding: 64px 16px; color: var(--homeMuted); h2 { font-size: 18px; font-weight: 600; color: var(--homeText); margin: 20px 0 10px; } p { font-size: 14px; line-height: 1.8; margin: 0 0 24px; } &.uploadState { border: 1px dashed var(--homeLine); border-radius: 4px; padding-block: 56px; &.dragging { background: var(--homeSurface); border-color: var(--homeText); } } }
+
+.materialPagination { display: flex; justify-content: center; padding: 20px 0 12px; :deep(.el-pagination) { --el-pagination-bg-color: var(--homeBg); --el-pagination-text-color: var(--homeText); --el-pagination-button-disabled-bg-color: transparent; flex-wrap: wrap; gap: 6px; } }
+
+.materialState {
+  padding: 50px 16px;
+  color: var(--homeMuted);
+  text-align: center;
+  h2 { margin: 12px 0 16px; color: var(--homeText); font-size: 16px; font-weight: 600; }
+  &.uploadState {
+    border: 1px dashed var(--homeLine);
+    border-radius: 8px;
+    &.dragging { background: var(--homeSurface); border-color: var(--homeAccent); }
+  }
+}
+
 .operationStatus { font-size: 12px; color: var(--homeMuted); text-align: center; }
 .hiddenInput { display: none; }
 .assetEditor .editorColumns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .mediaDetail { display: grid; gap: 20px; img, video { width: 100%; max-height: 60dvh; object-fit: contain; } audio { width: 100%; } pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60dvh; overflow: auto; font: inherit; line-height: 1.8; } .el-button { justify-self: start; } }
-@media(max-width:720px) { .materialActions { width: 100%; } .filterRow { gap: 12px; nav { gap: 18px; } button { min-height: 40px; } } .materials .cardActions button { min-height: 44px; } .materialGrid.listView .materialCard { grid-template-columns: 96px minmax(0, 1fr); .materialInfo { padding-left: 12px; } } }
-@media(max-width:540px) { .materialGrid { grid-template-columns: minmax(0,1fr); } .assetEditor .editorColumns { grid-template-columns: 1fr; gap: 0; } .managementPanel { .selectionActions { margin-left: 0; flex-basis: 100%; } .organizeForm { padding: 16px; .organizeActions { width: 100%; justify-content: flex-end; } } } .materialCard .materialSelection { min-height: 44px; } }
+
+@media (max-width: 590px) {
+  .materialGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .materialGrid.listView .materialCard { grid-template-columns: 76px minmax(0, 1fr); }
+  .assetEditor .editorColumns { grid-template-columns: 1fr; gap: 0; }
+  .managementPanel .selectionActions { margin-left: 0; }
+}
+
+@media (max-width: 330px) {
+  .materialGrid { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

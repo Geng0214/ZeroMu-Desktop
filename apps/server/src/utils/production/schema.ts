@@ -9,11 +9,18 @@ const timestamp = z.number().finite().nonnegative();
 const templateApplicationRecordSchema = z.looseObject({ applicationId: id, sequenceId: id, versionIds: z.array(id).max(128) });
 const referenceSchema = z.strictObject({ assetId: id, versionId: id, role: z.string().max(200).optional() });
 const mediaFileSchema = z.strictObject({ path: relativePathSchema, mimeType: z.string().min(1).max(200), view: z.string().max(100).optional(), hash: z.string().regex(/^[a-f0-9]{64}$/) });
-const fileRecoveryRecordSchema = z.strictObject({ recoveryId: id, versionId: id, fileIndex: z.number().int().min(0).max(63), sourcePath: relativePathSchema, hash: z.string().regex(/^[a-f0-9]{64}$/), createdAt: timestamp });
-export const restoreVersionFileSchema = z.strictObject({ type: z.literal("restoreVersionFile"), recoveryId: id, versionId: id, fileIndex: z.number().int().min(0).max(63), path: relativePathSchema, expectedHash: z.string().regex(/^[a-f0-9]{64}$/), createdAt: timestamp });
+const fileRecoveryRecordSchema = z.strictObject({ recoveryId: id, versionId: id, fileIndex: z.number().int().nonnegative(), sourcePath: relativePathSchema, hash: z.string().regex(/^[a-f0-9]{64}$/), createdAt: timestamp });
+export const restoreVersionFileSchema = z.strictObject({ type: z.literal("restoreVersionFile"), recoveryId: id, versionId: id, fileIndex: z.number().int().nonnegative(), path: relativePathSchema, expectedHash: z.string().regex(/^[a-f0-9]{64}$/), createdAt: timestamp });
 export type FileRecoveryOperation = z.infer<typeof restoreVersionFileSchema>;
 export type VersionFileInspection = { projectId: string; revision: number; versionId: string; files: { index: number; path: string; mimeType: string; view?: string; hash: string; status: "available" | "missing" | "changed" | "unreadable"; message: string }[] };
 export type PreparedFileRecovery = { projectId: string; revision: number; operation: FileRecoveryOperation; bytes: number; alreadyPresent: boolean };
+const directorSeconds = z.number().finite().min(0).max(86400);
+const directorIntervalFields = { start: directorSeconds, end: directorSeconds };
+const directorIntervalSchema = z.strictObject(directorIntervalFields).refine(interval => interval.end > interval.start, "演绎镜头范围无效");
+export const previsSnapshotSchema = z.strictObject({
+  ...directorIntervalFields, cameraId: z.string().min(1).max(160), segmentId: z.string().min(1).max(160), time: directorSeconds,
+  aspect: z.enum(["16:9", "2.39:1", "1.85:1", "4:3", "9:16", "1:1"]), focalLength: z.number().finite().positive(),
+}).refine(snapshot => snapshot.time >= snapshot.start && snapshot.time < snapshot.end, "预演快照取样时刻无效");
 const outputSchema = z.strictObject({ width: z.number().int().min(64).max(8192), height: z.number().int().min(64).max(8192), frameRate: z.number().int().min(1).max(120) });
 // 用户提交仍使用工具的严格输入；历史依据另外保留服务端冻结的传输参数。
 export const recordedMediaRequestSchema = z.union([imageGenerationSchema.extend({ imageTransport: z.strictObject({ streamImages: z.boolean(), codexCli: z.boolean(), returnBase64: z.boolean().optional() }).optional() }), videoGenerationSchema, audioGenerationSchema]);
@@ -32,10 +39,11 @@ export type LibraryImportPreview = { projectId: string; revision: number; operat
 const libraryImportRecordSchema = z.strictObject({ importId: id, inputHash: z.string().regex(/^[a-f0-9]{64}$/), assetId: id, versionId: id, createdAt: timestamp, source: librarySourceSchema });
 const assetSchema = z.strictObject({ assetId: id, kind: assetKindSchema, name, versionIds: z.array(id).max(10000), activeVersionId: id.optional(), archived: z.boolean().optional() });
 export const versionSchema = z.strictObject({
-  versionId: id, assetId: id, parentVersionId: id.optional(), createdAt: timestamp, files: z.array(mediaFileSchema).max(64),
+  versionId: id, assetId: id, parentVersionId: id.optional(), createdAt: timestamp, files: z.array(mediaFileSchema),
   text: z.string().max(100000), description: z.string().max(10000), details: z.record(z.string(), z.json()),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/), source: z.enum(["import", "generation", "edit", "director"]), taskId: id.optional(),
-});
+}).refine(version => version.files.length <= 64 || version.source === "director" && version.details.previsScene === true
+  && version.files[0]?.mimeType === "application/json" && version.files.slice(1).every(file => file.mimeType === "model/gltf-binary"), "素材文件数量超限");
 const candidateSchema = z.strictObject({
   candidateId: id, shotId: id, versionId: id, taskId: id.optional(), parentCandidateId: id.optional(), createdAt: timestamp,
   fileIndex: z.number().int().min(0).max(63).optional(),
@@ -64,7 +72,7 @@ export const projectSchema = z.strictObject({
   directorShots: z.array(z.strictObject({ directorShotId: id, shotId: id, sceneVersionId: id, cameraSnapshot: z.json(), createdAt: timestamp,
     canvasId: relativePathSchema.optional(), nodeId: z.string().min(1).max(256).optional(), anchorId: z.string().min(1).max(256).optional(), name: name.optional(),
     stateHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), mediaType: z.enum(["image", "video"]).optional(), referenceVersionId: id.optional(),
-    status: z.enum(["pending", "completed"]).optional(), mediaSourcePath: relativePathSchema.optional(), mediaHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    status: z.enum(["pending", "completed"]).optional(), mediaSourcePath: relativePathSchema.optional(), mediaHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), source: z.literal("previs").optional(),
   })).max(10000),
   edits: z.array(editSchema).max(1000),
   exports: z.array(z.strictObject({ exportId: id, edit: editSchema, status: z.enum(["pending", "completed", "failed"]), createdAt: timestamp, path: relativePathSchema.optional(), actualDuration: z.number().finite().nonnegative().optional(), error: z.string().max(10000).optional(), manifestPath: relativePathSchema.optional(), partialPath: relativePathSchema.optional(), outputHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), totalFrames: z.number().int().positive().optional() })).max(10000),
@@ -135,6 +143,7 @@ export const projectSchema = z.strictObject({
   for (const director of project.directorShots) {
     if (!shots.has(director.shotId) || !versions.has(director.sceneVersionId)) issue("机位缺少镜头或场景版本");
     if (director.referenceVersionId && !versions.has(director.referenceVersionId)) issue("机位参考版本不存在");
+    if (director.source === "previs" && (!previsSnapshotSchema.safeParse(director.cameraSnapshot).success || versions.get(director.sceneVersionId)?.details.previsScene !== true)) issue("白模机位缺少固定镜头段或场景版本");
   }
   for (const draft of project.storyboardDrafts) { draft.shots.forEach(shot => shot.references.forEach(checkReference)); if (draft.acceptedSequenceId && !sequences.has(draft.acceptedSequenceId)) issue("分镜草案采用单元缺失"); }
   for (const edit of [...project.edits, ...project.exports.map(record => record.edit)]) {
@@ -189,7 +198,7 @@ export const operationSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("adoptCandidate"), shotId: id, candidateId: id, confirmReferenceChanges: z.boolean().optional() }),
   z.strictObject({ type: z.literal("undoAdoption"), shotId: id, adoptionId: id, confirmReferenceChanges: z.boolean().optional() }),
   z.strictObject({ type: z.literal("bindDirector"), canvasId: relativePathSchema, nodeId: z.string().min(1).max(256), anchorId: z.string().min(1).max(256), shotId: id.optional() }),
-  z.strictObject({ type: z.literal("reserveDirectorCapture"), captureId: id, createdAt: timestamp, canvasId: relativePathSchema, nodeId: z.string().min(1).max(256), anchorId: z.string().min(1).max(256), shotId: id, stateHash: z.string().regex(/^[a-f0-9]{64}$/), mediaType: z.enum(["image", "video"]) }),
+  z.strictObject({ type: z.literal("reserveDirectorCapture"), captureId: id, createdAt: timestamp, canvasId: relativePathSchema, nodeId: z.string().min(1).max(256), anchorId: z.string().min(1).max(256), shotId: id, stateHash: z.string().regex(/^[a-f0-9]{64}$/), mediaType: z.enum(["image", "video"]), interval: directorIntervalSchema.optional() }),
   z.strictObject({ type: z.literal("finishDirectorCapture"), captureId: id, mediaPath: relativePathSchema, mediaHash: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.strictObject({ type: z.literal("snapshot"), name }),
   z.strictObject({ type: z.literal("restoreSnapshot"), snapshotId: id }),

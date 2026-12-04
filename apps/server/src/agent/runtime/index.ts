@@ -5,12 +5,16 @@ import {
   createAgentSession,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { CanvasContext, QuestionContext } from "@toonflow/tools-scaffold/runtime";
-import type { AgentEvent, AgentMention, AgentToolCall } from "@/agent/runtime/types";
+import type { AgentDeliveryMode, AgentEvent, AgentGoalRef, AgentMention, AgentThinkingLevel, AgentToolCall } from "@/agent/runtime/types";
 import { agentMentionsSchema, mentionPrompt, snapshotMentions, validateMentionTokens } from "@/agent/runtime/mentions";
 import { readAiReferences, referenceContent } from "@/utils/ai";
 import { createAgentTools } from "@/agent/tools";
 import { createAgentResources } from "@/agent/runtime/resources";
+import { beginGoalRound, createGoalTools, finishGoalRun } from "@/agent/runtime/goal";
+import { createPlanningTools, planInstructions, readAgentPlan, setAgentPlan } from "@/agent/runtime/plan";
+import { configureAgentDelivery, enqueueAgentMessage, getAgentQueue } from "@/agent/runtime/delivery";
 import { createAgentModel } from "@/agent/runtime/model";
 import { createSubAgentTool } from "@/agent/tools/subAgent";
 import { createMemoryTool } from "@/agent/tools/memory";
@@ -32,11 +36,16 @@ type AgentOptions = {
   cwd: string;
   providerId: string;
   modelId: string;
-  thinkingLevel?: "off" | "low" | "medium" | "high";
+  thinkingLevel?: AgentThinkingLevel;
   sessionFile?: string;
   resendFrom?: string;
   canvas?: CanvasContext;
   question?: QuestionContext;
+  scheduled?: boolean;
+  planMode?: boolean;
+  goalStart?: AgentGoalRef;
+  delivery?: { mode: AgentDeliveryMode; runId: string };
+  compact?: string;
   signal?: AbortSignal;
   onCancel?: () => void;
 };
@@ -54,6 +63,11 @@ export async function run(
     resendFrom,
     canvas,
     question,
+    scheduled,
+    planMode,
+    goalStart,
+    delivery,
+    compact,
     signal,
     onCancel,
   }: AgentOptions,
@@ -61,7 +75,11 @@ export async function run(
 ) {
   mentions = agentMentionsSchema.parse(mentions);
   validateMentionTokens(prompt, mentions);
-  if (!prompt.trim() && !attachments.length && !mentions.length) throw Object.assign(new Error("请输入消息、提及或添加附件"), { status: 400 });
+  const compactingContext = compact !== undefined;
+  if (!compactingContext && !prompt.trim() && !attachments.length && !mentions.length) throw Object.assign(new Error("请输入消息、提及或添加附件"), { status: 400 });
+  if (compactingContext && (!sessionFile || prompt || attachments.length || mentions.length || resendFrom || goalStart || delivery || planMode !== undefined)) {
+    throw Object.assign(new Error("请在已有对话中单独执行上下文压缩"), { status: 400 });
+  }
   const attachmentContents: (z.infer<typeof agentAttachmentsSchema>[number] & { content?: string })[] = [];
   for (const attachment of attachments) {
     const { path } = await resolveWorkspacePath(cwd, attachment.path);
@@ -80,16 +98,32 @@ export async function run(
     attachmentContents.push({ ...attachment, content });
   }
   if (resendFrom && !sessionFile) throw Object.assign(new Error("重发需要指定原对话"), { status: 400 });
+  if (goalStart && (!sessionFile || resendFrom || scheduled)) throw Object.assign(new Error("请在已打开的对话中启动目标"), { status: 400 });
   signal?.throwIfAborted();
   const { path: sessionsDir } = await resolveWorkspacePath(cwd, ".agent/sessions", true);
   const sessionPath = sessionFile ? (await resolveWorkspacePath(sessionsDir, sessionFile)).path : undefined;
   const active = sessionPath ? getActiveAgentSession(sessionPath) : undefined;
+  if (delivery) {
+    const current = active?.session;
+    if (attachments.length || mentions.length || resendFrom || planMode !== undefined || goalStart) {
+      throw Object.assign(new Error("排队只支持纯文本消息"), { status: 400 });
+    }
+    if (!active || !current || active.signal.aborted || getAgentQueue(current).runId !== delivery.runId) {
+      throw Object.assign(new Error("当前回复已结束，请重新发送"), { status: 409 });
+    }
+    if (hasPendingAgentQuestion(active) || active.planning || active.goalRound) {
+      throw Object.assign(new Error("请先完成当前评审、提问或目标，再排队发送"), { status: 409 });
+    }
+    send({ type: "accepted", ...await enqueueAgentMessage(current, prompt, delivery.mode, signal) });
+    return;
+  }
+  if (active && (scheduled || goalStart || compactingContext || planMode !== undefined)) throw Object.assign(new Error("对话正在运行，请等待回复完成"), { status: 409, code: "EBUSY" });
   if (active && hasPendingAgentQuestion(active)) {
     // ACT: 新消息结束旧提问，必须等旧执行释放文件锁后再继续，避免并发写入同一会话。
     await active.abort();
     signal?.throwIfAborted();
   } else if (active) {
-    if (!getParentSessionFile(active.history)) throw Object.assign(new Error("对话正在运行，请等待回复完成"), { status: 409 });
+    if (!getParentSessionFile(active.history)) throw Object.assign(new Error("对话正在运行，请等待回复完成"), { status: 409, code: "EBUSY" });
     if (resendFrom) throw Object.assign(new Error("子 Agent 运行时不能重发历史消息"), { status: 409 });
     if (!active.session?.isStreaming) throw Object.assign(new Error("子 Agent 正在准备或结束回复，请稍后发送"), { status: 409 });
     if (attachments.length || mentions.length) throw Object.assign(new Error("请等子 Agent 当前回复结束后发送附件或提及"), { status: 400 });
@@ -97,7 +131,7 @@ export async function run(
     send({ type: "accepted" });
     return;
   }
-  const { provider, runtime } = await createAgentModel(providerId, modelId, thinkingLevel);
+  const { provider, runtime, effectiveThinkingLevel } = await createAgentModel(providerId, modelId, thinkingLevel);
   if (sessionPath) {
     const file = await stat(sessionPath).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") throw Object.assign(new Error("会话不存在，请重新打开对话"), { status: 404 });
@@ -120,6 +154,9 @@ export async function run(
     const file = basename(history.getSessionFile()!);
     const parentFile = getParentSessionFile(history);
     const child = getSubAgentInfo(history)?.data;
+    const planning = !parentFile && (planMode ?? readAgentPlan(history));
+    if (parentFile && (goalStart || planMode !== undefined)) throw Object.assign(new Error("请在主对话中使用计划或目标"), { status: 400 });
+    if (planning && (scheduled || goalStart)) throw Object.assign(new Error("请先退出计划模式"), { status: 409 });
     const liveTools = new Map<string, AgentToolCall>();
     const publish = send;
     send = event => {
@@ -131,28 +168,37 @@ export async function run(
       publish(event);
     };
     const active: ActiveAgentSession = {
-      history, send, tools: liveTools,
+      history, send, tools: liveTools, signal, planning,
       entryOffset: history.getEntries().length,
       abort: () => { controller.abort(); onCancel?.(); return finished.promise; },
     };
     unregister = registerAgentSession(history.getSessionFile()!, active);
-    tools = await createAgentTools(cwd, canvas, question, signal);
-    if (isMemoryEnabled()) {
-      const memoryTool = createMemoryTool();
-      if (tools.some(tool => tool.name === memoryTool.name)) throw new Error("工具名称 memory 已被内置全局记忆工具占用");
-      tools.push(memoryTool);
+    let availableTools: ToolDefinition[];
+    if (compactingContext) {
+      availableTools = [];
+    } else if (planning) {
+      availableTools = createPlanningTools(cwd, history, canvas, question, () => send({ type: "plan", active: false, approved: true }));
+    } else {
+      tools = await createAgentTools(cwd, canvas, question, signal, !scheduled);
+      if (isMemoryEnabled() && !scheduled) {
+        const memoryTool = createMemoryTool();
+        if (tools.some(tool => tool.name === memoryTool.name)) throw new Error("工具名称 memory 已被内置全局记忆工具占用");
+        tools.push(memoryTool);
+      }
+      if (parentFile && child) {
+        if (tools.some(tool => tool.name === "report")) throw new Error("工具名称 report 已被内置上报工具占用");
+        tools.push(createReportTool(cwd, parentFile, file, child.name, send));
+      }
+      if (!scheduled) tools.push(await createSubAgentTool({
+        cwd, tools, canvas, modelRuntime: runtime, model: runtime.getModel(providerId, modelId), thinkingLevel,
+        runTask: (name, task, taskSignal, onProgress) => runDelegatedAgent({
+          cwd, parentFile: file, name, task, providerId, modelId, thinkingLevel, canvas, signal: taskSignal, send, onProgress,
+        }),
+      }));
+      if (goalStart) tools.push(...createGoalTools(active));
+      availableTools = tools;
     }
-    if (parentFile && child) {
-      if (tools.some(tool => tool.name === "report")) throw new Error("工具名称 report 已被内置上报工具占用");
-      tools.push(createReportTool(cwd, parentFile, file, child.name, send));
-    }
-    tools.push(await createSubAgentTool({
-      cwd, tools, canvas, modelRuntime: runtime, model: runtime.getModel(providerId, modelId), thinkingLevel,
-      runTask: (name, task, taskSignal, onProgress) => runDelegatedAgent({
-        cwd, parentFile: file, name, task, providerId, modelId, thinkingLevel, canvas, signal: taskSignal, send, onProgress,
-      }),
-    }));
-    const resources = await createAgentResources(cwd, tools, undefined, child
+    const resources = await createAgentResources(cwd, availableTools, undefined, planning ? planInstructions : child
       ? `## 子 Agent 职责\n你正在执行委派任务：${JSON.stringify({ name: child.name, task: child.task })}。遵守当前工作区规则与授权，用户可以进入此子会话补充要求。重要进展与最终结论使用 report 上报父 Agent。`
       : "");
     const resendEntry = resendFrom ? history.getBranch().find((item) => item.id === resendFrom) : undefined;
@@ -167,18 +213,20 @@ export async function run(
     const previous = history.buildSessionContext();
     if (previous.model && (previous.model.provider !== providerId || previous.model.modelId !== modelId))
       history.appendModelChange(providerId, modelId);
-    if (previous.messages.length && previous.thinkingLevel !== thinkingLevel) history.appendThinkingLevelChange(thinkingLevel);
     const { session } = await createAgentSession({
       cwd,
       ...resources,
       modelRuntime: runtime,
       model: runtime.getModel(providerId, modelId),
-      thinkingLevel,
+      thinkingLevel: effectiveThinkingLevel,
       sessionManager: history,
-      tools: tools.map((tool) => tool.name),
-      customTools: tools,
+      tools: availableTools.map(tool => tool.name),
+      customTools: availableTools,
     });
+    // SDK 新会话会写入实际请求档位。历史保留用户在零幕中选择的档位，换模型后仍可重新判定能力。
+    if (history.buildSessionContext().thinkingLevel !== thinkingLevel) history.appendThinkingLevelChange(thinkingLevel);
     active.session = session;
+    configureAgentDelivery(session, queue => send({ type: "queue", queue }));
 
     const streamFunction = session.agent.streamFunction;
     session.agent.streamFunction = async (...args) => {
@@ -239,13 +287,18 @@ export async function run(
     const resumeLeafId = history.getLeafId();
     let userMessageId = history.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user")?.id;
     function sendUserMessage() {
-      const entry = history.getBranch().findLast((item) => item.type === "message" && item.message.role === "user");
-      if (!entry || entry.id === userMessageId) return;
-      userMessageId = entry.id;
+      const branch = history.getBranch();
+      const position = userMessageId ? branch.findIndex(entry => entry.id === userMessageId) : -1;
+      for (const entry of branch.slice(position + 1)) {
+        if (entry.type === "message" && entry.message.role === "user") publishUserMessage(entry.id, entry.message.content);
+      }
+    }
+    function publishUserMessage(id: string, content: Parameters<typeof getToolResultText>[0] | string) {
+      userMessageId = id;
       const firstMessage = !messageAccepted;
       messageAccepted = true;
-      if (firstMessage && (attachments.length || mentions.length || prompt.trimStart().startsWith("/skill:"))) {
-        history.appendCustomEntry("toonflowUserMessage", { messageId: entry.id, content: prompt.trim(), attachments, mentions });
+      if (firstMessage && (attachments.length || mentions.length || goalStart || prompt.trimStart().startsWith("/skill:"))) {
+        history.appendCustomEntry("toonflowUserMessage", { messageId: id, content: prompt.trim(), attachments, mentions });
         if (!history.getSessionName() && history.getBranch().filter((item) => item.type === "message" && item.message.role === "user").length === 1) {
           history.appendSessionInfo((prompt.trim().replace(/\{\{mention:([^{}]+)\}\}/g, (text, id: string) => {
             const mention = mentions.find(item => item.id === id);
@@ -253,10 +306,9 @@ export async function run(
           }) || attachments[0]?.name || mentions[0]?.label || "新对话").slice(0, 60));
         }
       }
-      const saved = history.getBranch().findLast(item => item.type === "custom" && item.customType === "toonflowUserMessage" && (item.data as { messageId?: string })?.messageId === entry.id);
+      const saved = history.getBranch().findLast(item => item.type === "custom" && item.customType === "toonflowUserMessage" && (item.data as { messageId?: string })?.messageId === id);
       const original = saved?.type === "custom" ? saved.data as { content: string; attachments: z.infer<typeof agentAttachmentsSchema>; mentions?: AgentMention[] } : undefined;
-      const content = entry.type === "message" && entry.message.role === "user" ? entry.message.content : "";
-      send({ type: "userMessage", id: entry.id, content: original?.content ?? (typeof content === "string" ? content : getToolResultText(content)), attachments: original?.attachments, mentions: original?.mentions });
+      send({ type: "userMessage", id, content: original?.content ?? (typeof content === "string" ? content : getToolResultText(content)), attachments: original?.attachments, mentions: original?.mentions });
     }
     let firstTokenAt: number | undefined;
     let modelError: string | undefined;
@@ -369,7 +421,15 @@ export async function run(
         session.agent.state.messages = history.buildSessionContext().messages;
         userMessageId = history.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user")?.id;
       }
+      if (!parentFile && !scheduled) setAgentPlan(history, planning);
       send({ type: "session", file: basename(history.getSessionFile()!) });
+      if (thinkingLevel === "xhigh" && effectiveThinkingLevel !== "xhigh" && effectiveThinkingLevel !== "max") {
+        const label = { off: "关闭", minimal: "最低", low: "低", medium: "中", high: "高" }[effectiveThinkingLevel];
+        send({ type: "thinkingLevelFallback", requested: "xhigh", effective: effectiveThinkingLevel,
+          message: `当前模型未声明支持 Ultra 推理，本次使用「${label}」档。` });
+      }
+      if (!scheduled) send({ type: "queue", queue: getAgentQueue(session) });
+      if (!parentFile) send({ type: "plan", active: planning });
       // ACT: 文本附件完整内容进入模型上下文，界面仍保存工作区引用；视频在请求时加载，图片由 read 按需读取。
       const content = attachments.length
         ? `${mentionPrompt(prompt, mentions)}\n\n附件已保存到工作区，path 为相对路径，可用于节点选择素材。以下 JSON 包含文件信息，文本附件的 content 为完整正文：\n${JSON.stringify(
@@ -377,7 +437,28 @@ export async function run(
           )}`.trim()
         : mentionPrompt(prompt, mentions);
       // SDK 仅以空格分隔技能名；兼容换行输入与追加的附件说明。
-      await session.prompt(content.replace(/^(\/skill:\S+)\s+/, "$1 "));
+      if (compactingContext) {
+        await session.compact(compact || undefined).catch(error => {
+          const message = error instanceof Error ? error.message : "";
+          if (message === "Already compacted") throw new Error("当前上下文已经压缩");
+          if (message === "Nothing to compact (session too small)") throw new Error("当前上下文较短，无需压缩");
+          throw error;
+        });
+      } else if (goalStart) {
+        let start: AgentGoalRef | undefined = goalStart;
+        while (!signal.aborted && !modelError && !compactionError) {
+          const round = beginGoalRound(active, start);
+          if (!round) break;
+          if (start) {
+            await session.prompt(`${content}\n\n${round}`, { expandPromptTemplates: false });
+            start = undefined;
+          } else {
+            await session.sendCustomMessage({ customType: "toonflowGoalRound", content: round, display: false }, { triggerTurn: true });
+          }
+        }
+      } else {
+        await session.prompt(content.replace(/^(\/skill:\S+)\s+/, "$1 "));
+      }
       if (compactionError) throw new Error(compactionError);
       if (modelError) throw Object.assign(new Error(modelError), limited ? { code: "AGENT_LENGTH" } : {});
     } catch (error) {
@@ -412,7 +493,11 @@ export async function run(
           send({ type: "subAgent", agent });
         }
       } finally {
-        session.dispose();
+        try {
+          if (goalStart) finishGoalRun(active, limited ? modelError : undefined);
+        } finally {
+          session.dispose();
+        }
       }
     }
   } finally {

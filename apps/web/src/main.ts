@@ -12,12 +12,14 @@ import "element-plus/es/components/message/style/css";
 import router from "@/router";
 import { registerDesktopProtocol } from "@/lib/desktopProtocol";
 import { registerDesktopDownloads } from "@/lib/saveFile";
-import { loadSettings, settingsStorage, registerSettingsProtection, uiSettings } from "@/stores/settings";
+import { loadSettings, settingsStorage, registerSettingsProtection } from "@/stores/settings";
 import { checkDesktopUpdate } from "@/stores/desktopUpdate";
 import { registerLanguage } from "@/lib/i18n";
-import { locale, translate, setLocale } from "@toonflow/i18n/vue";
+import { locale, translate } from "@toonflow/i18n/vue";
+import { getModelIcon, modelIconSource } from "@toonflow/model-icons";
 
 const app = createApp(App);
+app.provide(modelIconSource, getModelIcon);
 app.onUnmount(registerSettingsProtection());
 app.onUnmount(registerLanguage());
 const isDesktop = new URLSearchParams(window.location.search).get("desktop") === "1";
@@ -44,7 +46,6 @@ async function notifyDesktopReady(failed = false) {
 (requiresWebView2Update
   ? Promise.reject(new Error("当前 Microsoft Edge WebView2 Runtime 版本过旧。请以管理员身份运行微软最新版安装器；若仍提示已安装，请修复 WebView2 或联系管理员检查更新服务。更新完成后，请完全退出零幕再重新打开。"))
   : loadSettings()).then(async () => {
-  await setLocale(uiSettings.value.language);
   app.use(createPinia().use(createPersistedState({ storage: settingsStorage })));
   app.use(router);
   await router.isReady();

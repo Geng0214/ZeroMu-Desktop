@@ -1,7 +1,7 @@
 import { readFile } from "@toonflow/file";
 import { parseSessionEntries } from "@earendil-works/pi-coding-agent";
 import type { CanvasContext } from "@toonflow/tools-scaffold/runtime";
-import type { AgentEvent } from "@/agent/runtime/types";
+import type { AgentEvent, AgentThinkingLevel } from "@/agent/runtime/types";
 import { run } from "@/agent/runtime";
 import { createAgentConversation, getToolResultText, trackAgentEvent, updateSubAgent } from "@/agent/runtime/sessions";
 import { addUsage, emptyUsage, type SubAgentResult } from "@/agent/runtime/subAgent";
@@ -12,7 +12,7 @@ import { translateError, translateMessage } from "@/lib/i18n";
 
 export async function runDelegatedAgent(options: {
   cwd: string; parentFile: string; name: string; task: string;
-  providerId: string; modelId: string; thinkingLevel: "off" | "low" | "medium" | "high";
+  providerId: string; modelId: string; thinkingLevel: AgentThinkingLevel;
   canvas?: CanvasContext; signal?: AbortSignal; send: (event: AgentEvent) => void; onProgress?: (text: string) => void;
 }) {
   const { cwd, parentFile, name, task, providerId, modelId, thinkingLevel, canvas, signal, onProgress } = options;

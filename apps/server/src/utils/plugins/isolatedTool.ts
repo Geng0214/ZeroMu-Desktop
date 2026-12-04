@@ -8,7 +8,7 @@ import { ToolChannel } from "./toolChannel";
 import { getToolRuntimeDirectory } from "./toolProcess";
 
 /** 单插件实例的生命周期；宿主 SDK、工作区文件能力及其事务仍在宿主执行。 */
-export async function createIsolatedTool(source: string, workerDirectory = getToolRuntimeDirectory()) {
+export async function createIsolatedTool(source: string, workerDirectory = getToolRuntimeDirectory(), kilnDataDirectory?: string) {
   const locate = (name: string) => {
     const path = [resolve(workerDirectory, `${name}.ts`), resolve(workerDirectory, `${name}.js`)].find(existsSync);
     if (!path) throw Object.assign(new Error("工具执行工作进程缺失"), { status: 503, code: "TOOL_WORKER_MISSING" });
@@ -18,6 +18,7 @@ export async function createIsolatedTool(source: string, workerDirectory = getTo
   const syncClient = locate("toolSyncClient");
   const allowedEnvironment = new Set(["path", "systemroot", "windir", "temp", "tmp", "tmpdir", "lang", "lc_all"]);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && allowedEnvironment.has(key.toLowerCase()))) as Record<string, string>;
+  if (kilnDataDirectory) env.TOONFLOW_KILN_DATA_DIR = kilnDataDirectory;
   const ready = Promise.withResolvers<void>();
   void ready.promise.catch(() => {});
   const activeScopes = new Set(["init"]);

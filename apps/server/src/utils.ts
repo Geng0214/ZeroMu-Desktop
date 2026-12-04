@@ -9,8 +9,10 @@ import * as mediaChannel from "@/utils/media/channel";
 import * as mediaProvider from "@/utils/media/provider";
 import * as ffmpeg from "@/utils/ffmpeg";
 import * as pluginInstall from "@/utils/plugins/install";
+import * as pluginMarket from "@/utils/pluginMarket";
 import conf, { removeLegacySettings, publicSettings, restoreSettingsCredentials } from "@/utils/conf";
 import * as ai from "@/utils/ai";
+import * as previsTools from "@/utils/ai/previsTools";
 import * as plugins from "@/utils/plugins/tools";
 import * as nodePlugins from "@/utils/plugins/nodes";
 import * as agent from "@/agent";
@@ -18,6 +20,8 @@ import * as canvas from "@/agent/bridge/canvas";
 import * as question from "@/agent/bridge/question";
 import * as workspace from "@/utils/workspace";
 import * as workspaceProjects from "@/utils/workspace/projects";
+import * as nativeCanvases from "@/utils/workspace/canvases";
+import * as canvasMigration from "@/utils/workspace/canvasMigration";
 import * as workspaceFile from "@/utils/workspace/files";
 import * as workspacePreview from "@/utils/workspace/preview";
 import * as skillFile from "@/utils/skills/files";
@@ -42,11 +46,13 @@ export default {
   mediaProvider,
   ffmpeg,
   pluginInstall,
+  pluginMarket,
   conf,
   removeLegacySettings,
   publicSettings,
   restoreSettingsCredentials,
   ai,
+  previsTools,
   plugins,
   nodePlugins,
   agent,
@@ -54,6 +60,8 @@ export default {
   question,
   workspace,
   workspaceProjects,
+  nativeCanvases,
+  canvasMigration,
   workspaceFile,
   workspacePreview,
   skillFile,

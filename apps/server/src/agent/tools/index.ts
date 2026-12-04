@@ -22,8 +22,29 @@ import { readProject, updateProject } from "@/utils/production";
 import { shotInputSchema } from "@/utils/production/schema";
 import { z } from "zod";
 import { createMcpAgentTools } from "@/utils/mcp/servers";
+import { canvasSchemas, isNodeToolAllowed } from "@toonflow/tool-canvas/runtime";
+import { assertAgentNodeToolAllowed, getAgentNodeToolPermissions } from "@/agent/bridge/canvas";
 
 export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext): ToolContext {
+  const sourceCanvas = canvas;
+  if (sourceCanvas) {
+    canvas = {
+      get id() { return sourceCanvas.id; },
+      get tools() {
+        const permissions = getAgentNodeToolPermissions();
+        return sourceCanvas.tools.filter(tool => isNodeToolAllowed(tool.name, permissions));
+      },
+      getNodeLabel: sourceCanvas.getNodeLabel?.bind(sourceCanvas),
+      async call(request, signal) {
+        if (request.name === "nodeTools") assertAgentNodeToolAllowed(canvasSchemas.nodeTools.parse(request.args).name);
+        const result = await sourceCanvas.call(request, signal);
+        if (request.name !== "getNodeTools" || !result || typeof result !== "object" || !("nodeTools" in result) || !Array.isArray(result.nodeTools)) return result;
+        const permissions = getAgentNodeToolPermissions();
+        const nodeTools = result.nodeTools.filter(tool => tool && typeof tool.name === "string" && isNodeToolAllowed(tool.name, permissions));
+        return { ...result, nodeTools };
+      },
+    };
+  }
   async function generate(mediaType: "image" | "video" | "audio", input: MediaGenerationRequest, signal?: AbortSignal, source?: Partial<MediaTaskSource>) {
     signal?.throwIfAborted();
     const original = structuredClone(input);
@@ -156,18 +177,21 @@ export async function createAgentTools(cwd: string, canvas?: CanvasContext, ques
           ...tool,
           async execute(toolCallId, params, signal, ...rest) {
             const mediaNames = ["generateImage", "generateVideo", "generateAudio"];
-            const operation = tool.name === "nodeTools" ? String((params as Record<string, unknown>).name ?? "").replace(/^node:/, "") : tool.name;
+            const nodeCall = tool.name === "nodeTools" ? canvasSchemas.nodeTools.parse(params) : undefined;
+            if (nodeCall) assertAgentNodeToolAllowed(nodeCall.name);
+            const operation = nodeCall?.name.slice(5) ?? tool.name;
             const preferences = conf.get("settings", {}).agentPreferences as { autoGenerateMedia?: boolean } | undefined;
-            if (preferences?.autoGenerateMedia !== true && tool.name === "nodeTools" && mediaNames.includes(operation)) {
+            if (preferences?.autoGenerateMedia !== true && nodeCall && mediaNames.includes(operation)) {
               if (!question) throw new Error("当前会话无法确认生成，请在画布中手动执行。");
               const label = { generateImage: "图片", generateVideo: "视频", generateAudio: "音频" }[operation];
-              const prompt = (params as Record<string, unknown>).prompt;
+              const prompt = nodeCall.args.prompt;
               const answer = await question.ask(toolCallId, {
                 title: `确认生成${label}`,
                 question: `Agent 准备生成${label}，是否继续？${typeof prompt === "string" ? `\n\n${prompt.slice(0, 600)}` : ""}`,
                 options: ["确认生成", "取消生成"],
               }, signal);
               if (answer.skipped || answer.answer !== "确认生成") throw new Error("用户未确认生成。请停止本次生成，等待用户的新指令。");
+              assertAgentNodeToolAllowed(nodeCall.name);
             }
             signal?.throwIfAborted();
             return tool.execute(toolCallId, params, signal, ...rest);

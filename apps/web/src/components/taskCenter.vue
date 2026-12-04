@@ -1,8 +1,9 @@
 <template>
-  <el-drawer v-model="center.visible" title="任务中心" size="min(660px, 100vw)" :modal="false" :lockScroll="false" appendToBody class="taskCenter">
+  <el-drawer v-model="center.visible" :title="center.focusTask ? '任务详情' : '任务中心'" size="min(660px, 100vw)" :modal="false" :lockScroll="false" appendToBody class="taskCenter">
     <div class="taskFilters">
       <label class="taskScope" :title="directory || '尚未选择工作空间'">工作空间<span>{{ workspace.workspaceRoot?.name || "未选择" }}</span></label>
-      <label>媒体<select v-model="mediaType"><option value="">全部媒体</option><option value="image">图片</option><option value="video">视频</option><option value="audio">音频</option></select></label>
+      <el-button v-if="center.focusTask" @click="center.open()">返回任务列表</el-button>
+      <label v-else>媒体<select v-model="mediaType"><option value="">全部媒体</option><option value="image">图片</option><option value="video">视频</option><option value="audio">音频</option></select></label>
       <el-button :loading="loading" :disabled="!directory" @click="loadTasks">刷新</el-button>
       <el-button :aria-expanded="costOpen" @click="costOpen = !costOpen">费用与预算</el-button>
     </div>
@@ -54,6 +55,7 @@ import type { GeneratedMedia, MediaTaskRecord } from "@toonflow/tools-scaffold/r
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useTaskCenterStore } from "@/stores/taskCenter";
+import { canvasContentName } from "@/pages/workspace/canvasFile";
 
 import mediaCostPanel from "@/components/mediaCostPanel.vue";
 import mediaTaskCost from "@/components/mediaTaskCost.vue";
@@ -100,10 +102,20 @@ async function loadTasks() {
   if (!center.visible || !directory.value) { loading.value = false; return; }
   const current = controller = new AbortController();
   const path = directory.value;
+  const focus = center.focusTask;
+  const requestOptions = { headers: { "x-toonflow-workspace": "1" }, signal: current.signal, timeout: 15000 };
   loading.value = true;
   try {
+    if (focus?.directory === path) {
+      const { data } = await axios.get<{ data: MediaTaskRecord }>("/api/ai/media/tasks/get", {
+        ...requestOptions, params: { directory: path, id: focus.id },
+      });
+      if (current.signal.aborted) return;
+      tasks.value = [data.data]; total.value = 1; warnings.value = []; error.value = "";
+      return;
+    }
     const { data } = await axios.get<{ data: { tasks: MediaTaskRecord[]; total: number; warnings: string[] } }>("/api/ai/media/tasks/list", {
-      params: { directory: path, mediaType: mediaType.value || undefined, offset: (page.value - 1) * pageSize, limit: pageSize }, headers: { "x-toonflow-workspace": "1" }, signal: current.signal, timeout: 15000,
+      ...requestOptions, params: { directory: path, mediaType: mediaType.value || undefined, offset: (page.value - 1) * pageSize, limit: pageSize },
     });
     if (current.signal.aborted) return;
     tasks.value = data.data.tasks; total.value = data.data.total; warnings.value = data.data.warnings; error.value = "";
@@ -151,6 +163,15 @@ async function locate(task: MediaTaskRecord) {
   if (locating.value) return;
   locating.value = task.id;
   try {
+    const canvasId = task.source.canvasId;
+    if (canvasId && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(canvasId)) {
+      await router.push({ path: "/workspace", query: { canvasId } });
+      const canvas = workspace.independentCanvas;
+      if (canvas?.canvasId !== canvasId) throw new Error("无法打开任务所属画布");
+      center.location = { directory: canvas.directory, canvasId: canvasContentName, nodeId: task.source.nodeId, token: crypto.randomUUID() };
+      center.visible = false;
+      return;
+    }
     if (workspace.project?.directory !== task.directory) {
       // 先让原页面保存，再切换目录；路由取消时保持原项目。
       const failure = await router.push("/canvas");
@@ -178,14 +199,22 @@ async function viewResult(task: MediaTaskRecord, item: GeneratedMedia) {
   finally { if (request === previewRequest) previewLoading.value = ""; }
 }
 watch(currentDirectory, () => { center.runningCount = 0; center.attentionCount = 0; void loadSummary(); }, { immediate: true });
-watch(() => center.visible, visible => {
-  if (visible) directory.value = center.focusTask?.directory ?? currentDirectory.value ?? directory.value;
-  else { controller?.abort(); clearTimeout(timer); previewRequest++; previewLoading.value = ""; preview.value = undefined; }
-  if (visible) void loadTasks();
-  void loadSummary();
+function resetTaskView() {
+  tasks.value = []; total.value = 0; error.value = ""; warnings.value = [];
+  previewRequest++; previewLoading.value = ""; preview.value = undefined;
+  if (page.value === 1) void loadTasks();
+  else page.value = 1;
+}
+watch([() => center.visible, () => center.focusTask], ([visible, task], [wasVisible, previousTask]) => {
+  if (visible) {
+    const path = task?.directory ?? currentDirectory.value ?? directory.value;
+    if (path !== directory.value) directory.value = path;
+    else if (task !== previousTask) resetTaskView();
+    else void loadTasks();
+  } else { controller?.abort(); clearTimeout(timer); previewRequest++; previewLoading.value = ""; preview.value = undefined; }
+  if (visible !== wasVisible) void loadSummary();
 });
-watch(() => center.focusTask, task => { if (center.visible && task) directory.value = task.directory; });
-watch([directory, mediaType], () => { page.value = 1; tasks.value = []; error.value = ""; warnings.value = []; previewRequest++; previewLoading.value = ""; preview.value = undefined; void loadTasks(); });
+watch([directory, mediaType], resetTaskView);
 watch(page, () => void loadTasks());
 onScopeDispose(() => { controller?.abort(); summaryController?.abort(); clearTimeout(timer); clearTimeout(summaryTimer); });
 </script>

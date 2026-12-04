@@ -1,4 +1,4 @@
-import { computed, getCurrentInstance, inject, readonly, ref, type Component, type Ref } from "vue";
+import { computed, getCurrentInstance, inject, onMounted, onScopeDispose, readonly, ref, type Component, type Ref } from "vue";
 import { useNode as useFlowNode, useVueFlow } from "@vue-flow/core";
 import { isTypeCompatible, type NodeData, type NodeHandle } from "./connection";
 import { isNodeOutput, type NodeOutputs } from "./values";
@@ -14,6 +14,7 @@ export type NodeOptions<T extends NodeOutputs = NodeOutputs> = {
   icon?: Component;
   handles?: NodeHandle[];
   outputs?: T;
+  restoreMediaTask?: "image" | "video" | "audio";
 };
 
 export function useNode<T extends NodeOutputs = NodeOutputs>(options: NodeOptions<T> = {}) {
@@ -40,8 +41,44 @@ export function useNode<T extends NodeOutputs = NodeOutputs>(options: NodeOption
   }));
   const nodeEvent = useNodeEvent();
   inject<((id: string, events: typeof nodeEvent) => void) | undefined>("nodeFrameLifecycle", undefined)?.(id, nodeEvent);
-  const getCanvasContext = inject<(() => { id: string } | undefined) | undefined>("canvas", undefined);
+  const getCanvasContext = inject<(() => { id: string; independentCanvasId?: string } | undefined) | undefined>("canvas", undefined);
   const { getWorkspaceFiles, nodeDirectory, nodeCanvasId, uploadFile, removeNodeFiles, useFileUrl, useMediaPreview } = useNodeFiles();
+  const ai = useNodeAi(() => {
+    const canvas = getCanvasContext?.();
+    const canvasId = canvas?.independentCanvasId ?? canvas?.id;
+    return { kind: "node", nodeId: id, ...(canvasId ? { canvasId } : {}) };
+  }, taskId => { node.data.generationTaskId = taskId; });
+
+  const initialTaskId = node.data.generationTaskId;
+  const mediaType = options.restoreMediaTask;
+  if (initialTaskId && mediaType && ai.canGenerate) {
+    const restore = new AbortController();
+    onScopeDispose(() => restore.abort());
+    onMounted(async () => {
+      try {
+        const workspace = getWorkspaceFiles();
+        const directory = workspace.getDirectory?.();
+        const canvasId = workspace.independentCanvasId;
+        if (!directory || !canvasId) return;
+        const currentOutputs: NodeOutputs = outputs.value;
+        const originalOutput = JSON.stringify(currentOutputs[mediaType]);
+        const task = await ai.resumeMediaTask(directory, initialTaskId, restore.signal);
+        if (!task || restore.signal.aborted || node.data.generationTaskId !== initialTaskId
+          || task.source.canvasId !== canvasId || task.source.nodeId !== id) return;
+        const prefix = `${nodeDirectory(id)}/`;
+        // 重绘等操作的中间结果位于子目录，应由原操作处理。
+        const result = task.results.find(item => item.mediaType === mediaType && item.path.startsWith(prefix) && !item.path.slice(prefix.length).includes("/"));
+        if (!result || JSON.stringify(currentOutputs[mediaType]) !== originalOutput) return;
+        const output = { dataType: mediaType.toUpperCase(), value: { url: result.path, mimeType: result.mimeType } };
+        if (isNodeOutput(output)) {
+          currentOutputs[mediaType] = output;
+          delete node.data.generationTaskId;
+        }
+      } catch (error) {
+        if (!restore.signal.aborted) console.warn("无法恢复画布的生成结果", error);
+      }
+    });
+  }
 
   return {
     id,
@@ -53,10 +90,7 @@ export function useNode<T extends NodeOutputs = NodeOutputs>(options: NodeOption
     outputs,
     nodeEvent,
     nodeTools,
-    ai: useNodeAi(() => {
-      const canvasId = getCanvasContext?.()?.id;
-      return { kind: "node", nodeId: id, ...(canvasId ? { canvasId } : {}) };
-    }, taskId => { node.data.generationTaskId = taskId; }),
+    ai,
     ffmpeg: useNodeFfmpeg(),
     files: {
       getWorkspaceFiles,

@@ -133,6 +133,7 @@ watch(() => [visible.value, props.initialPanel] as const, ([isOpen, panel]) => {
       &[aria-pressed="true"] {
         background: var(--el-color-primary-light-9);
         color: var(--el-color-primary);
+        font-weight: 600;
       }
 
       &:focus-visible {
@@ -152,7 +153,9 @@ watch(() => [visible.value, props.initialPanel] as const, ([isOpen, panel]) => {
     .panelTitle {
       flex-shrink: 0;
       margin: 0 0 20px;
-      font-size: 18px;
+      font-size: var(--el-font-size-large);
+      font-weight: 650;
+      line-height: 1.35;
     }
 
     .panelContent {

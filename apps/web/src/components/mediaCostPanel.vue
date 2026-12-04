@@ -28,14 +28,21 @@
       <form @submit.prevent="savePrice">
         <fieldset :disabled="saving" class="costFormFields">
         <div class="costFields">
-          <label class="wideField">渠道与模型<select v-model="price.modelKey" :disabled="!!price.id" required aria-label="单价模型"><option value="">选择模型</option><option v-for="model in priceModels" :key="model.key" :value="model.key">{{ model.label }}</option></select></label>
+          <label class="wideField">渠道与模型
+            <el-select v-model="price.modelKey" :disabled="!!price.id" placeholder="选择模型" aria-label="单价模型" aria-required="true">
+              <template v-if="chosenModel" #prefix><modelIcon :model="chosenModel.modelId" :label="chosenModel.modelLabel" aria-hidden="true" /></template>
+              <el-option v-for="model in priceModels" :key="model.key" :value="model.key" :label="model.label">
+                <modelIcon class="optionIcon" :model="model.modelId" :label="model.modelLabel" aria-hidden="true" /><span>{{ model.label }}</span>
+              </el-option>
+            </el-select>
+          </label>
           <label>币种<input v-model="price.currency" required pattern="[A-Z]{3}" maxlength="3" aria-label="单价币种" /></label>
           <label>计费单位<select v-model="price.unit" aria-label="计费单位"><option value="request">每项任务（整个范围）</option><option v-if="chosenModel?.type === 'image'" value="image">每张图片</option><option v-if="chosenModel?.type === 'video'" value="second">每秒视频</option><option v-if="chosenModel?.type === 'audio'" value="thousandCharacters">每千字符</option></select></label>
           <label>单价<input id="costPriceAmount" v-model="price.unitPrice" inputmode="decimal" required :pattern="decimalPattern" aria-label="模型单价" /></label>
           <label class="wideField">单价来源<input v-model="price.source" required maxlength="1000" aria-label="单价来源" placeholder="报价页或账单说明" /></label>
         </div>
         <details class="priceConditions"><summary>适用参数</summary><label>匹配条件（JSON）<textarea id="costPriceConditions" v-model="price.conditions" rows="4" spellcheck="false" aria-label="单价匹配条件" @blur="checkConditions" /></label><p class="conditionFeedback costError" aria-live="polite">{{ conditionError || ' ' }}</p><p class="costHint">空对象适用于该模型全部参数。可按 size、resolution、duration、quality、voice、mode、参考数量等限定；例如 {"resolution":"720p"}。每千字符仅为字符估算，不替代厂商实际用量。</p></details>
-        <div class="costActions"><el-button nativeType="submit" size="small" :loading="saving">{{ price.id ? '保存单价修改' : '新增单价' }}</el-button><el-button v-if="price.id" size="small" :disabled="saving" @click="clearPrice">取消编辑</el-button></div>
+        <div class="costActions"><el-button nativeType="submit" size="small" :loading="saving" :disabled="!chosenModel">{{ price.id ? '保存单价修改' : '新增单价' }}</el-button><el-button v-if="price.id" size="small" :disabled="saving" @click="clearPrice">取消编辑</el-button></div>
         </fieldset>
       </form>
       <ul class="priceList"><li v-for="rule in visiblePrices" :key="rule.id"><p>{{ rule.currency }} {{ rule.unitPrice }} / {{ unitLabels[rule.unit] }}<span> · {{ new Date(rule.updatedAt).toLocaleString() }}</span></p><p class="costHint">{{ rule.source }} · {{ JSON.stringify(rule.conditions || {}) }}</p><el-button size="small" text :disabled="saving" @click="editPrice(rule)">编辑</el-button><el-button size="small" type="danger" plain :disabled="saving" @click="removePrice(rule.id)">移除单价</el-button></li></ul>
@@ -45,6 +52,7 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/model-icons";
 import { computed, nextTick, onScopeDispose, reactive, ref, watch } from "vue";
 import axios from "axios";
 import confirmDestructiveAction from "@/lib/confirmDestructiveAction";
@@ -69,8 +77,8 @@ const headers = { "x-toonflow-workspace": "1" };
 let reader: AbortController | undefined;
 const keyFor = (value: { providerId: string; modelId: string; type: string }) => JSON.stringify([value.providerId, value.modelId, value.type]);
 const priceModels = computed(() => {
-  const entries = models.value.map(model => ({ key: keyFor(model), label: `${model.providerLabel} / ${model.label}`, providerId: model.providerId, modelId: model.modelId, type: model.type }));
-  for (const rule of policy.value.prices) { const key = keyFor({ ...rule, type: rule.mediaType }); if (!entries.some(item => item.key === key)) entries.push({ key, label: `${rule.providerId} / ${rule.modelId}（已有单价）`, providerId: rule.providerId, modelId: rule.modelId, type: rule.mediaType }); }
+  const entries = models.value.map(model => ({ key: keyFor(model), label: `${model.providerLabel} / ${model.label}`, modelLabel: model.label, providerId: model.providerId, modelId: model.modelId, type: model.type }));
+  for (const rule of policy.value.prices) { const key = keyFor({ ...rule, type: rule.mediaType }); if (!entries.some(item => item.key === key)) entries.push({ key, label: `${rule.providerId} / ${rule.modelId}（已有单价）`, modelLabel: rule.modelId, providerId: rule.providerId, modelId: rule.modelId, type: rule.mediaType }); }
   return entries;
 });
 const chosenModel = computed(() => priceModels.value.find(model => model.key === price.modelKey));

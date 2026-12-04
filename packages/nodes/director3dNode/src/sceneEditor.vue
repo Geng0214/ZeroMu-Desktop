@@ -19,7 +19,7 @@
         <div class="headerActions">
           <el-button text :icon="IconArrowBackUp" :disabled="editDisabled || !canUndo" aria-label="撤销场景编辑" title="撤销 Ctrl+Z" @click="restoreHistory('undo')" />
           <el-button text :icon="IconArrowForwardUp" :disabled="editDisabled || !canRedo" aria-label="重做场景编辑" title="重做 Ctrl+Shift+Z" @click="restoreHistory('redo')" />
-          <el-button text :icon="IconHelp" aria-label="操作指南" @click="tour?.openGuide()" />
+          <el-button v-if="!readOnlyReference" text :icon="IconHelp" aria-label="操作指南" @click="tour?.openGuide()" />
         </div>
       </div>
     </template>
@@ -193,7 +193,7 @@
       <div v-if="inspectorTab === 'production'" :id="inspectorId + 'Production'" class="productionInspector" role="tabpanel" :aria-labelledby="inspectorId + 'ProductionTab'"><slot name="production" :viewAnchor="viewProductionAnchor" :selectedAnchorId="selectedAnchorId" /></div>
       </aside>
     </div>
-    <directorTour ref="tour" v-if="tourReady && visible" :root="workspace" />
+    <directorTour ref="tour" v-if="tourReady && visible && !readOnlyReference" :root="workspace" />
   </el-dialog>
 </template>
 

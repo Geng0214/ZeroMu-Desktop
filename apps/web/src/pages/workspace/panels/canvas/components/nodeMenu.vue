@@ -127,6 +127,7 @@ import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import { useVueFlow, type ConnectingHandle, type GraphNode, type HandleType } from "@vue-flow/core";
 import { isTypeCompatible, validateConnection, type NodeHandle } from "@toonflow/nodes-scaffold/connection";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
+import { nodeMediaDirectory } from "@toonflow/nodes-scaffold/workspaceFiles";
 import { ElAlert, ElButton, ElDialog, ElEmpty, ElMessage } from "element-plus";
 import type { DropdownInstance } from "element-plus";
 import { IconHistory, IconMusic, IconPhoto, IconScissors, IconVideo } from "@tabler/icons-vue";
@@ -170,7 +171,7 @@ const menuList = ref<{ $el: HTMLElement }>();
 const menuLevel = ref<"actions" | "nodes" | "selection" | "arrange">("actions");
 const selectedNodes = shallowRef<GraphNode[]>([]);
 const production = useProductionStore();
-const getCanvas = inject<() => CanvasContext | undefined>("canvas");
+const getCanvas = inject<() => (CanvasContext & { folderCanvas?: boolean; independentCanvasId?: string }) | undefined>("canvas");
 function boundShot(nodeId: string) { return production.project?.shots.find(shot => !shot.archived && shot.canvasId === getCanvas?.()?.id && shot.nodeId === nodeId); }
 const deleting = ref(false);
 const pasting = ref(false);
@@ -243,12 +244,12 @@ const filteredNodes = computed(() => {
     return handles?.some((item) => item.type !== port.type && isTypeCompatible(port.dataType, item.dataType));
   });
 });
-// 剪辑器与 3D 导演台相邻，菜单里排在导演台之前；导演台未启用时接在末尾。
+// 剪辑器与白模预演相邻，白模预演未启用时接在末尾。
 const menuNodes = computed(() => {
   const nodes = [...filteredNodes.value];
   if (!showChooserSections.value) return nodes;
   const smartEdit = { type: "smartEdit", label: "剪辑器", icon: IconScissors as Component };
-  const index = nodes.findIndex((node) => node.type === "remote-director3dNode");
+  const index = nodes.findIndex((node) => node.type === "remote-trumanMap");
   return index < 0 ? [...nodes, smartEdit] : [...nodes.slice(0, index), smartEdit, ...nodes.slice(index)];
 });
 watch(historyVisible, visible => {
@@ -280,18 +281,20 @@ async function loadGenerationHistory() {
   historyItems.value = [];
   selectedHistory.value = undefined;
   const files = useWorkspaceFiles(path);
-  const sources = flow.getNodes.value.filter(node => ["remote-imageNode", "remote-videoNode", "remote-audioNode"].includes(node.type) && node.id && node.id !== "." && node.id !== ".." && !/[\\/]/.test(node.id));
+  const canvas = getCanvas?.();
+  const sources = flow.getNodes.value.filter(node => /^remote-(image|video|audio)(?:Generation)?Node$/.test(node.type) && node.id && node.id !== "." && node.id !== ".." && !/[\\/]/.test(node.id));
   const items: HistoryItem[] = [];
   try {
     for (const node of sources) {
-      const kind = node.type === "remote-imageNode" ? "image" : node.type === "remote-videoNode" ? "video" : "audio";
-      let entries: Awaited<ReturnType<typeof files.list>>["entries"];
-      try { entries = (await files.list(`assets/${node.id}`, controller.signal)).entries; }
-      catch (error) {
-        if (controller.signal.aborted) return;
-        if ((error as { response?: { status?: number } })?.response?.status === 404) continue;
-        throw error;
-      }
+      const kind = node.type.startsWith("remote-image") ? "image" : node.type.startsWith("remote-video") ? "video" : "audio";
+      const folders = new Set([nodeMediaDirectory(canvas?.id, node.id, canvas?.folderCanvas, !!canvas?.independentCanvasId), `assets/${node.id}`]);
+      const entries = (await Promise.all([...folders].map(async folder => {
+        try { return (await files.list(folder, controller.signal)).entries; }
+        catch (error) {
+          if ((error as { response?: { status?: number } })?.response?.status === 404) return [];
+          throw error;
+        }
+      }))).flat();
       for (const entry of entries) {
         const mimeType = historyMimeTypes[entry.name.split(".").at(-1)?.toLowerCase() ?? ""];
         if (entry.type !== "file" || !mimeType?.startsWith(`${kind}/`)) continue;
@@ -318,7 +321,8 @@ async function addHistoryAsset() {
     const content = await useWorkspaceFiles(path).read(item.path, controller.signal);
     if (controller.signal.aborted || path !== directory || !flow.findNode(item.nodeId)) throw new Error("画布或生成来源已变化，请重新选择历史文件");
     const file = new File([content], item.name, { type: item.mimeType });
-    const action = () => importCanvasFiles([file], { ...nodePosition }, { directory: path, canvasId: getCanvas?.()?.id ?? "", availableNodes: remoteNodes, signal: controller.signal, flow });
+    const canvas = getCanvas?.();
+    const action = () => importCanvasFiles([file], { ...nodePosition }, { directory: path, canvasId: canvas?.id ?? "", independentCanvasId: canvas?.independentCanvasId, availableNodes: remoteNodes, signal: controller.signal, flow });
     if (batchHistory) await batchHistory(action); else await action();
     if (!controller.signal.aborted && path === directory) historyVisible.value = false;
   } catch (error) {

@@ -39,6 +39,7 @@ export type updateSnapshot = {
 
 export interface DesktopRuntime {
   openUrl(url: string): void;
+  setTitleBarDark?(dark: boolean): void;
   readClipboardText(): string | null;
   writeClipboardText(text: string): void;
   selectProviderFile(): Promise<string | null>;

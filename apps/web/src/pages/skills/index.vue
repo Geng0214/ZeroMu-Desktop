@@ -1,10 +1,13 @@
 <template>
   <libraryShell aria-label="技能仓库">
-    <header class="pageHeading">
-      <h1>技能仓库</h1>
-      <p>在画布的 Agent 对话框输入 /，即可选择技能。</p>
-    </header>
-    <localExtensions ref="extensions" type="skill" />
+    <localExtensions ref="extensions" type="skill">
+      <template #heading>
+        <div class="indexPageHeading">
+          <h1>技能仓库</h1>
+          <p>在画布的 Agent 对话框输入 /，即可选择技能。</p>
+        </div>
+      </template>
+    </localExtensions>
   </libraryShell>
 </template>
 

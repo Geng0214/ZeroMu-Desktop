@@ -40,6 +40,7 @@ const props = defineProps<{
   nodeId: string;
   directory: string;
   canvasId: string;
+  independentCanvasId?: string;
   nodeType: string;
   signal: AbortSignal;
   loadNodes: (types: string[]) => Promise<void>;
@@ -50,7 +51,7 @@ const flow = useVueFlow();
 const sourceNode = flow.findNode(props.nodeId);
 const sourceOutput = sourceNode?.data.outputs?.image;
 const source = isNodeOutput(sourceOutput) && sourceOutput.dataType === "IMAGE" ? { ...sourceOutput.value } : undefined;
-const files = useWorkspaceFiles(props.directory);
+const files = useWorkspaceFiles(props.directory, props.independentCanvasId);
 const controller = new AbortController();
 const signal = AbortSignal.any([props.signal, controller.signal]);
 const visible = ref(true);

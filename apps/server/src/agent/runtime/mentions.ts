@@ -7,6 +7,8 @@ import type { AgentMention } from "@/agent/runtime/types";
 import { selectedWorkspace } from "@/utils/workspace/projects";
 import { getAssetsDirectory } from "@/utils/assets";
 import { lockWorkspaceFiles, resolveWorkspacePath } from "@/utils/workspace/files";
+import { getNativeCanvasId } from "@/utils/workspace/canvases";
+import { canvasContentName } from "@/utils/workspace/projectLayout";
 
 const mediaTypes = new Set(["IMAGE", "MASK", "VIDEO", "AUDIO", "FILE"]);
 const mediaValueSchema = z.strictObject({ url: z.string().min(1).max(4096), mimeType: z.string().min(1).max(128).regex(/^[\w.+-]+\/[\w.+-]+$/) });
@@ -72,13 +74,17 @@ export function mentionPrompt(prompt: string, mentions: AgentMention[]) {
 export async function snapshotMentions(cwd: string, mentions: AgentMention[], saved: AgentMention[] = [], signal?: AbortSignal) {
   const result: AgentMention[] = [];
   const created: string[] = [];
+  if (!mentions.length) return { mentions: result, created };
+  const canvasId = await getNativeCanvasId(cwd);
+  const mentionDirectory = canvasId ? ".agent/mentions" : "assets/chat";
   try {
     for (const mention of mentions) {
       signal?.throwIfAborted();
       const media = mediaTypes.has(mention.dataType) ? mediaValueSchema.parse(mention.value) : undefined;
       const previous = saved.find(item => item.id === mention.id && isDeepStrictEqual(item, mention));
-      if (previous && !media) { result.push(mention); continue; }
-      if (!media && mention.source.kind !== "asset") { result.push(mention); continue; }
+      const snapshot = canvasId && mention.source.kind === "canvas" && mention.source.canvasId === canvasContentName
+        ? { ...mention, source: { ...mention.source, canvasId } } : mention;
+      if ((!media && mention.source.kind !== "asset") || (previous && !media)) { result.push(snapshot); continue; }
       const globalAsset = mention.source.kind === "asset" && !previous;
       const libraryDirectory = selectedWorkspace();
       if (globalAsset && mention.source.kind === "asset" && mention.source.libraryDirectory && mention.source.libraryDirectory !== libraryDirectory) throw Object.assign(new Error("素材库已切换，请切回来源工作空间或重新选择引用"), { status: 409 });
@@ -92,10 +98,10 @@ export async function snapshotMentions(cwd: string, mentions: AgentMention[], sa
       } catch (error) {
         throw Object.assign(new Error(t`引用「${mention.label}」不可用：${error instanceof Error ? error.message : "文件读取失败"}`), { status: 400 });
       }
-      if (!media || previous) { result.push(mention); continue; }
+      if (!media || previous) { result.push(snapshot); continue; }
       const extension = extname(source);
-      const path = `assets/chat/${crypto.randomUUID()}${/^\.[a-zA-Z0-9]{1,16}$/.test(extension) ? extension.toLowerCase() : ""}`;
-      const folder = await resolveWorkspacePath(cwd, "assets/chat", true);
+      const path = `${mentionDirectory}/${crypto.randomUUID()}${/^\.[a-zA-Z0-9]{1,16}$/.test(extension) ? extension.toLowerCase() : ""}`;
+      const folder = await resolveWorkspacePath(cwd, mentionDirectory, true);
       const target = await resolveWorkspacePath(cwd, path, true);
       const release = lockWorkspaceFiles([source, target.path]);
       try {
@@ -106,7 +112,7 @@ export async function snapshotMentions(cwd: string, mentions: AgentMention[], sa
         const info = await stat(target.path);
         if (!info.size || info.size > 100 * 1024 * 1024) throw new Error(t`引用「${mention.label}」复制后为空或超过 100 MB`);
       } finally { release(); }
-      result.push({ ...mention, value: { url: path, mimeType: media.mimeType } });
+      result.push({ ...snapshot, value: { url: path, mimeType: media.mimeType } });
     }
     return { mentions: result, created };
   } catch (error) {

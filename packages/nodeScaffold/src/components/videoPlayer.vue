@@ -269,7 +269,7 @@ async function captureFrame(command: "current" | "first" | "last") {
   } finally {
     if (frameVideo) { frameVideo.removeAttribute("src"); frameVideo.load(); }
     if (uploadStarted && !committed) {
-      await workspace!.remove(`assets/${id}`, true).catch(error => {
+      await workspace!.remove(`${workspace!.independentCanvasId ? "media" : "assets"}/${id}`, true).catch(error => {
         if (error?.response?.data?.data?.code !== "ENOENT") ElMessage.error("截帧中断，临时图片清理失败");
       });
     }

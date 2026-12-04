@@ -9,7 +9,7 @@
 <script lang="ts">
 import payload from "virtual:toolFrame";
 import { createFrameDocument } from "@/lib/frameDocument";
-const documentSource = createFrameDocument(payload, "toolView", "body{margin:0;padding:2px;color:var(--el-text-color-primary);background:transparent;font-family:var(--el-font-family);font-size:var(--el-font-size-base);overflow-wrap:anywhere}*{box-sizing:border-box}#toolView{min-width:0}");
+const documentSource = createFrameDocument(payload, "toolView", "body{margin:0;padding:2px;color:var(--el-text-color-primary);background:transparent;overflow-wrap:anywhere}*{box-sizing:border-box}#toolView{min-width:0}");
 </script>
 
 <script setup lang="ts">

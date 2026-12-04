@@ -176,7 +176,6 @@ export function useCanvasHistory(flow: ReturnType<typeof useVueFlow>, binding: (
   }, { immediate: true, flush: "sync" });
   onScopeDispose(() => { revision++; record.cancel(); });
 
-  const getRetainedNodes = () => [...nodeReferences.values(), ...flow.getNodes.value];
   function exportState(): CanvasHistoryState {
     record.flush();
     return JSON.parse(JSON.stringify({ snapshots: snapshots.value, cursor: cursor.value,
@@ -191,6 +190,6 @@ export function useCanvasHistory(flow: ReturnType<typeof useVueFlow>, binding: (
     state.nodes.forEach(node => nodeReferences.set(node.id, node as Node));
     state.edges.forEach(edge => edgeReferences.set(edge.id, edge as Edge));
   }
-  return { canUndo, canRedo, record, commit, undo, redo, batch, getRetainedNodes, exportState, importState,
+  return { canUndo, canRedo, record, commit, undo, redo, batch, exportState, importState,
     canUnload: () => !applying.value && !grouping.value && !dragging };
 }

@@ -1,11 +1,14 @@
 <template>
   <div class="localExtensions">
-    <div class="extensionToolbar">
-      <el-input v-model="query" clearable :placeholder="skillOnly ? '搜索技能名称、指令或用途' : '搜索本地技能与扩展'" :aria-label="skillOnly ? '搜索技能' : '搜索本地技能与扩展'" />
-      <el-button :loading="loading" :disabled="busy" @click="loadExtensions">刷新</el-button>
-      <el-button type="primary" :loading="installing" :disabled="loading || busy || !canInstall" @click="fileInput?.click()">{{ skillOnly ? '安装技能' : '安装本地文件' }}</el-button>
-      <input ref="fileInput" type="file" :accept="skillOnly ? skillFileTypes : `.umd.js,.tool.js,.agent.zip,${skillFileTypes}`" hidden @change="installFile" />
-      <input v-if="skillOnly" ref="coverInput" type="file" accept=".png,.jpg,.jpeg,.webp,.gif" hidden @change="uploadCover" />
+    <div :class="{ indexPageHeader: $slots.heading }">
+      <slot name="heading" />
+      <div class="extensionToolbar" :class="{ indexPageActions: $slots.heading }">
+        <el-input v-model="query" clearable :class="{ indexPageSearch: $slots.heading }" :prefixIcon="$slots.heading ? IconSearch : undefined" :placeholder="skillOnly ? '搜索技能名称、指令或用途' : '搜索本地技能与扩展'" :aria-label="skillOnly ? '搜索技能' : '搜索本地技能与扩展'" />
+        <el-button :icon="$slots.heading ? IconRefresh : undefined" :loading="loading" :disabled="busy" @click="loadExtensions">刷新</el-button>
+        <el-button type="primary" :icon="$slots.heading ? IconPlus : undefined" :loading="installing" :disabled="loading || busy || !canInstall" @click="fileInput?.click()">{{ skillOnly ? '安装技能' : '安装本地文件' }}</el-button>
+        <input ref="fileInput" type="file" :accept="skillOnly ? skillFileTypes : `.umd.js,.tool.js,.agent.zip,${skillFileTypes}`" hidden @change="installFile" />
+        <input v-if="skillOnly" ref="coverInput" type="file" accept=".png,.jpg,.jpeg,.webp,.gif" hidden @change="uploadCover" />
+      </div>
     </div>
     <div v-if="!type" class="typeFilters" role="group" aria-label="扩展类型">
       <el-button :type="selectedType === 'all' ? 'primary' : undefined" :aria-pressed="selectedType === 'all'" @click="selectedType = 'all'">全部</el-button>
@@ -56,7 +59,7 @@
 import { computed, markRaw, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import axios from "axios";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { IconPencil, IconPhotoEdit, IconPuzzle, IconRestore } from "@tabler/icons-vue";
+import { IconPencil, IconPhotoEdit, IconPlus, IconPuzzle, IconRefresh, IconRestore, IconSearch } from "@tabler/icons-vue";
 import skillCoversOne from "@/assets/skillCovers/skillCoversOne.webp";
 import skillCoversTwo from "@/assets/skillCovers/skillCoversTwo.webp";
 import skillCoversThree from "@/assets/skillCovers/skillCoversThree.webp";
@@ -283,7 +286,11 @@ async function canLeave() {
   return true;
 }
 
-defineExpose({ canLeave });
+function hasInstalled(type: PluginType, name: string) {
+  return plugins.value.some(plugin => plugin.type === type && plugin.name === name);
+}
+
+defineExpose({ canLeave, hasInstalled });
 
 watch(() => props.visible, visible => { if (visible) void loadExtensions(); }, { immediate: true });
 onMounted(() => window.addEventListener("toonflow:plugin-installed", refreshInstalled));
@@ -299,7 +306,31 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 12px;
 
-  .extensionToolbar { display: flex; flex-wrap: wrap; gap: 8px; .el-input { flex: 1; min-width: 160px; } .el-button { margin-left: 0; } }
+  .extensionToolbar:not(.indexPageActions) { display: flex; flex-wrap: wrap; gap: 8px; .el-input { flex: 1; min-width: 160px; } .el-button { margin-left: 0; } }
+  .indexPageHeader {
+    margin-bottom: 4px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--indexLine);
+  }
+
+  .indexPageHeader ~ .extensionList.skillCards {
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--indexCardMin), 100%), 1fr));
+    gap: 14px;
+
+    .extensionCard {
+      --skillCardPadding: 11px;
+      border-color: var(--indexLine);
+      border-radius: var(--indexCardRadius);
+      background: var(--indexSurface);
+      &:hover, &:focus-within { border-color: color-mix(in srgb, var(--indexMuted) 52%, var(--indexLine)); }
+      :deep(.el-card__body) { gap: 6px; padding: var(--skillCardPadding); }
+
+      .extensionCover { margin: calc(-1 * var(--skillCardPadding)) calc(-1 * var(--skillCardPadding)) 1px; }
+      .extensionHeading strong { font-size: 14px; line-height: 1.45; }
+      .extensionMeta { color: var(--indexMuted); font-size: 11px; }
+      .extensionDescription { block-size: 2lh; -webkit-line-clamp: 2; color: var(--indexMuted); font-size: 12px; }
+    }
+  }
   .typeFilters { display: flex; flex-wrap: wrap; gap: 6px; .el-button { margin-left: 0; } }
   .listStatus { color: var(--el-text-color-secondary); text-align: center; }
   .extensionList {

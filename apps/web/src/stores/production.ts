@@ -19,7 +19,7 @@ export const useProductionStore = defineStore("production", () => {
   const fullScreenEdit = ref(false);
   const editDocked = ref(false);
   const editSequenceId = ref("");
-  const panel = ref<"edit" | "batches" | "snapshots">("edit");
+  const panel = ref<"edit" | "batches" | "references" | "snapshots">("edit");
   const loading = ref(false);
   const error = ref("");
   const batchDrafts = new Map<string, string>();

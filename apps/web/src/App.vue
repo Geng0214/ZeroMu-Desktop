@@ -5,11 +5,10 @@
       <taskCenter />
       <ffmpegRequired />
       <updateBox
-        v-if="updateBoxBuild && !installFailure"
+        v-if="updateNotesVersion !== undefined && !installFailure"
         v-model="updateNotesVisible"
-        :version="updateBoxBuild.version"
-        @opened="rememberUpdateBox"
-        @close="rememberUpdateBox" />
+        :version="updateNotesVersion"
+        @opened="markUpdateNotesRead" />
       <el-dialog v-if="installFailure" v-model="installFailureVisible" title="更新未成功" width="min(520px, 92vw)" alignCenter appendToBody :closeOnClickModal="false">
         <div v-if="installFailure" class="installFailureContent">
           <p class="failureMessage">{{ installFailure.message }}</p>
@@ -36,33 +35,27 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch, watchEffect } from "vue";
-import { ElMessage, useZIndex } from "element-plus";
+import { useZIndex } from "element-plus";
 import { elementLocales } from "@toonflow/i18n/elementPlus";
 import { ConfigProvider, type GlobalConfigProvider } from "tdesign-vue-next";
 import tdesignZhCn from "tdesign-vue-next/es/locale/zh_CN";
-import tdesignZhTw from "tdesign-vue-next/es/locale/zh_TW";
-import tdesignEn from "tdesign-vue-next/es/locale/en_US";
-import { locale } from "@toonflow/i18n/vue";
 import type { updateSnapshot } from "@toonflow/server/desktop";
 import { chatLocale } from "@/lib/i18n";
-import { saveSettings, settings, uiSettings } from "@/stores/settings";
+import { uiSettings } from "@/stores/settings";
 import { desktopUpdateSnapshot, stopDesktopUpdateObservation } from "@/stores/desktopUpdate";
 import { useMcpControl } from "@/lib/mcpControl";
 import updateBox from "@/components/updateBox.vue";
 import taskCenter from "@/components/taskCenter.vue";
-import { updateNotesVisible, updateNotesBuild } from "@/stores/updateNotes";
+import { markUpdateNotesRead, updateNotesVisible, updateNotesVersion } from "@/stores/updateNotes";
 import ffmpegRequired from "@/components/settings/ffmpegRequired.vue";
 import "element-plus/theme-chalk/dark/css-vars.css";
 
 useMcpControl();
 
-const tdesignLocales = { "zh-CN": tdesignZhCn, "zh-TW": tdesignZhTw, en: tdesignEn };
-const elementLocale = computed(() => elementLocales[locale.value]);
+const elementLocale = elementLocales["zh-CN"];
 // ACT: TDesign 自带语言包声明为 readonly，而 ConfigProvider 的只读使用接口声明为可写。
-const tdesignLocale = computed(() => ({ ...tdesignLocales[locale.value], chat: chatLocale.value }) as unknown as GlobalConfigProvider);
+const tdesignLocale = computed(() => ({ ...tdesignZhCn, chat: chatLocale.value }) as unknown as GlobalConfigProvider);
 
-const updateBoxBuild = updateNotesBuild;
-const shownUpdateBuilds = new Set<string>();
 const isDesktop = new URLSearchParams(window.location.search).get("desktop") === "1";
 const installFailureVisible = ref(false);
 const installFailure = shallowRef<updateSnapshot["installFailure"]>();
@@ -85,29 +78,11 @@ watch(desktopUpdateSnapshot, snapshot => {
     installFailureVisible.value = true;
     return;
   }
-  if (!snapshot.version || !snapshot.hash || snapshot.channel === "dev") return;
-  if (installFailure.value) {
-    if (snapshot.error || snapshot.updating || snapshot.version !== installFailure.value.targetVersion || snapshot.hash !== installFailure.value.targetHash) return;
-    installFailure.value = undefined;
-    installFailureVisible.value = false;
-  }
-  const buildKey = `${snapshot.version}:${snapshot.hash}`;
-  const seenBuilds = settings.value.updateBoxSeenBuilds;
-  if (shownUpdateBuilds.has(buildKey) || Array.isArray(seenBuilds) && seenBuilds.includes(buildKey)) return;
-  shownUpdateBuilds.add(buildKey);
-  updateNotesBuild.value = { version: snapshot.version, hash: snapshot.hash };
-  updateNotesVisible.value = true;
+  if (!installFailure.value || !snapshot.version || !snapshot.hash || snapshot.channel === "dev") return;
+  if (snapshot.error || snapshot.updating || snapshot.version !== installFailure.value.targetVersion || snapshot.hash !== installFailure.value.targetHash) return;
+  installFailure.value = undefined;
+  installFailureVisible.value = false;
 }, { immediate: true });
-
-function rememberUpdateBox() {
-  if (!updateBoxBuild.value) return;
-  const buildKey = `${updateBoxBuild.value.version}:${updateBoxBuild.value.hash}`;
-  // ACT: 桌面端启动端口会变化，复用应用设置；展示完成或提前关闭时记录，保存队列内去重。
-  void saveSettings(current => {
-    const seenBuilds = Array.isArray(current.updateBoxSeenBuilds) ? current.updateBoxSeenBuilds.filter(value => typeof value === "string") : [];
-    return seenBuilds.includes(buildKey) ? undefined : { updateBoxSeenBuilds: [...seenBuilds, buildKey] };
-  }).catch(() => { ElMessage.warning("更新说明的展示记录保存失败，下次启动时可能再次显示。"); });
-}
 
 // ACT: 画布自己消费缩放手势；其他页面保留浏览器缩放及 Ctrl/Cmd+0 恢复能力。
 onBeforeUnmount(() => {

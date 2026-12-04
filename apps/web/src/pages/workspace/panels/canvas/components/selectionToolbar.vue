@@ -25,7 +25,8 @@ import { getRectOfNodes, useVueFlow, type GraphNode, type Node, type XYPosition 
 import { ElButton, ElCard, ElMessage } from "element-plus";
 import { IconCopyPlus, IconBoxMultiple, IconDeselect } from "@tabler/icons-vue";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
-import { finishGroupDrag, getSelectionRoots, getSelectionTree } from "../selectionNodes";
+import { getSelectionRoots, getSelectionTree } from "../selectionNodes";
+import { settleNodeDrag } from "../nodePlacement";
 
 const props = defineProps<{
   batchHistory: (action: () => Promise<void>) => Promise<void>;
@@ -214,7 +215,7 @@ function startDragCopy(selection: GraphNode[], withEdges: boolean) {
         created.forEach(node => { node.dragging = false; });
         await nextTick();
         signal.throwIfAborted();
-        finishGroupDrag(flow.getNodes.value, created);
+        settleNodeDrag(flow, created);
       });
     } catch (error) {
       if (!signal.aborted) ElMessage.error(error instanceof Error ? error.message : "拖动复制失败");

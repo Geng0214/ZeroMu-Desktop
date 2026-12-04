@@ -20,7 +20,7 @@
             </span>
             <el-input v-if="data.draft" ref="folderInput" v-model="newFolderName" class="folderNameInput" size="small" aria-label="文件夹名称" :disabled="folderSaving" @click.stop @keydown.stop @keydown.enter.prevent="saveFolder" @keydown.esc.prevent="cancelFolder" @blur="saveFolder" />
             <span v-else class="assetName">{{ data.metadata?.title || data.name }}</span>
-            <el-button v-if="data.type === 'file'" class="importButton" text :aria-label="'带入工作空间 ' + data.name" @click.stop="libraryPath = data.path; libraryVisible = true">带入工作空间</el-button>
+            <el-button v-if="data.type === 'file'" class="importButton" text :aria-label="importLabel + ' ' + data.name" :disabled="!libraryDirectory" @click.stop="importAsset(data.path)">{{ importLabel }}</el-button>
             <el-button v-if="mediaKind(data)" class="moreButton" text :icon="IconEye" :aria-label="'预览 ' + data.name" title="预览（也可双击素材）" @click.stop="openPreview(data)" />
             <el-button v-if="!data.draft" class="moreButton" text :icon="IconDots" :aria-label="'更多 ' + data.name" title="更多" @click.stop="openItemMenu($event, data)" />
           </div>
@@ -51,8 +51,8 @@
 
   <el-dialog v-model="saveVisible" title="保存到素材库" width="460px" alignCenter appendToBody :closeOnClickModal="false" @opened="assetNameInput?.select()">
     <el-form class="saveForm" labelPosition="top" @submit.prevent="saveAsset">
-      <el-form-item label="素材名称">
-        <el-input ref="assetNameInput" v-model="assetName" aria-label="素材名称" placeholder="输入完整文件名" :disabled="saving" @keydown.enter.prevent="saveAsset" />
+      <el-form-item :label="folderSelection ? '导出文件夹名称' : '素材名称'">
+        <el-input ref="assetNameInput" v-model="assetName" :aria-label="folderSelection ? '导出文件夹名称' : '素材名称'" :placeholder="folderSelection ? '输入文件夹名称' : '输入完整文件名'" :disabled="saving" @keydown.enter.prevent="saveAsset" />
       </el-form-item>
       <el-form-item v-if="outputs.length > 1" label="节点输出">
         <el-select v-model="selectedOutput" aria-label="节点输出" :disabled="saving">
@@ -81,7 +81,7 @@
     </el-form>
     <template #footer>
       <el-button :disabled="saving" @click="saveVisible = false">取消</el-button>
-      <el-button type="primary" :loading="saving" :disabled="!assetName.trim() || /[\\/]/.test(assetName) || saveFolderName !== undefined" @click="saveAsset">保存</el-button>
+      <el-button type="primary" :loading="saving" :disabled="!validAssetName || saveFolderName !== undefined" @click="saveAsset">保存</el-button>
     </template>
   </el-dialog>
 </template>
@@ -102,14 +102,27 @@ import assetMenu from "./assetMenu.vue";
 type AssetEntry = { name: string; path: string; type: "file" | "directory"; children?: AssetEntry[]; draft?: boolean; metadata?: { title?: string; tags?: string[]; category?: string; description?: string } };
 type AssetOutput = { label: string; output: NodeOutput };
 
-const props = defineProps<{ directory?: string }>();
+const props = defineProps<{ directory?: string; independent?: boolean }>();
+const emit = defineEmits<{ addToCanvas: [directory: string, path: string] }>();
+const importLabel = computed(() => props.independent ? "带入画布" : "带入工作空间");
 const visible = defineModel<boolean>({ default: false });
 const saveVisible = ref(false);
+type AssetFolder = { directory: string; path: string };
+let finishFolderSelection: ((folder?: AssetFolder) => void) | undefined;
+const folderSelection = ref(false);
 const saving = ref(false);
 const entries = ref<AssetEntry[]>([]);
 const libraryDirectory = ref("");
+function importAsset(path: string) {
+  if (props.independent) emit("addToCanvas", libraryDirectory.value, path);
+  else { libraryPath.value = path; libraryVisible.value = true; }
+}
 const folder = ref(".");
 const assetName = ref("");
+const validAssetName = computed(() => {
+  const name = assetName.value.trim();
+  return !!name && !/[\\/]/.test(name) && (!folderSelection.value || !/[<>:"|?*]|\.$/.test(name));
+});
 const assetNameInput = ref<InputInstance>();
 const saveDirectory = ref(".");
 const saveFolderName = ref<string>();
@@ -125,7 +138,8 @@ const assetMenuRef = ref<InstanceType<typeof assetMenu>>();
 const previewAsset = ref<{ name: string; url: string; kind: "image" | "audio" | "video" }>();
 const previewError = ref("");
 let loadRequest = 0;
-onBeforeUnmount(() => { loadRequest++; });
+onBeforeUnmount(() => { loadRequest++; finishFolderSelection?.(); });
+watch(saveVisible, visible => { if (!visible) finishFolderSelection?.(); });
 
 function assetUrl(path: string) {
   return `/api/assets/read?directory=${encodeURIComponent(libraryDirectory.value)}&path=${encodeURIComponent(path)}`;
@@ -284,6 +298,7 @@ async function createAssetFolder(parent: string, name: string) {
 }
 
 async function openSave(label: string, items: AssetOutput[]) {
+  finishFolderSelection?.();
   outputs.value = items;
   selectedOutput.value = 0;
   assetName.value = label.endsWith(extension.value) ? label : `${label}${extension.value}`;
@@ -298,12 +313,36 @@ async function openSave(label: string, items: AssetOutput[]) {
   }
 }
 
+async function chooseFolder(name: string) {
+  finishFolderSelection?.();
+  await loadEntries();
+  outputs.value = [];
+  assetName.value = name;
+  saveDirectory.value = folder.value;
+  saveFolderName.value = undefined;
+  folderSelection.value = true;
+  saveVisible.value = true;
+  return new Promise<AssetFolder | undefined>(resolve => {
+    finishFolderSelection = selected => {
+      finishFolderSelection = undefined;
+      folderSelection.value = false;
+      resolve(selected);
+    };
+  });
+}
+
 async function saveAsset() {
   const output = outputs.value[selectedOutput.value]?.output;
   const name = assetName.value.trim();
-  if (!output || !name || /[\\/]/.test(name) || saving.value || saveFolderName.value !== undefined) return;
+  if (!validAssetName.value || saving.value || saveFolderName.value !== undefined) return;
   const path = saveDirectory.value === "." ? name : `${saveDirectory.value}/${name}`;
   const directory = libraryDirectory.value;
+  if (finishFolderSelection) {
+    finishFolderSelection({ directory, path });
+    saveVisible.value = false;
+    return;
+  }
+  if (!output) return;
   const source = sourceDirectory;
   saving.value = true;
   try {
@@ -323,7 +362,7 @@ async function saveAsset() {
 }
 
 const interactionActive = computed(() => !!previewAsset.value || saveVisible.value || !!assetMenuRef.value?.visible);
-defineExpose({ openSave, interactionActive });
+defineExpose({ openSave, chooseFolder, interactionActive });
 </script>
 
 <style lang="scss" scoped>

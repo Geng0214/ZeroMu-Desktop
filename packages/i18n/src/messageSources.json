@@ -22,9 +22,6 @@
     "apps/web/src/App.vue",
     "apps/web/src/components/settings/panels/about.vue"
   ],
-  "更新说明的展示记录保存失败，下次启动时可能再次显示。": [
-    "apps/web/src/App.vue"
-  ],
   "预览 {0}": [
     "apps/web/src/components/agent/attachmentPreview.vue",
     "apps/web/src/components/agent/conversation.vue",
@@ -49,33 +46,129 @@
   "无法读取文本附件，请重试": [
     "apps/web/src/components/agent/attachmentPreview.vue"
   ],
-  "正在生成": [
-    "apps/web/src/components/agent/chatBubble.vue"
+  "加载中…": [
+    "apps/web/src/components/agent/automationDialog.vue"
   ],
-  "对话消息": [
-    "apps/web/src/components/agent/conversation.vue"
+  "暂无自动化任务": [
+    "apps/web/src/components/agent/automationDialog.vue"
   ],
-  "开始新对话": [
-    "apps/web/src/components/agent/conversation.vue"
+  "已取消": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/menu.vue",
+    "apps/web/src/components/settings/panels/ffmpeg.vue",
+    "apps/server/src/agent/runtime/automations.ts",
+    "apps/server/src/utils/media/channelRuntime.ts"
   ],
-  "从一个想法开始": [
-    "apps/web/src/components/agent/conversation.vue"
+  "等待执行": [
+    "apps/web/src/components/agent/automationDialog.vue"
   ],
-  "描述故事、画面或现有素材，Agent 会与你沟通，并直接操作当前画布。": [
-    "apps/web/src/components/agent/conversation.vue"
+  "已暂停": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/goalBar.vue"
   ],
-  "{0} 上报": [
-    "apps/web/src/components/agent/conversation.vue"
+  "下次运行": [
+    "apps/web/src/components/agent/automationDialog.vue"
   ],
-  "思考": [
-    "apps/web/src/components/agent/conversation.vue"
+  "运行记录": [
+    "apps/web/src/components/agent/automationDialog.vue"
   ],
-  "{0} 秒": [
-    "apps/web/src/components/agent/conversation.vue"
+  "查看结果": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "取消任务": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "更多操作": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/pages/assets/materialCollection.vue"
+  ],
+  "立即运行": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "编辑": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/mediaCostPanel.vue",
+    "apps/web/src/components/settings/panels/mcp/mcpServers.vue",
+    "apps/web/src/components/settings/panels/personalization.vue",
+    "apps/web/src/pages/assets/materialCollection.vue",
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue",
+    "apps/desktop/src/index.ts"
+  ],
+  "暂停": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "继续": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "删除": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/settings/panels/personalization.vue",
+    "apps/web/src/lib/canvasShortcuts.ts",
+    "apps/web/src/pages/assets/materialCollection.vue",
+    "apps/web/src/pages/canvasLibrary/index.vue",
+    "apps/web/src/pages/home/workspacePicker.vue",
+    "apps/web/src/pages/workspace/panels/canvas/components/assetMenu.vue",
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
+  ],
+  "任务名称": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "任务内容": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "执行频率": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "间隔（分钟）": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "执行时间": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "星期": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "时区": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "运行位置": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "每次新建对话": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "当前对话": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "原对话": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "模型": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/modelPopover.vue",
+    "apps/web/src/components/settings/panels/mediaChannel/modelCapabilitiesDialog.vue"
+  ],
+  "暂无运行记录": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "刷新": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/mediaCostPanel.vue",
+    "apps/web/src/components/settings/panels/localExtensions/index.vue",
+    "apps/web/src/components/settings/panels/mcp/mcpServers.vue",
+    "apps/web/src/components/settings/panels/mcp/server.vue",
+    "apps/web/src/components/taskCenter.vue",
+    "apps/web/src/pages/workspace/components/productionPanel.vue"
+  ],
+  "新建任务": [
+    "apps/web/src/components/agent/automationDialog.vue"
   ],
   "取消": [
+    "apps/web/src/components/agent/automationDialog.vue",
     "apps/web/src/components/agent/conversation.vue",
+    "apps/web/src/components/agent/goalBar.vue",
     "apps/web/src/components/agent/menu.vue",
+    "apps/web/src/components/agent/nodeToolsDialog.vue",
     "apps/web/src/components/settings/panels/ffmpeg.vue",
     "apps/web/src/components/settings/panels/localExtensions/index.vue",
     "apps/web/src/components/settings/panels/localExtensions/pluginConfigDialog.vue",
@@ -88,20 +181,199 @@
     "apps/web/src/lib/desktopProtocol.ts",
     "apps/web/src/lib/i18n.ts",
     "apps/web/src/pages/assets/materialCollection.vue",
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue",
     "apps/web/src/pages/canvasLibrary/index.vue",
     "apps/web/src/pages/home/workspacePicker.vue",
+    "apps/web/src/pages/pluginMarket/index.vue",
+    "apps/web/src/pages/previs/index.vue",
     "apps/web/src/pages/workspace/components/filmPanel.vue",
     "apps/web/src/pages/workspace/components/productionPanel.vue",
+    "apps/web/src/pages/workspace/index.vue",
     "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue",
     "apps/web/src/pages/workspace/panels/canvas/components/assetMenu.vue",
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue",
     "apps/web/src/pages/workspace/panels/canvas/components/imageSplitDialog.vue",
     "apps/web/src/pages/workspace/panels/canvas/components/nodeMenu.vue"
   ],
+  "返回": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/planReview.vue",
+    "apps/web/src/lib/i18n.ts"
+  ],
+  "保存": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/goalBar.vue",
+    "apps/web/src/components/agent/menu.vue",
+    "apps/web/src/components/agent/nodeToolsDialog.vue",
+    "apps/web/src/components/settings/panels/localExtensions/index.vue",
+    "apps/web/src/components/settings/panels/localExtensions/pluginConfigDialog.vue",
+    "apps/web/src/components/settings/panels/mcp/mcpServers.vue",
+    "apps/web/src/components/settings/panels/mcp/server.vue",
+    "apps/web/src/components/settings/panels/personalization.vue",
+    "apps/web/src/pages/canvasLibrary/index.vue",
+    "apps/web/src/pages/home/workspacePicker.vue",
+    "apps/web/src/pages/previs/index.vue",
+    "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue",
+    "apps/web/src/pages/workspace/panels/canvas/components/assetMenu.vue"
+  ],
+  "重试": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/mentionMenu.vue",
+    "apps/web/src/components/settings/panels/personalization.vue",
+    "apps/web/src/main.ts",
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "仅一次": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "固定间隔": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "每天": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "每周": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "运行中": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "已完成": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/menu.vue",
+    "apps/web/src/components/agent/toolMessage.vue",
+    "apps/web/src/components/taskCenter.vue",
+    "apps/web/src/pages/workspace/components/shotBatchPanel.vue"
+  ],
+  "失败": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/menu.vue",
+    "apps/web/src/components/taskCenter.vue",
+    "apps/web/src/pages/workspace/components/shotBatchPanel.vue"
+  ],
+  "已中断": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/toolMessage.vue"
+  ],
+  "自动化任务": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/index.vue",
+    "apps/web/src/components/agent/skillMenu.vue"
+  ],
+  "编辑任务": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "请求失败": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/server/src/app.ts"
+  ],
+  "确定删除此任务？": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "请输入名称": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/pages/home/workspacePicker.vue",
+    "apps/web/src/pages/workspace/panels/canvas/components/assetMenu.vue"
+  ],
+  "请输入提示词": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/server/src/utils/media/debug.ts"
+  ],
+  "请先选择模型": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/web/src/components/agent/conversation.vue",
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "请选择未来的执行时间": [
+    "apps/web/src/components/agent/automationDialog.vue",
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "间隔不能少于 5 分钟": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "请选择星期": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "无效的时区": [
+    "apps/web/src/components/agent/automationDialog.vue"
+  ],
+  "正在生成": [
+    "apps/web/src/components/agent/chatBubble.vue"
+  ],
+  "查看上下文用量，暂无数据": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "查看上下文用量，已使用 {0}%": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "查看上下文用量": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "上下文用量": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "估算": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "等待下一次回复更新用量": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "尚无用量数据": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "对话累计用量": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "输入": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "输出": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "缓存命中": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "生成速度": [
+    "apps/web/src/components/agent/contextUsage.vue"
+  ],
+  "对话消息": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "开始新对话": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "你好，我是零幕助手": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "从一个想法开始": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "聊聊你的故事、画面或镜头，让我们一起把想法落到画布上。": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "点击填入提示，或直接输入并添加参考素材。": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "{0} 上报": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "思考": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "{0} 秒": [
+    "apps/web/src/components/agent/conversation.vue",
+    "apps/web/src/pages/previs/index.vue"
+  ],
   "正在下方编辑": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "复制消息": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "编辑消息": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "从此消息分支": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "重新生成回复": [
@@ -111,19 +383,84 @@
     "apps/web/src/components/agent/conversation.vue",
     "apps/web/src/lib/i18n.ts"
   ],
+  "删除消息": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
   "回到最新消息": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "正在压缩上下文…": [
     "apps/web/src/components/agent/conversation.vue"
   ],
-  "编辑消息": [
+  "待处理消息": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "引导": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "排队": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "在当前回复中补充方向": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "在当前回复结束后发送": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "排队发送": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "调整输入框高度": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "拖动调整输入框高度": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "正在打开麦克风…": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "正在识别语音…": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "正在录音…": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "松开完成": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "再次点击麦克风完成": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "退出计划模式（/plan off）": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "退出计划模式": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "计划": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "添加附件": [
+    "apps/web/src/components/agent/conversation.vue",
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "添加图片、视频或文本": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "结束语音输入（Esc 取消）": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "语音输入（也可长按输入框）": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "当前环境不支持语音输入": [
+    "apps/web/src/components/agent/conversation.vue",
+    "apps/web/src/components/agent/useVoiceInput.ts"
+  ],
+  "结束语音输入": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "语音输入": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "停止生成": [
@@ -135,7 +472,22 @@
   "发送消息": [
     "apps/web/src/components/agent/conversation.vue"
   ],
-  "描述创作目标，或让我继续操作画布": [
+  "搭建创作画布": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "把创意串成清晰的节点流程": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "梳理故事分镜": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "拆解故事，安排画面与镜头": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "生成图片素材": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "为角色和场景寻找视觉方向": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "消息": [
@@ -148,6 +500,60 @@
     "apps/web/src/components/agent/conversation.vue"
   ],
   "插入技能指令失败": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "该命令仅在主对话中可用": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "请先选择模型并打开有历史消息的对话": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "上下文已压缩": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "压缩失败": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "当前对话没有目标": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "描述要由 Agent 持续推进的创作目标": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "设定目标": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "保存并启动": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "请填写 1–8000 个字符": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "目标更新失败": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "目标已保存，选择模型后可以启动": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "请在当前回复结束后发送附件、提及或命令": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "未收到入队确认": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "排队发送失败": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "无法切换计划模式": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "无法填入提示": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "无法载入创作指令，返回首页后可以重试": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "画布尚未就绪，创作指令已保留，可稍后发送": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "已复制": [
@@ -188,13 +594,13 @@
     "apps/web/src/pages/workspace/panels/canvas/canvasHost.vue",
     "apps/web/src/pages/workspace/panels/canvas/nodeClipboard.ts"
   ],
-  "请先选择模型": [
-    "apps/web/src/components/agent/conversation.vue"
-  ],
   "收到重复的画布调用": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "服务端未确认重发，请重新打开对话后重试": [
+    "apps/web/src/components/agent/conversation.vue"
+  ],
+  "服务端未确认发送，请重试": [
     "apps/web/src/components/agent/conversation.vue"
   ],
   "还原文本附件失败，请重试": [
@@ -204,17 +610,17 @@
     "apps/web/src/components/agent/conversation.vue"
   ],
   "只支持图片、视频和纯文本文件": [
-    "apps/web/src/components/agent/conversation.vue"
+    "apps/web/src/components/agent/draftAttachments.ts"
   ],
   "附件不能为空且不能超过 100 MB": [
-    "apps/web/src/components/agent/conversation.vue"
+    "apps/web/src/components/agent/draftAttachments.ts"
   ],
   "文本附件不能超过 400000 字节": [
-    "apps/web/src/components/agent/conversation.vue",
+    "apps/web/src/components/agent/draftAttachments.ts",
     "apps/web/src/components/agent/textAttachments.ts"
   ],
   "每条消息最多添加 20 个附件": [
-    "apps/web/src/components/agent/conversation.vue"
+    "apps/web/src/components/agent/draftAttachments.ts"
   ],
   "确认生成": [
     "apps/web/src/components/agent/generationConfirmation.vue",
@@ -234,7 +640,42 @@
     "apps/web/src/components/agent/generationConfirmation.vue"
   ],
   "提交失败，请重试": [
-    "apps/web/src/components/agent/generationConfirmation.vue"
+    "apps/web/src/components/agent/generationConfirmation.vue",
+    "apps/web/src/components/agent/planReview.vue"
+  ],
+  "目标": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "已开始轮数 / 轮数上限": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "编辑目标": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "暂停目标": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "恢复目标": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "清除目标": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "目标内容": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "进行中": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "受阻": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "等待恢复": [
+    "apps/web/src/components/agent/goalBar.vue"
+  ],
+  "节点工具控制": [
+    "apps/web/src/components/agent/index.vue",
+    "apps/web/src/components/agent/nodeToolsDialog.vue"
   ],
   "新对话": [
     "apps/web/src/components/agent/index.vue",
@@ -242,6 +683,18 @@
     "apps/server/src/agent/runtime/sessions.ts"
   ],
   "读取对话失败": [
+    "apps/web/src/components/agent/index.vue"
+  ],
+  "创建对话失败": [
+    "apps/web/src/components/agent/index.vue"
+  ],
+  "请打开一个主对话": [
+    "apps/web/src/components/agent/index.vue"
+  ],
+  "对话已切换，请重新选择": [
+    "apps/web/src/components/agent/index.vue"
+  ],
+  "请先完成当前消息的编辑或回复，再查看自动化结果": [
     "apps/web/src/components/agent/index.vue"
   ],
   "读取历史对话失败": [
@@ -325,11 +778,6 @@
   ],
   "正在加载…": [
     "apps/web/src/components/agent/mentionMenu.vue"
-  ],
-  "重试": [
-    "apps/web/src/components/agent/mentionMenu.vue",
-    "apps/web/src/components/settings/panels/personalization.vue",
-    "apps/web/src/main.ts"
   ],
   "不支持": [
     "apps/web/src/components/agent/mentionMenu.vue"
@@ -445,6 +893,7 @@
     "apps/web/src/components/agent/mentionMenu.vue",
     "apps/web/src/components/settings/panels/localExtensions/index.vue",
     "apps/web/src/lib/desktopProtocol.ts",
+    "apps/web/src/pages/pluginMarket/index.vue",
     "apps/server/src/utils/plugins/install.ts"
   ],
   "搜索该节点的输出": [
@@ -498,24 +947,13 @@
   "工作区已切换，请重新选择": [
     "apps/web/src/components/agent/mentionSources.ts"
   ],
-  "设置": [
-    "apps/web/src/components/agent/menu.vue",
-    "apps/web/src/components/appHeader.vue",
-    "apps/web/src/components/settings/index.vue",
-    "apps/web/src/pages/workspace/index.vue",
-    "apps/server/src/routes/settings/save.ts"
-  ],
-  "创作 Agent": [
-    "apps/web/src/components/agent/menu.vue",
-    "apps/web/src/pages/workspace/index.vue"
-  ],
-  "Codex 暂未接入": [
-    "apps/web/src/components/agent/menu.vue"
-  ],
-  "Codex（暂未接入）": [
-    "apps/web/src/components/agent/menu.vue"
-  ],
   "返回父 Agent": [
+    "apps/web/src/components/agent/menu.vue"
+  ],
+  "对话名称": [
+    "apps/web/src/components/agent/menu.vue"
+  ],
+  "{0}，按回车重命名": [
     "apps/web/src/components/agent/menu.vue"
   ],
   "子 Agent，共 {0} 个": [
@@ -530,13 +968,16 @@
   "状态待确认": [
     "apps/web/src/components/agent/menu.vue"
   ],
+  "新建对话": [
+    "apps/web/src/components/agent/menu.vue"
+  ],
   "历史对话": [
     "apps/web/src/components/agent/menu.vue"
   ],
   "正在加载对话…": [
     "apps/web/src/components/agent/menu.vue"
   ],
-  "暂无历史对话，发送消息后会在这里显示。": [
+  "暂无历史对话，点击“新建对话”开始。": [
     "apps/web/src/components/agent/menu.vue"
   ],
   "重命名对话 {0}": [
@@ -551,14 +992,19 @@
   "删除历史对话": [
     "apps/web/src/components/agent/menu.vue"
   ],
-  "新建对话": [
-    "apps/web/src/components/agent/menu.vue"
-  ],
   "关闭对话": [
     "apps/web/src/components/agent/menu.vue"
   ],
-  "收起右侧栏": [
-    "apps/web/src/components/agent/menu.vue"
+  "关闭": [
+    "apps/web/src/components/agent/menu.vue",
+    "apps/web/src/components/libraryImportDialog.vue",
+    "apps/web/src/components/modelPopover.vue",
+    "apps/web/src/components/settings/panels/about.vue",
+    "apps/web/src/components/settings/panels/localExtensions/agentEditorDialog.vue",
+    "apps/web/src/components/settings/panels/localExtensions/skillEditorDialog.vue",
+    "apps/web/src/components/taskCenter.vue",
+    "apps/web/src/pages/workspace/components/productionPanel.vue",
+    "apps/server/src/agent/runtime/index.ts"
   ],
   "准备中": [
     "apps/web/src/components/agent/menu.vue"
@@ -566,24 +1012,8 @@
   "执行中": [
     "apps/web/src/components/agent/menu.vue"
   ],
-  "已完成": [
-    "apps/web/src/components/agent/menu.vue",
-    "apps/web/src/components/agent/toolMessage.vue",
-    "apps/web/src/components/taskCenter.vue",
-    "apps/web/src/pages/workspace/components/shotBatchPanel.vue"
-  ],
-  "失败": [
-    "apps/web/src/components/agent/menu.vue",
-    "apps/web/src/components/taskCenter.vue",
-    "apps/web/src/pages/workspace/components/shotBatchPanel.vue"
-  ],
   "达到限制": [
     "apps/web/src/components/agent/menu.vue"
-  ],
-  "已取消": [
-    "apps/web/src/components/agent/menu.vue",
-    "apps/web/src/components/settings/panels/ffmpeg.vue",
-    "apps/server/src/utils/media/channelRuntime.ts"
   ],
   "等待补充": [
     "apps/web/src/components/agent/menu.vue",
@@ -592,17 +1022,59 @@
   "请输入对话名称": [
     "apps/web/src/components/agent/menu.vue"
   ],
-  "保存": [
-    "apps/web/src/components/agent/menu.vue",
-    "apps/web/src/components/settings/panels/localExtensions/index.vue",
-    "apps/web/src/components/settings/panels/localExtensions/pluginConfigDialog.vue",
-    "apps/web/src/components/settings/panels/mcp/mcpServers.vue",
-    "apps/web/src/components/settings/panels/mcp/server.vue",
-    "apps/web/src/components/settings/panels/personalization.vue",
-    "apps/web/src/pages/canvasLibrary/index.vue",
-    "apps/web/src/pages/home/workspacePicker.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/assetMenu.vue"
+  "设置创作 Agent 可调用的媒体节点工具。保存后对所有对话生效，你仍可在画布中手动生成。": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue"
+  ],
+  "高级设置": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue",
+    "apps/web/src/components/settings/panels/ffmpeg.vue"
+  ],
+  "输入自定义节点注册的工具名称并按回车添加。支持粘贴带 node: 前缀的名称，名称区分大小写。": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue"
+  ],
+  "内置工具": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue"
+  ],
+  "同一工具可以加入多个类别，调用前需要开启它所属的所有类别。": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue"
+  ],
+  "图片生成": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue",
+    "apps/web/src/pages/home/homeGenerationActivity.vue"
+  ],
+  "视频生成": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue",
+    "apps/web/src/pages/home/homeGenerationActivity.vue"
+  ],
+  "音频生成": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue",
+    "apps/web/src/pages/home/homeGenerationActivity.vue"
+  ],
+  "节点工具权限已保存": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue"
+  ],
+  "保存失败，当前修改已保留，请重试": [
+    "apps/web/src/components/agent/nodeToolsDialog.vue"
+  ],
+  "计划评审": [
+    "apps/web/src/components/agent/planReview.vue",
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
+  "修改意见": [
+    "apps/web/src/components/agent/planReview.vue",
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
+  "说明希望调整的内容": [
+    "apps/web/src/components/agent/planReview.vue"
+  ],
+  "提交修改意见": [
+    "apps/web/src/components/agent/planReview.vue"
+  ],
+  "批准并执行": [
+    "apps/web/src/components/agent/planReview.vue"
+  ],
+  "要求修改": [
+    "apps/web/src/components/agent/planReview.vue"
   ],
   "请求失败（{0}）": [
     "apps/web/src/components/agent/replyStream.ts"
@@ -616,30 +1088,51 @@
   "提问缺少对应的工具调用": [
     "apps/web/src/components/agent/replyStream.ts"
   ],
-  "选择技能": [
+  "命令与技能": [
     "apps/web/src/components/agent/skillMenu.vue"
   ],
-  "选择技能（/）": [
+  "命令与技能（/）": [
     "apps/web/src/components/agent/skillMenu.vue"
   ],
-  "搜索技能": [
-    "apps/web/src/components/agent/skillMenu.vue",
-    "apps/web/src/components/settings/panels/localExtensions/index.vue"
-  ],
-  "技能指令": [
+  "搜索命令或技能": [
     "apps/web/src/components/agent/skillMenu.vue"
   ],
-  "正在加载技能…": [
-    "apps/web/src/components/agent/skillMenu.vue",
-    "apps/web/src/components/settings/panels/localExtensions/index.vue"
+  "计划模式": [
+    "apps/web/src/components/agent/skillMenu.vue"
   ],
-  "没有匹配的技能": [
-    "apps/web/src/components/agent/skillMenu.vue",
-    "apps/web/src/components/settings/panels/localExtensions/index.vue"
+  "评审计划后开始执行": [
+    "apps/web/src/components/agent/skillMenu.vue"
   ],
-  "暂无已安装的技能": [
+  "目标模式": [
+    "apps/web/src/components/agent/skillMenu.vue"
+  ],
+  "持续推进创作目标": [
+    "apps/web/src/components/agent/skillMenu.vue"
+  ],
+  "压缩上下文": [
+    "apps/web/src/components/agent/skillMenu.vue"
+  ],
+  "总结对话，释放上下文空间": [
+    "apps/web/src/components/agent/skillMenu.vue"
+  ],
+  "管理工作区的定时任务": [
+    "apps/web/src/components/agent/skillMenu.vue"
+  ],
+  "定时器": [
+    "apps/web/src/components/agent/skillMenu.vue"
+  ],
+  "预约在当前对话继续": [
+    "apps/web/src/components/agent/skillMenu.vue"
+  ],
+  "命令": [
+    "apps/web/src/components/agent/skillMenu.vue"
+  ],
+  "技能": [
     "apps/web/src/components/agent/skillMenu.vue",
-    "apps/web/src/components/settings/panels/localExtensions/index.vue"
+    "apps/web/src/components/settings/panels/localExtensions/index.vue",
+    "apps/web/src/lib/desktopProtocol.ts",
+    "apps/web/src/pages/pluginMarket/index.vue",
+    "apps/server/src/utils/plugins/install.ts"
   ],
   "技能列表格式错误": [
     "apps/web/src/components/agent/skillMenu.vue"
@@ -686,47 +1179,36 @@
   "调用失败": [
     "apps/web/src/components/agent/toolMessage.vue"
   ],
-  "已中断": [
-    "apps/web/src/components/agent/toolMessage.vue"
+  "无法结束语音识别，请重试": [
+    "apps/web/src/components/agent/useVoiceInput.ts"
   ],
-  "零幕首页": [
-    "apps/web/src/components/appHeader.vue"
+  "无法使用麦克风，请检查系统或浏览器中的麦克风权限": [
+    "apps/web/src/components/agent/useVoiceInput.ts"
   ],
-  "零幕": [
-    "apps/web/src/components/appHeader.vue",
-    "apps/web/src/components/updateBox.vue",
-    "apps/desktop/src/index.ts"
+  "当前浏览器或 WebView 的语音服务不可用": [
+    "apps/web/src/components/agent/useVoiceInput.ts"
   ],
-  "主导航": [
-    "apps/web/src/components/appHeader.vue",
-    "apps/web/src/components/libraryShell.vue"
+  "无法读取麦克风，请检查设备连接或占用情况": [
+    "apps/web/src/components/agent/useVoiceInput.ts"
   ],
-  "切换工作空间：{0}": [
-    "apps/web/src/components/appHeader.vue"
+  "没有听清语音，可以再试一次": [
+    "apps/web/src/components/agent/useVoiceInput.ts"
   ],
-  "选择工作空间": [
-    "apps/web/src/components/appHeader.vue",
-    "apps/web/src/pages/workspace/components/productionPanel.vue"
+  "语音识别暂时不可用，可以继续输入文字": [
+    "apps/web/src/components/agent/useVoiceInput.ts"
   ],
-  "工作空间：{0}，点击切换": [
-    "apps/web/src/components/appHeader.vue"
+  "无法启动语音输入，请检查麦克风设置": [
+    "apps/web/src/components/agent/useVoiceInput.ts"
   ],
-  "工作空间": [
-    "apps/web/src/components/appHeader.vue",
-    "apps/web/src/components/taskCenter.vue"
-  ],
-  "点击选择": [
-    "apps/web/src/components/appHeader.vue"
-  ],
-  "更新记录": [
-    "apps/web/src/components/appHeader.vue"
-  ],
-  "更新": [
-    "apps/web/src/components/appHeader.vue"
-  ],
-  "模型配置": [
+  "界面设置": [
     "apps/web/src/components/appHeader.vue",
     "apps/web/src/components/settings/index.vue"
+  ],
+  "设置": [
+    "apps/web/src/components/appHeader.vue",
+    "apps/web/src/components/settings/index.vue",
+    "apps/web/src/pages/workspace/index.vue",
+    "apps/server/src/routes/settings/save.ts"
   ],
   "切换幕黑夜间主题": [
     "apps/web/src/components/appHeader.vue"
@@ -734,40 +1216,9 @@
   "切换护眼日间主题": [
     "apps/web/src/components/appHeader.vue"
   ],
-  "无法切换工作空间，请重试": [
-    "apps/web/src/components/appHeader.vue"
-  ],
-  "无限画布": [
-    "apps/web/src/components/appHeader.vue",
-    "apps/web/src/pages/canvasLibrary/index.vue",
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "技能仓库": [
-    "apps/web/src/components/appHeader.vue",
-    "apps/web/src/components/libraryShell.vue",
-    "apps/web/src/pages/home/cinematicHome.vue",
-    "apps/web/src/pages/skills/index.vue"
-  ],
-  "我的资产": [
-    "apps/web/src/components/appHeader.vue"
-  ],
   "外观保存失败，请重试": [
     "apps/web/src/components/appHeader.vue",
     "apps/web/src/components/settings/panels/ui.vue"
-  ],
-  "语言": [
-    "apps/web/src/components/languageSelect.vue",
-    "apps/web/src/components/settings/panels/ui.vue"
-  ],
-  "关闭": [
-    "apps/web/src/components/languageSelect.vue",
-    "apps/web/src/components/libraryImportDialog.vue",
-    "apps/web/src/components/settings/panels/about.vue",
-    "apps/web/src/components/settings/panels/localExtensions/agentEditorDialog.vue",
-    "apps/web/src/components/settings/panels/localExtensions/skillEditorDialog.vue",
-    "apps/web/src/components/taskCenter.vue",
-    "apps/web/src/pages/workspace/components/productionPanel.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
   "从全局素材库带入工作空间": [
     "apps/web/src/components/libraryImportDialog.vue"
@@ -788,8 +1239,7 @@
     "apps/web/src/components/libraryImportDialog.vue"
   ],
   "选择素材": [
-    "apps/web/src/components/libraryImportDialog.vue",
-    "apps/web/src/pages/assets/materialCollection.vue"
+    "apps/web/src/components/libraryImportDialog.vue"
   ],
   "带入方式": [
     "apps/web/src/components/libraryImportDialog.vue"
@@ -873,17 +1323,71 @@
   "道具": [
     "apps/web/src/components/libraryImportDialog.vue"
   ],
+  "零幕首页": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
+  "零幕": [
+    "apps/web/src/components/libraryShell.vue",
+    "apps/desktop/src/index.ts"
+  ],
+  "主导航": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
+  "更新记录": [
+    "apps/web/src/components/libraryShell.vue",
+    "apps/web/src/components/updateBox.vue"
+  ],
+  "有未读更新记录": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
+  "工作空间": [
+    "apps/web/src/components/libraryShell.vue",
+    "apps/web/src/components/taskCenter.vue"
+  ],
+  "选择工作空间": [
+    "apps/web/src/components/libraryShell.vue",
+    "apps/web/src/pages/workspace/components/productionPanel.vue"
+  ],
+  "展开侧边栏": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
+  "收起侧边栏": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
+  "切换工作空间": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
+  "创作首页": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
+  "无限画布": [
+    "apps/web/src/components/libraryShell.vue",
+    "apps/web/src/pages/canvasLibrary/index.vue"
+  ],
+  "技能仓库": [
+    "apps/web/src/components/libraryShell.vue",
+    "apps/web/src/pages/skills/index.vue"
+  ],
+  "我的素材": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
+  "插件市场": [
+    "apps/web/src/components/libraryShell.vue",
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "白模预演": [
+    "apps/web/src/components/libraryShell.vue",
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "无法切换到该工作空间，请重试": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
+  "无法打开工作空间选择器，请重试": [
+    "apps/web/src/components/libraryShell.vue"
+  ],
   "费用与预算": [
     "apps/web/src/components/mediaCostPanel.vue",
     "apps/web/src/components/taskCenter.vue"
-  ],
-  "刷新": [
-    "apps/web/src/components/mediaCostPanel.vue",
-    "apps/web/src/components/settings/panels/localExtensions/index.vue",
-    "apps/web/src/components/settings/panels/mcp/mcpServers.vue",
-    "apps/web/src/components/settings/panels/mcp/server.vue",
-    "apps/web/src/components/taskCenter.vue",
-    "apps/web/src/pages/workspace/components/productionPanel.vue"
   ],
   "按币种分别记录，估算以维护的单价为依据。预算控制新增提交；已提交请求及最终账单仍由渠道处理。": [
     "apps/web/src/components/mediaCostPanel.vue"
@@ -961,13 +1465,13 @@
   "渠道与模型": [
     "apps/web/src/components/mediaCostPanel.vue"
   ],
-  "单价模型": [
-    "apps/web/src/components/mediaCostPanel.vue"
-  ],
   "选择模型": [
     "apps/web/src/components/mediaCostPanel.vue",
     "apps/web/src/components/modelPopover.vue",
     "apps/web/src/pages/workspace/components/shotBatchPanel.vue"
+  ],
+  "单价模型": [
+    "apps/web/src/components/mediaCostPanel.vue"
   ],
   "单价币种": [
     "apps/web/src/components/mediaCostPanel.vue"
@@ -1019,14 +1523,6 @@
   ],
   "取消编辑": [
     "apps/web/src/components/mediaCostPanel.vue"
-  ],
-  "编辑": [
-    "apps/web/src/components/mediaCostPanel.vue",
-    "apps/web/src/components/settings/panels/mcp/mcpServers.vue",
-    "apps/web/src/components/settings/panels/personalization.vue",
-    "apps/web/src/pages/assets/materialCollection.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue",
-    "apps/desktop/src/index.ts"
   ],
   "移除单价": [
     "apps/web/src/components/mediaCostPanel.vue"
@@ -1137,12 +1633,11 @@
   "账单读取失败，草稿已保留": [
     "apps/web/src/components/mediaTaskCost.vue"
   ],
-  "模型与推理设置": [
+  "选择文本模型": [
     "apps/web/src/components/modelPopover.vue"
   ],
-  "模型": [
-    "apps/web/src/components/modelPopover.vue",
-    "apps/web/src/components/settings/panels/mediaChannel/modelCapabilitiesDialog.vue"
+  "模型与推理设置": [
+    "apps/web/src/components/modelPopover.vue"
   ],
   "推理等级": [
     "apps/web/src/components/modelPopover.vue"
@@ -1153,17 +1648,19 @@
   "打开模型配置": [
     "apps/web/src/components/modelPopover.vue"
   ],
-  "默认": [
-    "apps/web/src/components/modelPopover.vue",
-    "apps/web/src/components/settings/panels/ui.vue"
-  ],
   "低": [
-    "apps/web/src/components/modelPopover.vue"
+    "apps/web/src/components/modelPopover.vue",
+    "apps/server/src/agent/runtime/index.ts"
   ],
   "中": [
-    "apps/web/src/components/modelPopover.vue"
+    "apps/web/src/components/modelPopover.vue",
+    "apps/server/src/agent/runtime/index.ts"
   ],
   "高": [
+    "apps/web/src/components/modelPopover.vue",
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "模型与推理设置，{0}，推理等级{1}": [
     "apps/web/src/components/modelPopover.vue"
   ],
   "需要 FFmpeg": [
@@ -1179,10 +1676,10 @@
   "{0}，有新版本可用": [
     "apps/web/src/components/settings/index.vue"
   ],
-  "界面设置": [
+  "画布设置": [
     "apps/web/src/components/settings/index.vue"
   ],
-  "画布设置": [
+  "模型配置": [
     "apps/web/src/components/settings/index.vue"
   ],
   "本地模型": [
@@ -1199,8 +1696,7 @@
     "apps/web/src/components/settings/index.vue"
   ],
   "关于零幕": [
-    "apps/web/src/components/settings/index.vue",
-    "apps/web/src/pages/home/cinematicHome.vue"
+    "apps/web/src/components/settings/index.vue"
   ],
   "设置内容显示失败": [
     "apps/web/src/components/settings/index.vue"
@@ -1213,8 +1709,7 @@
     "apps/desktop/src/index.ts"
   ],
   "从零开始，创造第一幕。": [
-    "apps/web/src/components/settings/panels/about.vue",
-    "apps/web/src/pages/home/cinematicHome.vue"
+    "apps/web/src/components/settings/panels/about.vue"
   ],
   "零幕版本更新": [
     "apps/web/src/components/settings/panels/about.vue"
@@ -1262,7 +1757,8 @@
     "apps/web/src/components/settings/panels/about.vue"
   ],
   "当前版本": [
-    "apps/web/src/components/settings/panels/about.vue"
+    "apps/web/src/components/settings/panels/about.vue",
+    "apps/web/src/components/updateBox.vue"
   ],
   "最新版本": [
     "apps/web/src/components/settings/panels/about.vue"
@@ -1407,9 +1903,6 @@
     "apps/web/src/components/settings/panels/ffmpeg.vue"
   ],
   "· 组件 {0}/2": [
-    "apps/web/src/components/settings/panels/ffmpeg.vue"
-  ],
-  "高级设置": [
     "apps/web/src/components/settings/panels/ffmpeg.vue"
   ],
   "运行方式": [
@@ -1634,6 +2127,9 @@
   "搜索本地技能与扩展": [
     "apps/web/src/components/settings/panels/localExtensions/index.vue"
   ],
+  "搜索技能": [
+    "apps/web/src/components/settings/panels/localExtensions/index.vue"
+  ],
   "安装技能": [
     "apps/web/src/components/settings/panels/localExtensions/index.vue"
   ],
@@ -1645,7 +2141,10 @@
   ],
   "全部": [
     "apps/web/src/components/settings/panels/localExtensions/index.vue",
-    "apps/web/src/pages/assets/materialCollection.vue"
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "正在加载技能…": [
+    "apps/web/src/components/settings/panels/localExtensions/index.vue"
   ],
   "正在加载本地扩展…": [
     "apps/web/src/components/settings/panels/localExtensions/index.vue"
@@ -1683,12 +2182,14 @@
   "工具": [
     "apps/web/src/components/settings/panels/localExtensions/index.vue",
     "apps/web/src/lib/desktopProtocol.ts",
+    "apps/web/src/pages/pluginMarket/index.vue",
     "apps/server/src/utils/plugins/install.ts"
   ],
-  "技能": [
-    "apps/web/src/components/settings/panels/localExtensions/index.vue",
-    "apps/web/src/lib/desktopProtocol.ts",
-    "apps/server/src/utils/plugins/install.ts"
+  "没有匹配的技能": [
+    "apps/web/src/components/settings/panels/localExtensions/index.vue"
+  ],
+  "暂无已安装的技能": [
+    "apps/web/src/components/settings/panels/localExtensions/index.vue"
   ],
   "没有匹配的本地扩展": [
     "apps/web/src/components/settings/panels/localExtensions/index.vue"
@@ -1737,7 +2238,8 @@
     "apps/web/src/components/settings/panels/localExtensions/index.vue"
   ],
   "安装": [
-    "apps/web/src/components/settings/panels/localExtensions/index.vue"
+    "apps/web/src/components/settings/panels/localExtensions/index.vue",
+    "apps/web/src/pages/pluginMarket/index.vue"
   ],
   "{0}已安装": [
     "apps/web/src/components/settings/panels/localExtensions/index.vue",
@@ -1788,10 +2290,12 @@
   ],
   "安装插件失败": [
     "apps/web/src/components/settings/panels/localExtensions/installPluginFile.ts",
-    "apps/web/src/lib/desktopProtocol.ts"
+    "apps/web/src/lib/desktopProtocol.ts",
+    "apps/web/src/pages/pluginMarket/index.vue"
   ],
   "安装接口未返回有效的插件名称": [
-    "apps/web/src/components/settings/panels/localExtensions/installPluginFile.ts"
+    "apps/web/src/components/settings/panels/localExtensions/installPluginFile.ts",
+    "apps/web/src/pages/pluginMarket/index.vue"
   ],
   "{0}配置": [
     "apps/web/src/components/settings/panels/localExtensions/pluginConfigDialog.vue"
@@ -2428,7 +2932,7 @@
   ],
   "搜索": [
     "apps/web/src/components/settings/panels/mediaChannel/modelPickerDialog.vue",
-    "apps/web/src/pages/assets/materialCollection.vue"
+    "apps/web/src/pages/pluginMarket/index.vue"
   ],
   "输入模型名称": [
     "apps/web/src/components/settings/panels/mediaChannel/modelPickerDialog.vue"
@@ -2647,15 +3151,6 @@
   "将删除所有工作区共用的本地记忆及未保存的记忆修改，此操作无法撤销。创作习惯会保留。": [
     "apps/web/src/components/settings/panels/personalization.vue"
   ],
-  "删除": [
-    "apps/web/src/components/settings/panels/personalization.vue",
-    "apps/web/src/lib/canvasShortcuts.ts",
-    "apps/web/src/pages/assets/materialCollection.vue",
-    "apps/web/src/pages/canvasLibrary/index.vue",
-    "apps/web/src/pages/home/workspacePicker.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/assetMenu.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
   "本地记忆已更新，未删除任何内容。请重新查看后重试。": [
     "apps/web/src/components/settings/panels/personalization.vue"
   ],
@@ -2674,6 +3169,12 @@
   "幕黑 · 夜间": [
     "apps/web/src/components/settings/panels/ui.vue"
   ],
+  "语言": [
+    "apps/web/src/components/settings/panels/ui.vue"
+  ],
+  "简体中文": [
+    "apps/web/src/components/settings/panels/ui.vue"
+  ],
   "主题颜色": [
     "apps/web/src/components/settings/panels/ui.vue"
   ],
@@ -2687,6 +3188,9 @@
     "apps/web/src/components/settings/panels/ui.vue"
   ],
   "较小": [
+    "apps/web/src/components/settings/panels/ui.vue"
+  ],
+  "默认": [
     "apps/web/src/components/settings/panels/ui.vue"
   ],
   "较大": [
@@ -2723,6 +3227,9 @@
   "启动时播放品牌动画，下次启动生效。": [
     "apps/web/src/components/settings/panels/ui.vue"
   ],
+  "护眼绿": [
+    "apps/web/src/components/settings/panels/ui.vue"
+  ],
   "天空蓝": [
     "apps/web/src/components/settings/panels/ui.vue"
   ],
@@ -2753,13 +3260,20 @@
   "正在加载设置…": [
     "apps/web/src/components/settings/panelStatus.vue"
   ],
-  "任务中心": [
+  "任务详情": [
     "apps/web/src/components/taskCenter.vue"
+  ],
+  "任务中心": [
+    "apps/web/src/components/taskCenter.vue",
+    "apps/web/src/pages/home/homeGenerationActivity.vue"
   ],
   "尚未选择工作空间": [
     "apps/web/src/components/taskCenter.vue"
   ],
   "未选择": [
+    "apps/web/src/components/taskCenter.vue"
+  ],
+  "返回任务列表": [
     "apps/web/src/components/taskCenter.vue"
   ],
   "媒体": [
@@ -2914,6 +3428,9 @@
   "下载与保存": [
     "apps/web/src/components/taskCenter.vue"
   ],
+  "无法打开任务所属画布": [
+    "apps/web/src/components/taskCenter.vue"
+  ],
   "原工作空间尚未保存，请先完成保存再定位任务": [
     "apps/web/src/components/taskCenter.vue"
   ],
@@ -2926,13 +3443,16 @@
   "关闭更新说明": [
     "apps/web/src/components/updateBox.vue"
   ],
+  "版本": [
+    "apps/web/src/components/updateBox.vue"
+  ],
   "更新内容": [
     "apps/web/src/components/updateBox.vue"
   ],
-  "Markdown 更新说明": [
+  "此版本暂无更新记录": [
     "apps/web/src/components/updateBox.vue"
   ],
-  "开始使用": [
+  "完整说明": [
     "apps/web/src/components/updateBox.vue"
   ],
   "成组": [
@@ -3044,13 +3564,16 @@
     "apps/desktop/src/index.ts"
   ],
   "安装插件": [
-    "apps/web/src/lib/desktopProtocol.ts"
+    "apps/web/src/lib/desktopProtocol.ts",
+    "apps/web/src/pages/pluginMarket/index.vue"
   ],
   "插件可能执行代码并访问本地文件，请仅安装信任来源的插件。": [
-    "apps/web/src/lib/desktopProtocol.ts"
+    "apps/web/src/lib/desktopProtocol.ts",
+    "apps/web/src/pages/pluginMarket/index.vue"
   ],
   "确认安装": [
-    "apps/web/src/lib/desktopProtocol.ts"
+    "apps/web/src/lib/desktopProtocol.ts",
+    "apps/web/src/pages/pluginMarket/index.vue"
   ],
   "正在安装插件…": [
     "apps/web/src/lib/desktopProtocol.ts"
@@ -3075,9 +3598,6 @@
   ],
   "{0}“{1}”安装失败：{2}": [
     "apps/web/src/lib/desktopProtocol.ts"
-  ],
-  "语言包加载失败，请检查连接后重新选择语言": [
-    "apps/web/src/lib/i18n.ts"
   ],
   "重置缩放": [
     "apps/web/src/lib/i18n.ts"
@@ -3114,9 +3634,6 @@
     "apps/web/src/lib/i18n.ts"
   ],
   "下一个": [
-    "apps/web/src/lib/i18n.ts"
-  ],
-  "返回": [
     "apps/web/src/lib/i18n.ts"
   ],
   "确认": [
@@ -3357,6 +3874,10 @@
   "节点界面操作无法传输": [
     "apps/web/src/lib/nodeFrameProtocol.ts"
   ],
+  "工作空间记录无效，请重新选择完整的工作空间": [
+    "apps/web/src/lib/projectPaths.ts",
+    "apps/server/src/utils/workspace/projects.ts"
+  ],
   "工作空间目录格式不受支持，请更新客户端": [
     "apps/web/src/lib/projectPaths.ts"
   ],
@@ -3430,8 +3951,7 @@
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
   "完成管理": [
-    "apps/web/src/pages/assets/materialCollection.vue",
-    "apps/web/src/pages/canvasLibrary/index.vue"
+    "apps/web/src/pages/assets/materialCollection.vue"
   ],
   "资产管理": [
     "apps/web/src/pages/assets/materialCollection.vue"
@@ -3442,7 +3962,19 @@
   "添加素材": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
-  "搜索素材、内容、分类、标签或来源": [
+  "素材类型": [
+    "apps/web/src/pages/assets/materialCollection.vue"
+  ],
+  "素材分类": [
+    "apps/web/src/pages/assets/materialCollection.vue"
+  ],
+  "全部分类": [
+    "apps/web/src/pages/assets/materialCollection.vue"
+  ],
+  "素材标签": [
+    "apps/web/src/pages/assets/materialCollection.vue"
+  ],
+  "全部标签": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
   "素材视图": [
@@ -3456,21 +3988,6 @@
     "apps/web/src/pages/assets/materialCollection.vue",
     "apps/web/src/pages/canvasLibrary/index.vue"
   ],
-  "素材类型": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
-  "分类": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
-  "素材分类": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
-  "标签": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
-  "素材标签": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
   "全选当前结果": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
@@ -3483,6 +4000,9 @@
   "批量管理标签": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
+  "分类": [
+    "apps/web/src/pages/assets/materialCollection.vue"
+  ],
   "选择或输入分类": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
@@ -3490,6 +4010,9 @@
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
   "留空可清除所选素材的分类。": [
+    "apps/web/src/pages/assets/materialCollection.vue"
+  ],
+  "标签": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
   "标签操作": [
@@ -3533,12 +4056,6 @@
   "拖入文件，或添加素材": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
-  "试试其他关键词，或清除筛选。": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
-  "收集文字、图片、视频与音频，留给下一次创作。": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
   "清除筛选": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
@@ -3548,26 +4065,17 @@
   "查看 {0}": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
-  "本地素材": [
+  "更多操作 {0}": [
+    "apps/web/src/pages/assets/materialCollection.vue"
+  ],
+  "查看素材": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
   "带入工作空间": [
     "apps/web/src/pages/assets/materialCollection.vue",
     "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
   ],
-  "下载 {0}": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
   "下载素材": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
-  "更多操作 {0}": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
-  "更多操作": [
-    "apps/web/src/pages/assets/materialCollection.vue"
-  ],
-  "查看素材": [
     "apps/web/src/pages/assets/materialCollection.vue"
   ],
   "删除素材": [
@@ -3693,22 +4201,73 @@
   "画布缺少素材 {0}，请重新完整导出后导入": [
     "apps/web/src/pages/canvasLibrary/canvasTransfer.ts"
   ],
+  "已存在同名画布，请先处理同名画布再恢复": [
+    "apps/web/src/pages/canvasLibrary/canvasTrash.ts"
+  ],
+  "回收站记录已变更，请重新打开回收站": [
+    "apps/web/src/pages/canvasLibrary/canvasTrash.ts",
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "画布回收站": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "正在读取回收站…": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "回收站为空": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "恢复 {0}": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "恢复": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue",
+    "apps/web/src/pages/workspace/components/productionPanel.vue"
+  ],
+  "彻底删除 {0}": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "彻底删除": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "清空回收站": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "全部恢复": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "独立画布": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "将恢复回收站里的 {0} 张画布。": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "已恢复“{0}”": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "已恢复 {0} 张画布，{1} 张未能恢复。{2}": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "已恢复 {0} 张画布": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "将彻底删除“{0}”及随它回收的素材。此操作无法撤销。": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "将彻底删除回收站内的 {0} 张画布及随它们回收的素材。此操作无法撤销。": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "有 {0} 张画布未能彻底删除。{1}": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "画布已彻底删除": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
+  "回收站已清空": [
+    "apps/web/src/pages/canvasLibrary/canvasTrashDialog.vue"
+  ],
   "{0} 个画布": [
     "apps/web/src/pages/canvasLibrary/index.vue"
-  ],
-  "管理": [
-    "apps/web/src/pages/canvasLibrary/index.vue"
-  ],
-  "导入画布": [
-    "apps/web/src/pages/canvasLibrary/index.vue"
-  ],
-  "新建画布": [
-    "apps/web/src/pages/canvasLibrary/index.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "画布视图": [
-    "apps/web/src/pages/canvasLibrary/index.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
   "搜索画布": [
     "apps/web/src/pages/canvasLibrary/index.vue"
@@ -3716,17 +4275,20 @@
   "查找画布": [
     "apps/web/src/pages/canvasLibrary/index.vue"
   ],
-  "画布排序": [
+  "导入画布": [
     "apps/web/src/pages/canvasLibrary/index.vue"
   ],
-  "最近修改": [
+  "回收站": [
     "apps/web/src/pages/canvasLibrary/index.vue"
   ],
-  "名称顺序": [
-    "apps/web/src/pages/canvasLibrary/index.vue"
+  "新建画布": [
+    "apps/web/src/pages/canvasLibrary/index.vue",
+    "apps/web/src/pages/home/index.vue",
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
-  "刷新画布": [
-    "apps/web/src/pages/canvasLibrary/index.vue"
+  "画布视图": [
+    "apps/web/src/pages/canvasLibrary/index.vue",
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
   "批量管理画布": [
     "apps/web/src/pages/canvasLibrary/index.vue"
@@ -3825,6 +4387,7 @@
   "重命名": [
     "apps/web/src/pages/canvasLibrary/index.vue",
     "apps/web/src/pages/home/workspacePicker.vue",
+    "apps/web/src/pages/previs/index.vue",
     "apps/web/src/pages/workspace/panels/canvas/components/assetMenu.vue"
   ],
   "删除画布 {0}": [
@@ -3852,19 +4415,10 @@
   "画布已重命名": [
     "apps/web/src/pages/canvasLibrary/index.vue"
   ],
-  "这 {0} 张画布": [
-    "apps/web/src/pages/canvasLibrary/index.vue"
-  ],
-  "将删除{0}的画布文件，文件会移入工作空间的回收目录，需要时可以从那里取回。素材文件会保留。": [
-    "apps/web/src/pages/canvasLibrary/index.vue"
-  ],
   "{0} 已变更，请刷新后重试": [
     "apps/web/src/pages/canvasLibrary/index.vue"
   ],
-  "画布已移入回收目录，可在文件夹里取回": [
-    "apps/web/src/pages/canvasLibrary/index.vue"
-  ],
-  "画布已删除": [
+  "画布已移入回收站": [
     "apps/web/src/pages/canvasLibrary/index.vue"
   ],
   "已存在同名画布，请更换名称后重试": [
@@ -3879,50 +4433,51 @@
   "画布已导入": [
     "apps/web/src/pages/canvasLibrary/index.vue"
   ],
-  "零幕创作灵感": [
-    "apps/web/src/pages/home/cinematicHome.vue"
+  "生成动态": [
+    "apps/web/src/pages/home/homeGenerationActivity.vue"
   ],
-  "进入画布": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "选择轮播画面": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "继续自动轮播": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "暂停自动轮播": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "第 {0} 幕：{1}{2}": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "每一种想象，都有它的表达。": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "选择你的创作方式": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "让故事自由生长": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "管理创作技能": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "我的素材": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "整理创作素材": [
-    "apps/web/src/pages/home/cinematicHome.vue"
-  ],
-  "无法切换到该工作空间，请重试": [
+  "今天想创作什么？": [
     "apps/web/src/pages/home/index.vue"
   ],
-  "无法打开工作空间选择器，请重试": [
+  "开始创作": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "创作描述": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "描述故事、画面，或从一个创作想法开始…": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "选择工作空间 · {0}": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "发送创作描述": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "快捷创作": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "剧本转分镜": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "设计角色": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "参考图做短片": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "无法新建画布": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "无法打开工作区": [
+    "apps/web/src/pages/home/index.vue"
+  ],
+  "无法开始创作，请重试": [
     "apps/web/src/pages/home/index.vue"
   ],
   "选择工作目录": [
-    "apps/web/src/pages/home/workspacePicker.vue"
+    "apps/web/src/pages/home/workspacePicker.vue",
+    "apps/web/src/pages/previs/index.vue"
   ],
   "工作目录": [
     "apps/web/src/pages/home/workspacePicker.vue"
@@ -3972,13 +4527,193 @@
   "删除确认": [
     "apps/web/src/pages/home/workspacePicker.vue"
   ],
-  "请输入名称": [
-    "apps/web/src/pages/home/workspacePicker.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/assetMenu.vue"
-  ],
   "创建": [
     "apps/web/src/pages/home/workspacePicker.vue",
     "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
+  ],
+  "打开网页版": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "退出登录": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "插件列表": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "浏览市场": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "已安装": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "登录 Toonflow 账号": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "手机号或邮箱": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "密码": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "图形验证码": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "刷新图形验证码": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "获取验证码": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "登录": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "插件类型": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "搜索插件": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "正在加载插件…": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "未找到相关插件": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "暂不支持安装": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "Agent 团队": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "扩展": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "无法获取 Toonflow 验证码，请重试": [
+    "apps/web/src/pages/pluginMarket/index.vue",
+    "apps/server/src/utils/pluginMarket/index.ts"
+  ],
+  "Toonflow 登录失败，请核对账号、密码和验证码": [
+    "apps/web/src/pages/pluginMarket/index.vue",
+    "apps/server/src/utils/pluginMarket/index.ts"
+  ],
+  "登录已失效，请重新登录 Toonflow": [
+    "apps/web/src/pages/pluginMarket/index.vue"
+  ],
+  "无法读取 Toonflow 插件目录，请重试": [
+    "apps/web/src/pages/pluginMarket/index.vue",
+    "apps/server/src/utils/pluginMarket/index.ts"
+  ],
+  "插件已安装": [
+    "apps/web/src/pages/pluginMarket/index.vue",
+    "apps/server/src/routes/desktop/plugins/install.ts"
+  ],
+  "描述场景、人物走位和运镜，在开拍前预演整场戏。": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "生成白模预演": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "预演描述": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "写下场景布局、人物走位和镜头运动，或直接粘贴剧本": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "添加参考图": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "画面比例": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "预演时长": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "选择文件夹": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "生成预演": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "请选择一个空文件夹，白模场景将保存在这里。": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "可直接粘贴带地点和对白的剧本。按描述或参考图生成需选择文本模型。": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "示例描述": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "我的白模场景": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "打开场景": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "新建场景": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "管理场景 {0}": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "仅从列表移除": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "移除场景": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "自动时长": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "请选择空文件夹，已有场景可通过「打开场景」查看": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "无法读取场景文件夹": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "添加参考图失败": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "请输入场景名称": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "重命名场景": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "场景名称不能为空": [
+    "apps/web/src/pages/previs/index.vue"
+  ],
+  "无法打开白模场景": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "白模场景尚未载入": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "场景编辑器未就绪，请在打开后重试生成": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "未识别出可布景的地点，请补充场景地点或选择文本模型": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "请选择素材库导出位置": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "请在插件市场启用白模预演": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "当前版本的插件无法独立打开白模场景": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "生成预演请选择空文件夹": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "请选择包含「白模预演.json」的场景文件夹": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "该目录里的白模预演文件无效": [
+    "apps/web/src/pages/previs/sceneProject.vue"
+  ],
+  "示例机位预览": [
+    "apps/web/src/pages/previs/shotStrip.vue"
   ],
   "在画布的 Agent 对话框输入 /，即可选择技能。": [
     "apps/web/src/pages/skills/index.vue"
@@ -4309,9 +5044,6 @@
   "镜头顺序、参考和采用结果将恢复到快照。之后新增的版本、候选和历史会保留；快照后新增的镜头会归档。画布布局保持当前状态。": [
     "apps/web/src/pages/workspace/components/productionPanel.vue"
   ],
-  "恢复": [
-    "apps/web/src/pages/workspace/components/productionPanel.vue"
-  ],
   "批次制作单元": [
     "apps/web/src/pages/workspace/components/shotBatchPanel.vue"
   ],
@@ -4541,13 +5273,22 @@
   "尾帧，首帧可选": [
     "apps/web/src/pages/workspace/components/shotBatchPanel.vue"
   ],
-  "打开 AI 对话": [
+  "工作区操作": [
     "apps/web/src/pages/workspace/index.vue"
   ],
-  "展开右侧 AI 对话栏": [
+  "设置，有新版本可用": [
     "apps/web/src/pages/workspace/index.vue"
   ],
-  "正在打开…": [
+  "是否退出当前画布并返回画布仓库？": [
+    "apps/web/src/pages/workspace/index.vue"
+  ],
+  "是否退出当前项目并返回首页？": [
+    "apps/web/src/pages/workspace/index.vue"
+  ],
+  "退出画布": [
+    "apps/web/src/pages/workspace/index.vue"
+  ],
+  "退出项目": [
     "apps/web/src/pages/workspace/index.vue"
   ],
   "工作区已关闭": [
@@ -4682,9 +5423,6 @@
   "文件夹名称": [
     "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
   ],
-  "带入工作空间 {0}": [
-    "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
-  ],
   "预览（也可双击素材）": [
     "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
   ],
@@ -4700,6 +5438,12 @@
   "保存到素材库": [
     "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
   ],
+  "导出文件夹名称": [
+    "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
+  ],
+  "输入文件夹名称": [
+    "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
+  ],
   "输入完整文件名": [
     "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
   ],
@@ -4710,6 +5454,9 @@
     "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
   ],
   "新文件夹名称": [
+    "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
+  ],
+  "带入画布": [
     "apps/web/src/pages/workspace/panels/canvas/components/assetLibrary.vue"
   ],
   "素材库 / {0}": [
@@ -4808,7 +5555,7 @@
   "网格吸附": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
-  "画布缩放": [
+  "适合屏幕": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
   "缩放选项": [
@@ -4820,10 +5567,10 @@
   "缩放百分比": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
-  "重置为 100%": [
+  "画布缩放": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
-  "适合屏幕": [
+  "重置为 100%": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
   "画布工具栏": [
@@ -4861,6 +5608,12 @@
   "关闭资产库": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
+  "打开 AI 对话": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
+  ],
+  "创作 Agent": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
+  ],
   "添加文本节点": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
@@ -4876,16 +5629,7 @@
   "整理画布失败": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasControls.vue"
   ],
-  "画布节点列表": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasElements.vue"
-  ],
   "画布元素": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasElements.vue"
-  ],
-  "筛选节点类型": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasElements.vue"
-  ],
-  "全部类型": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasElements.vue"
   ],
   "分组": [
@@ -4893,49 +5637,8 @@
     "apps/web/src/pages/workspace/panels/canvas/components/groupNode.vue",
     "apps/web/src/pages/workspace/panels/canvas/components/nodeSearch.vue"
   ],
-  "搜索节点": [
+  "其他": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasElements.vue"
-  ],
-  "搜索画布节点": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasElements.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/nodeSearch.vue"
-  ],
-  "没有匹配的节点": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasElements.vue",
-    "apps/web/src/pages/workspace/panels/canvas/components/nodeSearch.vue"
-  ],
-  "画布还是空的": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasElements.vue"
-  ],
-  "从底部工具栏添加节点，或拖入素材。": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasElements.vue"
-  ],
-  "画布菜单": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "画布导航": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "回到主页": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "画布管理": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "画布预览": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "关闭画布预览": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "选择预览画布": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "返回当前画布": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "打开此画布": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
   "画布列表": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
@@ -4949,13 +5652,28 @@
   "至少保留一个画布": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
-  "画布元素，{0} 个节点": [
+  "返回画布列表": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
-  "节点 {0}": [
+  "画布预览": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
+  ],
+  "画布管理": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
+  ],
+  "选择预览画布": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
+  ],
+  "返回当前画布": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
+  ],
+  "打开此画布": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
   "重试保存": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
+  ],
+  "未命名工作区": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
   "读取画布预览失败": [
@@ -4997,25 +5715,29 @@
   "该画布已被其他窗口保存，本地备份未恢复，已改用磁盘版本": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
+  "画布内容尚未载入": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
+  ],
+  "当前画布已切换": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue",
+    "apps/web/src/pages/workspace/panels/canvas/index.vue"
+  ],
   "切换画布失败": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
-  "确定删除“{0}”？画布文件会移入工作空间的回收目录，需要时可以从那里取回结构；对应的 {1} 独占节点素材仍会被删除，其他画布共用的素材会保留。": [
+  "将删除“{0}”的画布文件，并移入工作空间内的 {1}。素材文件会保留。": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
   "画布已变更，请重新选择": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
-  "无法确认 {0} 的素材引用，已停止删除": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "画布已删除，但 {0} 个素材目录清理失败：{1}": [
-    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
-  ],
-  "画布已移入回收目录，独占素材已删除": [
+  "画布已移入回收站，可在无限画布页面恢复": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
   "删除画布失败": [
+    "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
+  ],
+  "请从首页或画布仓库新建独立画布": [
     "apps/web/src/pages/workspace/panels/canvas/components/canvasMenu.vue"
   ],
   "新增画布失败": [
@@ -5245,6 +5967,12 @@
   "搜索节点名称或类型": [
     "apps/web/src/pages/workspace/panels/canvas/components/nodeSearch.vue"
   ],
+  "搜索画布节点": [
+    "apps/web/src/pages/workspace/panels/canvas/components/nodeSearch.vue"
+  ],
+  "没有匹配的节点": [
+    "apps/web/src/pages/workspace/panels/canvas/components/nodeSearch.vue"
+  ],
   "重新加载节点": [
     "apps/web/src/pages/workspace/panels/canvas/components/remoteNode.vue"
   ],
@@ -5425,10 +6153,19 @@
   "目标节点已变化，采用记录仍在原工作空间，请重新同步": [
     "apps/web/src/pages/workspace/panels/canvas/index.vue"
   ],
+  "素材导入失败": [
+    "apps/web/src/pages/workspace/panels/canvas/index.vue"
+  ],
   "添加节点失败": [
     "apps/web/src/pages/workspace/panels/canvas/index.vue"
   ],
   "恢复画布失败": [
+    "apps/web/src/pages/workspace/panels/canvas/index.vue"
+  ],
+  "画布仍有新的修改，请停下编辑后重试保存": [
+    "apps/web/src/pages/workspace/panels/canvas/index.vue"
+  ],
+  "已载入磁盘上的最新画布。原修改备份在：{0}": [
     "apps/web/src/pages/workspace/panels/canvas/index.vue"
   ],
   "画布保存失败": [
@@ -5538,8 +6275,17 @@
   "节点不允许选择": [
     "apps/web/src/pages/workspace/panels/canvas/useCanvasTools.ts"
   ],
+  "节点函数 {0} 已停用，请在创作 Agent 的节点工具控制中调整权限": [
+    "apps/web/src/pages/workspace/panels/canvas/useCanvasTools.ts"
+  ],
   "未知画布操作：{0}": [
     "apps/web/src/pages/workspace/panels/canvas/useCanvasTools.ts"
+  ],
+  "画布编号无效": [
+    "apps/web/src/router/index.ts"
+  ],
+  "无法打开画布": [
+    "apps/web/src/router/index.ts"
   ],
   "暂时无法确认更新结果，请稍后重新读取状态，或重新打开客户端。": [
     "apps/web/src/stores/desktopUpdate.ts"
@@ -5569,7 +6315,8 @@
     "apps/web/src/stores/settings.ts"
   ],
   "设置保存失败，请稍后重试": [
-    "apps/web/src/stores/settings.ts"
+    "apps/web/src/stores/settings.ts",
+    "apps/web/src/stores/updateNotes.ts"
   ],
   "团队已禁用，不能接收新消息": [
     "apps/server/src/agent/a2a/index.ts"
@@ -5698,6 +6445,40 @@
   "这个输出暂无内容，请重新选择": [
     "apps/server/src/agent/mentionSources.ts"
   ],
+  "请在文本模型设置中为此供应商配置 API Key 或鉴权请求头，然后重试。": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "请先配置模型的 API Key": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "请在主对话中使用此命令": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "任务已变更，请刷新后重试": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "任务不存在": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "任务正在运行，请稍后重试": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "自动化任务调度失败": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "保存自动化运行状态失败": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "工作目录已变更，请重新选择文件夹": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "已停止生成": [
+    "apps/server/src/agent/runtime/automations.ts"
+  ],
+  "上次运行已中断": [
+    "apps/server/src/agent/runtime/automations.ts",
+    "apps/server/src/agent/runtime/sessions.ts"
+  ],
   "准备执行": [
     "apps/server/src/agent/runtime/delegation.ts",
     "apps/server/src/agent/runtime/subAgent.ts",
@@ -5707,7 +6488,76 @@
     "apps/server/src/agent/runtime/delegation.ts",
     "apps/server/src/agent/runtime/subAgent.ts"
   ],
+  "当前回复正在准备或结束，请稍后重新发送": [
+    "apps/server/src/agent/runtime/delivery.ts"
+  ],
+  "排队消息需填写文字且最多 16000 个字符": [
+    "apps/server/src/agent/runtime/delivery.ts"
+  ],
+  "请在当前回复结束后发送技能命令": [
+    "apps/server/src/agent/runtime/delivery.ts"
+  ],
+  "待处理消息已达 16 条，请等待当前队列处理": [
+    "apps/server/src/agent/runtime/delivery.ts"
+  ],
+  "相同消息已在等待处理": [
+    "apps/server/src/agent/runtime/delivery.ts"
+  ],
+  "未能确认消息已入队，请刷新对话后重试": [
+    "apps/server/src/agent/runtime/delivery.ts"
+  ],
+  "当前对话正在运行，请在回复结束后启动目标": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "当前对话已有目标，请编辑或清除后再创建": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "目标已变化，请刷新对话后重试": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "已完成的目标不能编辑": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "已完成的目标不能恢复": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "目标已达自动执行轮数上限": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "只有活动目标可以暂停": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "依据当前对话、工作区现状和已完成的工作继续推进。目标不扩大已有的权限与操作范围。": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "完成并核实交付后调用 updateGoal 标记 completed；同一障碍连续三轮阻止推进时标记 blocked 并写明原因。尚有可做的工作时继续推进。": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "读取目标": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "读取当前主对话的目标、状态、自动执行的轮数及引用。": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "更新目标": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "自动目标轮次内，在已核实完成时标记 completed，或因具体障碍无法继续时标记 blocked 并提供 reason。使用本轮目标的 id 与 revision。": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "只有当前目标轮次可以结束目标，目标发生变化时请等待下一轮": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "目标受阻时必须说明原因": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
+  "只有同一障碍连续三轮阻止推进时才能标记目标受阻": [
+    "apps/server/src/agent/runtime/goal.ts"
+  ],
   "请输入消息、提及或添加附件": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "请在已有对话中单独执行上下文压缩": [
     "apps/server/src/agent/runtime/index.ts"
   ],
   "附件必须是工作区内非空且不超过 100 MB 的文件": [
@@ -5720,6 +6570,18 @@
     "apps/server/src/agent/runtime/index.ts"
   ],
   "重发需要指定原对话": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "请在已打开的对话中启动目标": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "排队只支持纯文本消息": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "当前回复已结束，请重新发送": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "请先完成当前评审、提问或目标，再排队发送": [
     "apps/server/src/agent/runtime/index.ts"
   ],
   "对话正在运行，请等待回复完成": [
@@ -5735,9 +6597,16 @@
     "apps/server/src/agent/runtime/index.ts"
   ],
   "会话不存在，请重新打开对话": [
-    "apps/server/src/agent/runtime/index.ts"
+    "apps/server/src/agent/runtime/index.ts",
+    "apps/server/src/agent/runtime/sessions.ts"
   ],
   "会话必须是普通文件": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "请在主对话中使用计划或目标": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "请先退出计划模式": [
     "apps/server/src/agent/runtime/index.ts"
   ],
   "工具名称 memory 已被内置全局记忆工具占用": [
@@ -5760,6 +6629,15 @@
     "apps/server/src/routes/ai/generate.ts"
   ],
   "模型回复因长度限制被截断，未能完整生成回答。": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "最低": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "当前上下文已经压缩": [
+    "apps/server/src/agent/runtime/index.ts"
+  ],
+  "当前上下文较短，无需压缩": [
     "apps/server/src/agent/runtime/index.ts"
   ],
   "引用内容须为深度不超过 32、长度不超过 100000 的 JSON 值": [
@@ -5786,10 +6664,44 @@
   "引用「{0}」复制后为空或超过 100 MB": [
     "apps/server/src/agent/runtime/mentions.ts"
   ],
+  "计划须以 Markdown 一级标题开头": [
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
+  "读取制作记录": [
+    "apps/server/src/agent/runtime/plan.ts",
+    "apps/server/src/agent/tools/index.ts"
+  ],
+  "读取当前工作空间的制作单元、镜头、素材版本、候选及用户采用状态。": [
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
+  "提交计划": [
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
+  "请用 Markdown 一级标题开头提交完整计划。用户批准后计划模式关闭，要求修改时根据反馈修订。": [
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
+  "当前对话未开启计划模式": [
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
+  "评审结果": [
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
+  "计划未获批准，请询问修改意见后继续规划。": [
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
+  "用户已批准这份计划。请简短确认，下一轮执行。": [
+    "apps/server/src/agent/runtime/plan.ts"
+  ],
   "读取工作区 AGENTS.md 失败：{0}": [
     "apps/server/src/agent/runtime/resources.ts"
   ],
   "父会话标识无效": [
+    "apps/server/src/agent/runtime/sessions.ts"
+  ],
+  "会话文件无效": [
+    "apps/server/src/agent/runtime/sessions.ts"
+  ],
+  "请在主对话中管理目标": [
     "apps/server/src/agent/runtime/sessions.ts"
   ],
   "请选择要删除的消息": [
@@ -5798,16 +6710,22 @@
   "会话文件损坏，无法删除消息": [
     "apps/server/src/agent/runtime/sessions.ts"
   ],
-  "会话文件无效": [
-    "apps/server/src/agent/runtime/sessions.ts"
-  ],
   "会话记录结构无效，无法删除消息": [
     "apps/server/src/agent/runtime/sessions.ts"
   ],
   "消息不在当前对话中，请重新打开对话": [
     "apps/server/src/agent/runtime/sessions.ts"
   ],
-  "上次运行已中断": [
+  "请选择要创建分支的消息": [
+    "apps/server/src/agent/runtime/sessions.ts"
+  ],
+  "会话文件损坏，无法创建分支": [
+    "apps/server/src/agent/runtime/sessions.ts"
+  ],
+  "会话记录结构无效，无法创建分支": [
+    "apps/server/src/agent/runtime/sessions.ts"
+  ],
+  "回复尚未保存，请重新打开对话后再创建分支": [
     "apps/server/src/agent/runtime/sessions.ts"
   ],
   "任务正在等待调用方补充输入，不能继续执行工具": [
@@ -5970,9 +6888,6 @@
   "确认期间渠道或模型能力已改变，请重新查询模型并确认本次生成。": [
     "apps/server/src/agent/tools/index.ts"
   ],
-  "读取制作记录": [
-    "apps/server/src/agent/tools/index.ts"
-  ],
   "读取当前工作空间的制作单元、镜头、固定素材版本、候选和用户采用状态。没有制作记录时返回 null；不得把文字评价当作已采用或已检查状态。": [
     "apps/server/src/agent/tools/index.ts"
   ],
@@ -6041,9 +6956,6 @@
     "apps/server/src/agent/tools/subAgent.ts"
   ],
   "找不到此接口或文件": [
-    "apps/server/src/app.ts"
-  ],
-  "请求失败": [
     "apps/server/src/app.ts"
   ],
   "参数错误": [
@@ -6117,6 +7029,12 @@
   "请选择节点输出": [
     "apps/server/src/routes/agent/mentionSource.ts"
   ],
+  "请等待当前回复结束后切换计划模式": [
+    "apps/server/src/routes/agent/plan.ts"
+  ],
+  "请在主对话中使用计划模式": [
+    "apps/server/src/routes/agent/plan.ts"
+  ],
   "函数参数必须是 object JSON Schema": [
     "apps/server/src/routes/agent.ts"
   ],
@@ -6171,6 +7089,9 @@
   "模型上下文不能超过 8 MB": [
     "apps/server/src/routes/ai/generate.ts"
   ],
+  "工具参数不能超过 512 KiB": [
+    "apps/server/src/routes/ai/previsTools.ts"
+  ],
   "请选择素材文件": [
     "apps/server/src/routes/assets/metadata.ts",
     "apps/server/src/routes/assets/organize.ts"
@@ -6194,9 +7115,6 @@
   ],
   "生图模型不接受视频配套权重": [
     "apps/server/src/routes/desktop/localModels/add.ts"
-  ],
-  "插件已安装": [
-    "apps/server/src/routes/desktop/plugins/install.ts"
   ],
   "请提供要保存的文件内容": [
     "apps/server/src/routes/desktop/saveFile.ts"
@@ -6255,6 +7173,9 @@
   ],
   "节点已卸载": [
     "apps/server/src/routes/nodes/uninstall.ts"
+  ],
+  "请登录 Toonflow 账号": [
+    "apps/server/src/routes/pluginMarket/list.ts"
   ],
   "请在桌面端或服务器本机导出插件": [
     "apps/server/src/routes/plugins/export.ts"
@@ -6461,6 +7382,9 @@
   "媒体参考需要工作目录": [
     "apps/server/src/utils/ai/index.ts"
   ],
+  "所选模型不支持此思考强度": [
+    "apps/server/src/utils/ai/index.ts"
+  ],
   "获取模型列表失败（HTTP {0}），请检查 API 地址、协议和密钥": [
     "apps/server/src/utils/ai/models.ts"
   ],
@@ -6479,6 +7403,18 @@
   ],
   "API 地址或协议已改变，请重新输入密钥": [
     "apps/server/src/utils/ai/models.ts"
+  ],
+  "同时运行的白模预演任务过多": [
+    "apps/server/src/utils/ai/previsTools.ts"
+  ],
+  "白模预演工具会话已结束": [
+    "apps/server/src/utils/ai/previsTools.ts"
+  ],
+  "白模预演已在调用另一项工具": [
+    "apps/server/src/utils/ai/previsTools.ts"
+  ],
+  "当前会话未启用这项工具": [
+    "apps/server/src/utils/ai/previsTools.ts"
   ],
   "素材库目录不能重定向到其他位置": [
     "apps/server/src/utils/assets/index.ts"
@@ -7286,9 +8222,6 @@
   "供应商没有实现此模型的媒体生成方法": [
     "apps/server/src/utils/media/debug.ts"
   ],
-  "请输入提示词": [
-    "apps/server/src/utils/media/debug.ts"
-  ],
   "供应商未返回媒体数组": [
     "apps/server/src/utils/media/debug.ts"
   ],
@@ -7568,6 +8501,9 @@
   "Windows 系统语音返回的 WAV 数据无效": [
     "apps/server/src/utils/media/systemSpeech.ts"
   ],
+  "画布任务历史摘要保存失败": [
+    "apps/server/src/utils/media/tasks.ts"
+  ],
   "服务已重启，此任务尚未提交。可继续排队或取消排队。": [
     "apps/server/src/utils/media/tasks.ts"
   ],
@@ -7581,6 +8517,9 @@
     "apps/server/src/utils/media/tasks.ts"
   ],
   "任务不属于当前工作空间": [
+    "apps/server/src/utils/media/tasks.ts"
+  ],
+  "任务不属于当前画布或工作空间": [
     "apps/server/src/utils/media/tasks.ts"
   ],
   "旧任务没有保存提交时的单价依据": [
@@ -7610,7 +8549,13 @@
   "任务编号已用于其他请求": [
     "apps/server/src/utils/media/tasks.ts"
   ],
-  "请先选择一个工作空间": [
+  "请先打开画布或选择工作空间": [
+    "apps/server/src/utils/media/tasks.ts"
+  ],
+  "任务归属的画布已变更，请重新打开画布": [
+    "apps/server/src/utils/media/tasks.ts"
+  ],
+  "此编号已有历史任务，无法重新提交": [
     "apps/server/src/utils/media/tasks.ts"
   ],
   "任务归属的工作空间标识不匹配": [
@@ -7647,7 +8592,7 @@
   "迁移任务记录无效": [
     "apps/server/src/utils/media/tasks.ts"
   ],
-  "迁移任务记录与工作空间不一致": [
+  "迁移任务记录与画布或工作空间不一致": [
     "apps/server/src/utils/media/tasks.ts"
   ],
   "这是迁移的历史任务，请在原机器核对未完成提交；本机不会继续原付费请求": [
@@ -7724,6 +8669,12 @@
   ],
   "文档已被其他操作更新，请重新加载后再保存，避免覆盖最新内容": [
     "apps/server/src/utils/personalization.ts"
+  ],
+  "插件市场响应格式不正确": [
+    "apps/server/src/utils/pluginMarket/index.ts"
+  ],
+  "连接 Toonflow 插件市场超时，请重试": [
+    "apps/server/src/utils/pluginMarket/index.ts"
   ],
   "{0}已安装，但现有或待安装版本缺失或无效，请联系扩展提供者确认版本后重试": [
     "apps/server/src/utils/plugins/install.ts"
@@ -9210,6 +10161,112 @@
   "团队文件路径无效": [
     "apps/server/src/utils/teams/install.ts"
   ],
+  "画布目录不能通过符号链接访问，请选择实际文件夹": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "零幕画布信息无效": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "零幕画布信息无法读取，原文件已保留": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "零幕画布信息无效或版本不受支持": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "零幕画布正文无效，原文件已保留": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "请选择画布回收站以外的目录": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "请选择保存画布的目录，不能选在画布包内": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "画布暂存目录清理失败": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "未命名画布": [
+    "apps/server/src/utils/workspace/canvases.ts",
+    "apps/server/src/utils/workspace/canvasMigration.ts"
+  ],
+  "找到多个使用相同编号的画布，请移走重复副本后重试": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "画布编号已被其他来源占用": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "请选择画布或指定画布编号": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "画布已移入回收站，请先恢复": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "所选目录不是零幕画布包": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "所选目录中的画布编号不同": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "找不到这张画布，请重新选择画布目录": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "画布还有媒体任务运行，请完成或取消后再删除": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "回收站已有同编号的画布，请检查后重试": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "画布已开始彻底删除，无法恢复": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "找不到这张已删除的画布": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "已有同编号的画布，回收站中的画布已保留": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "回收站记录更新失败，请检查画布的原目录": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "回收站中的画布目录已变更，已停止删除": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "画布目录已变更，请重新打开": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "画布已移动或当前目录中的画布已变更，请重新打开": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "画布已移动或当前目录已被重定向，请重新打开": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "只能通过画布编号保存画布正文": [
+    "apps/server/src/utils/workspace/canvases.ts"
+  ],
+  "旧画布路径无效": [
+    "apps/server/src/utils/workspace/canvasMigration.ts"
+  ],
+  "找不到要升级的旧画布": [
+    "apps/server/src/utils/workspace/canvasMigration.ts"
+  ],
+  "旧画布正文无法读取": [
+    "apps/server/src/utils/workspace/canvasMigration.ts"
+  ],
+  "旧画布正文无法解析，原文件已保留": [
+    "apps/server/src/utils/workspace/canvasMigration.ts"
+  ],
+  "旧画布包含无效或重复的节点编号": [
+    "apps/server/src/utils/workspace/canvasMigration.ts"
+  ],
+  "旧工作区会话未记录可靠的画布归属，仍保留在原工作区": [
+    "apps/server/src/utils/workspace/canvasMigration.ts"
+  ],
+  "升级期间旧画布发生变化，请先保存后重试": [
+    "apps/server/src/utils/workspace/canvasMigration.ts"
+  ],
+  "旧画布备份校验失败": [
+    "apps/server/src/utils/workspace/canvasMigration.ts"
+  ],
   "文件名过长，单个名称最多 255 个字符": [
     "apps/server/src/utils/workspace/files.ts"
   ],
@@ -9276,9 +10333,6 @@
   "保存路径中包含链接或非文件夹内容，请选择普通文件夹": [
     "apps/server/src/utils/workspace/projects.ts"
   ],
-  "工作空间记录无效，请重新选择完整的工作空间": [
-    "apps/server/src/utils/workspace/projects.ts"
-  ],
   "工作空间记录无法读取，原文件已保留": [
     "apps/server/src/utils/workspace/projects.ts"
   ],
@@ -9300,10 +10354,16 @@
   "媒体迁移清理失败": [
     "apps/server/src/utils/workspace/projects.ts"
   ],
+  "画布1.json": [
+    "apps/server/src/utils/workspace/projects.ts"
+  ],
   "无限画布1": [
     "apps/server/src/utils/workspace/projects.ts"
   ],
   "工作空间初始化回滚失败": [
+    "apps/server/src/utils/workspace/projects.ts"
+  ],
+  "请从画布库打开独立画布包": [
     "apps/server/src/utils/workspace/projects.ts"
   ],
   "请选择完整的工作空间，不要选择它内部的素材或数据目录": [
@@ -9783,6 +10843,9 @@
   ],
   "已有窗口未确认唤起": [
     "apps/desktop/src/windowsInstance.ts"
+  ],
+  "无法设置 Windows 标题栏主题：": [
+    "apps/desktop/src/windowsTitleBar.ts"
   ],
   "不能包含空字符": [
     "packages/mcp/src/client.ts"

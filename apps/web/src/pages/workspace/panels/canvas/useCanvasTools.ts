@@ -4,7 +4,8 @@ import { useVueFlow, type XYPosition } from "@vue-flow/core";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
 import { useNodeToolsContext } from "@toonflow/nodes-scaffold/nodeTools";
 import { validateConnection } from "@toonflow/nodes-scaffold/connection";
-import { canvasSchemas, type CanvasContext, type CanvasToolCall } from "@toonflow/tool-canvas/runtime";
+import { canvasSchemas, isNodeToolAllowed, type CanvasContext, type CanvasToolCall } from "@toonflow/tool-canvas/runtime";
+import { agentNodeToolPermissions } from "@/stores/settings";
 import { arrangeCanvas } from "./arrangeCanvas";
 import { canvasEdgeSummary, canvasNodeSummary, createCanvasQueries, isCanvasRead } from "./canvasQueries";
 
@@ -40,6 +41,7 @@ export function useCanvasTools(options: {
     canvases: () => options.menu().getCanvases(),
     nodeTypes: () => [...options.nodeChoices.value, { type: "smartEdit", label: "剪辑器" }],
     nodeTools: getNodeTools,
+    nodeToolPermissions: () => agentNodeToolPermissions.value,
   });
 
   function findNode(nodeId: string) {
@@ -143,6 +145,7 @@ export function useCanvasTools(options: {
       }
       case "addNode": {
         const args = canvasSchemas.addNode.parse(request.args);
+        if (args.type === "remote-director3dNode") throw new Error("3D 导演台的新建入口已合并，请添加白模预演节点");
         const type = args.type === "smartEdit" ? { type: "smartEdit", label: "剪辑器" } : options.availableNodes.value.find(node => node.type === args.type);
         if (!type) throw new Error("节点类型未启用或加载失败，请先查询 getCanvas");
         if (type.type.startsWith("remote-")) await options.loadNodes([type.type]);
@@ -259,6 +262,7 @@ export function useCanvasTools(options: {
       }
       case "nodeTools": {
         const args = canvasSchemas.nodeTools.parse(request.args);
+        if (!isNodeToolAllowed(args.name, agentNodeToolPermissions.value)) throw new Error(`节点函数 ${args.name} 已停用，请在创作 Agent 的节点工具控制中调整权限`);
         return getNodeTools().call(args, signal);
       }
       default: throw new Error(`未知画布操作：${request.name}`);

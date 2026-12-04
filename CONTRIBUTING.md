@@ -72,8 +72,8 @@ bun run dev:local
 
 桌面脚本支持 **Windows x64、macOS arm64 和 macOS x64**，需要在对应系统与架构上运行；当前不支持 Linux 桌面构建。
 
-- **Windows x64**：使用 Electrobun 2.0.1。运行窗口需要 WebView2；构建脚本会调用 `%WINDIR%/Microsoft.NET/Framework64/v4.0.30319/csc.exe` 编译原生辅助程序。NSIS 是制作 Windows 安装包的要求，不是普通 Web 开发或桌面开发的前置条件。
-- **macOS**：先安装 Xcode Command Line Tools。Apple Silicon 使用 Electrobun 2.0.1；Intel Mac 使用独立的 Electrobun 1.18.1 兼容构建，先安装其依赖：
+- **Windows x64**：使用 Electrobun 2.0.7，桌面 WebSocket 端口被占用时会自动尝试下一个端口。运行窗口需要 WebView2；构建脚本会调用 `%WINDIR%/Microsoft.NET/Framework64/v4.0.30319/csc.exe` 编译原生辅助程序。NSIS 是制作 Windows 安装包的要求，不是普通 Web 开发或桌面开发的前置条件。
+- **macOS**：先安装 Xcode Command Line Tools。Apple Silicon 使用 Electrobun 2.0.7；Intel Mac 使用独立的 Electrobun 1.18.1 兼容构建，先安装其依赖：
 
 ```sh
 # 仅 Intel Mac 需要；执行后回到仓库根目录

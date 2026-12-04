@@ -16,7 +16,14 @@ const configPath = resolve(configDirectory, "settings.json");
 const initialText = existsSync(configPath) ? readFileSync(configPath, "utf8") : "{}";
 const credentialStorage = await createCredentialStorage(JSON.parse(initialText));
 
-type configuration = { workspaceDirectory: string; credentialStorageKeyId: string; settings: Record<string, unknown>; mcpServers: SavedMcpServer[]; toolConfigs: Record<string, Record<string, unknown>>; nodeConfigs: Record<string, Record<string, unknown>>; remoteConnections: Record<string, RemoteTeam>; a2a: A2aSettings; desktopUpdateAttempt: desktopUpdateAttempt; skillDisplayNames: Record<string, string> };
+type CanvasLegacySource = { directory: string; canvasPath: string };
+export type CanvasTrashRecord = {
+  directory: string;
+  deletedAt: number;
+  purge?: { name: string; identity: string };
+};
+
+type configuration = { workspaceDirectory: string; nativeCanvasDirectory: string; nativeCanvasLocations: Record<string, string>; nativeCanvasTrash: Record<string, CanvasTrashRecord>; nativeCanvasPurgedSources: Record<string, CanvasLegacySource>; credentialStorageKeyId: string; settings: Record<string, unknown>; mcpServers: SavedMcpServer[]; toolConfigs: Record<string, Record<string, unknown>>; nodeConfigs: Record<string, Record<string, unknown>>; remoteConnections: Record<string, RemoteTeam>; a2a: A2aSettings; desktopUpdateAttempt: desktopUpdateAttempt; skillDisplayNames: Record<string, string> };
 const config = new conf<configuration>({
   cwd: configDirectory,
   configName: "settings",

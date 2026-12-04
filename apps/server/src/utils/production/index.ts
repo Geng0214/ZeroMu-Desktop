@@ -1,5 +1,6 @@
-import { canvasContentName, canvasDisplayName, projectCanvasFolder, projectPath } from "@/utils/workspace/projectLayout";
-import { mkdir, readFile, readdir, lstat, copyFile, writeAtomic, open } from "@toonflow/file";
+import { canvasDisplayName, projectCanvasFolder, projectLayoutVersion, projectPath, toonflowLayoutVersion } from "@/utils/workspace/projectLayout";
+import { listCanvasFiles } from "@/utils/workspace/projects";
+import { mkdir, readFile, readdir, lstat, copyFile, writeAtomic } from "@toonflow/file";
 import { basename, dirname, extname, join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -54,8 +55,8 @@ export async function renameWorkspaceEntry(directory: string, source: string, ta
       || (await listTasks(directory)).runningCount > 0)) {
       invalid("工作空间仍有媒体任务，请完成或取消任务后再移动画布", 409);
     }
-    if (changed && updated && !/^(data\/trash|zeromuTrash)\//.test(to)) {
-      for (const canvas of updated.canvases) if (canvas.canvasId === to || canvas.canvasId.startsWith(`${to}/`)) canvas.name = canvasDisplayName(canvas.canvasId);
+    if (changed && updated && !to.startsWith(`${projectPath(directory, "zeromuTrash")}/`)) {
+      for (const canvas of updated.canvases) if (canvas.canvasId === to || canvas.canvasId.startsWith(`${to}/`)) canvas.name = canvasDisplayName(canvas.canvasId, !!projectCanvasFolder(directory));
     }
     await renameWorkspaceFile(source, target);
     try { if (changed && original && updated) await writeProjectRevision(directory, original, updated); }
@@ -86,20 +87,14 @@ export async function createProject(directory: string, name = basename(directory
     const existing = await readProject(directory);
     if (existing) return existing;
     const project: ProjectRecord = { zeromuProject: true, schemaVersion: 1, projectId: crypto.randomUUID(), name, revision: 0, createdAt: Date.now(), updatedAt: Date.now(), canvases: [], sequences: [], shots: [], assets: [], assetVersions: [], candidates: [], adoptionHistory: [], directorBindings: [], directorShots: [], edits: [], exports: [], snapshots: [], storyboardDrafts: [] };
-    const folder = projectCanvasFolder(directory);
-    const entries = await readdir(join(directory, folder), { withFileTypes: true });
     const backup = projectPath(directory, `projectBackups/baseline${crypto.randomUUID()}`);
-    for (const entry of entries) {
-      const folderCanvas = entry.isDirectory() && !!folder;
-      if (!entry.isFile() && !folderCanvas) continue;
-      const canvasId = folderCanvas ? `${folder}/${entry.name}/${canvasContentName}` : `${folder ? `${folder}/` : ""}${entry.name}`;
+    const native = projectLayoutVersion(directory) === toonflowLayoutVersion;
+    for (const { canvasId, name } of await listCanvasFiles(directory)) {
       const target = await resolveWorkspacePath(directory, canvasId);
-      const handle = await open(target.path, "r");
-      const header = Buffer.alloc(512);
-      try { await handle.read(header, 0, 512, 0); } finally { await handle.close(); }
-      if (!/"toonflowCanvas"\s*:\s*true/.test(header.toString("utf8"))) continue;
-      await copyFile(target.path, join(await backupDirectory(directory, backup), `${canvasDisplayName(canvasId)}.json`));
-      project.canvases.push({ canvasId, name: canvasDisplayName(canvasId) });
+      const snapshot = join(await backupDirectory(directory, backup), native ? canvasId : `${name}.json`);
+      await mkdir(dirname(snapshot), { recursive: true });
+      await copyFile(target.path, snapshot);
+      project.canvases.push({ canvasId, name });
     }
     await mkdir(dirname(join(directory, projectPath(directory, projectFileName))), { recursive: true });
     await writeAtomic(join(directory, projectPath(directory, projectFileName)), JSON.stringify(projectSchema.parse(project), null, 2), { exclusive: true });
@@ -144,7 +139,7 @@ export async function recoverableVersions(directory: string, project: ProjectRec
   return result;
 }
 
-export async function createVersion(directory: string, input: Extract<ProductionOperation, { type: "createAssetVersion" }>, identity?: { versionId: string; createdAt: number; fileHash?: string }): Promise<AssetVersion> {
+export async function createVersion(directory: string, input: Extract<ProductionOperation, { type: "createAssetVersion" }>, identity?: { versionId: string; createdAt: number; fileHash?: string; fileHashes?: readonly string[] }): Promise<AssetVersion> {
   if (!input.files.length && !input.text.trim()) invalid("素材版本需要文件或文本");
   if (input.source === "generation" && !input.taskId) invalid("生成版本需要实际来源任务；手动导入请使用导入来源");
   const task = input.taskId ? await getTask(input.taskId, directory) : undefined;
@@ -157,11 +152,12 @@ export async function createVersion(directory: string, input: Extract<Production
   for (const [index, file] of input.files.entries()) {
     const extension = extname(file.path);
     const path = `${folder}/reference${index}${/^\.[a-z0-9]{1,10}$/i.test(extension) ? extension.toLowerCase() : ""}`;
+    const expectedHash = identity?.fileHashes?.[index] ?? identity?.fileHash;
     const bytes = await readProjectFile(directory, file.path).catch(async (cause: NodeJS.ErrnoException) => {
-      if (!identity?.fileHash || cause.code !== "ENOENT") throw cause;
+      if (!expectedHash || cause.code !== "ENOENT") throw cause;
       return readProjectFile(directory, path);
     });
-    if (identity?.fileHash && digest(bytes) !== identity.fileHash) invalid("原结果或中断副本已改变，请保留文件并检查", 409);
+    if (expectedHash && digest(bytes) !== expectedHash) invalid("原结果或中断副本已改变，请保留文件并检查", 409);
     const generated = task?.results.find(item => item.path === file.path);
     if (generated?.contentHash && digest(bytes) !== generated.contentHash) invalid("来源任务的结果文件已改变，请恢复原结果或作为手动导入的新版本保存", 409);
     await writeAtomic(join(directory, path), bytes, { exclusive: true }).catch(async (cause: NodeJS.ErrnoException) => {
@@ -288,7 +284,7 @@ export async function updateProject(directory: string, expectedRevision: number,
           if (project.shots.some(shot => !shot.archived && shot.shotId !== operation.shotId && shot.canvasId === canvasId && shot.nodeId === nodeId)) invalid("此节点已绑定另一个活动镜头，请先解除原绑定", 409);
           const canvas = JSON.parse((await readProjectFile(directory, canvasId)).toString("utf8"));
           if (canvas.toonflowCanvas !== true || !Array.isArray(canvas.nodes) || !canvas.nodes.some((node: { id?: string }) => node.id === nodeId)) invalid("绑定节点不存在，请重新选择画布节点", 409);
-          if (!project.canvases.some(item => item.canvasId === canvasId)) project.canvases.push({ canvasId, name: canvasDisplayName(canvasId) });
+          if (!project.canvases.some(item => item.canvasId === canvasId)) project.canvases.push({ canvasId, name: canvasDisplayName(canvasId, !!projectCanvasFolder(directory)) });
         }
         if (operation.shotId) { const shot = findShot(operation.shotId); if (shot.sequenceId !== sequence.sequenceId) invalid("镜头不能改为其他单元的标识"); Object.assign(shot, operation.shot, { canvasId, nodeId }); resultId = shot.shotId; }
         else { resultId = crypto.randomUUID(); project.shots.push({ ...operation.shot, shotId: resultId, sequenceId: sequence.sequenceId, candidateIds: [] }); sequence.shotIds.push(resultId); }

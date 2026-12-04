@@ -1,8 +1,9 @@
 <template>
-  <generationConfirmation v-if="generationQuestion" :tool="tool" :directory="directory" />
+  <planReview v-if="tool.name === 'exit_plan_mode'" :tool="tool" :directory="directory" />
+  <generationConfirmation v-else-if="generationQuestion" :tool="tool" :directory="directory" />
   <isolatedToolView v-if="renderer" :key="`${directory}:${tool.id}:${renderer.url}`" :view="renderer" :tool="tool" :directory="directory" @copy="emit('copy', $event)" />
   <el-text v-if="rendererError" type="danger">工具界面加载失败，请停止后重试：{{ rendererError }}</el-text>
-  <chat-reasoning v-model:collapsed="collapsed" class="messageReasoning toolCall" expandIconPlacement="left">
+  <chat-reasoning v-if="tool.name !== 'exit_plan_mode'" v-model:collapsed="collapsed" class="messageReasoning toolCall" expandIconPlacement="left">
     <template #header>
       <span class="toolHeader" :data-status="tool.status">
         <icon-tool :size="14" />
@@ -32,6 +33,7 @@ import { IconCopy, IconTool } from "@tabler/icons-vue";
 import chatReasoning from "@tdesign-vue-next/chat/es/chat-reasoning";
 import type { AgentToolCall } from "@toonflow/server/agent/types";
 import generationConfirmation from "./generationConfirmation.vue";
+import planReview from "./planReview.vue";
 import messageMarkdown from "@/components/messageMarkdown.vue";
 const isolatedToolView = defineAsyncComponent(() => import("./isolatedToolView.vue"));
 
@@ -45,7 +47,7 @@ watch(() => [tool.name, tool.question?.callId] as const, async ([name], _previou
   onCleanup(() => { active = false; });
   renderer.value = undefined;
   rendererError.value = "";
-  if (name === "subAgent" || generationQuestion.value) return;
+  if (name === "subAgent" || name === "exit_plan_mode" || generationQuestion.value) return;
   try {
     const component = await loadToolView(name);
     if (active) {

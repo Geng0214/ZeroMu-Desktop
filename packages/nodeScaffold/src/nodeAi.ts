@@ -1,12 +1,13 @@
 import { inject, onScopeDispose } from "vue";
 import { runAgentLoop, type AgentTool, type AgentToolResult } from "@earendil-works/pi-agent-core";
-import { createAssistantMessageEventStream, type AssistantMessage, type Context, type Message, type Model } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, type AssistantMessage, type Context, type ImageContent, type Message, type Model, type TextContent } from "@earendil-works/pi-ai";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import type { MediaGenerationRequest, MediaModel, MediaTaskRecord, MediaTaskSource } from "@toonflow/tools-scaffold/runtime";
 import type { NodeOutput } from "./values";
 import { modelCache } from "./modelCache";
 export { invalidateNodeModels } from "./modelCache";
 
+type NodeThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type NodeAiModel = {
   providerId: string;
   providerLabel: string;
@@ -15,6 +16,7 @@ export type NodeAiModel = {
   protocol: "openai-completions" | "openai-responses" | "anthropic-messages";
   contextWindow?: number;
   maxOutputTokens?: number;
+  reasoningLevels?: readonly NodeThinkingLevel[];
 };
 export type NodeMediaModel = Omit<MediaModel, "mode"> & {
   mode?: (string | string[])[];
@@ -41,15 +43,20 @@ export type NodeAiRequest = {
   modelId: string;
   prompt: string;
   systemPrompt?: string;
+  thinkingLevel?: NodeThinkingLevel;
   directory?: string;
   references?: Extract<NodeOutput, { dataType: "STRING" | "IMAGE" | "VIDEO" }>[];
+  images?: ImageContent[];
   tools?: NodeAiTool[];
+  trimToolImages?: boolean;
+  returnContinuation?: boolean;
   onEvent?: (event: NodeAiEvent) => void;
   signal?: AbortSignal;
 };
 export type NodeAiResult = {
   text: string;
   reasoning?: string;
+  continuation?: "length" | "turns";
 };
 export type NodeAiEvent = { type: "text" | "reasoning"; delta: string }
   | { type: "toolStart"; id: string; name: string; args: unknown }
@@ -58,6 +65,8 @@ export type NodeAiTool = {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
+  normalizeArguments?(args: Record<string, unknown>): Record<string, unknown>;
+  formatResult?(result: unknown): (TextContent | ImageContent)[];
   execute(args: Record<string, unknown>, signal?: AbortSignal): unknown | Promise<unknown>;
 };
 
@@ -101,14 +110,31 @@ async function readModels<T>(url: string, signal: AbortSignal): Promise<T[]> {
   }
 }
 
+function trimToolImages(context: Context): Context {
+  let budget = new TextEncoder().encode(JSON.stringify(context)).byteLength - 7_990_000;
+  if (budget <= 0) return context;
+  // ACT: 先丢弃更早的观察图，保留同次调用的文字结果和尽可能多的最新观察图。
+  const messages = context.messages.map(message => {
+    if (budget <= 0 || message.role !== "toolResult") return message;
+    const content = message.content.filter(part => {
+      if (budget <= 0 || part.type !== "image") return true;
+      budget -= part.data.length;
+      return false;
+    });
+    if (content.length === message.content.length) return message;
+    return { ...message, content: content.length ? content : [{ type: "text" as const, text: "更早的工具观察图已从本轮模型上下文移除。" }] };
+  });
+  return { ...context, messages };
+}
+
 async function requestModel(input: NodeAiRequest, context: Context, model: Model<NodeAiModel["protocol"]>, signal: AbortSignal) {
-  const { providerId, modelId, references, directory, onEvent } = input;
+  const { providerId, modelId, references, directory, thinkingLevel, onEvent } = input;
   const stream = createAssistantMessageEventStream();
   try {
     signal.throwIfAborted();
     const response = await fetch("/api/ai/generate", {
       method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-      body: JSON.stringify({ providerId, modelId, context, directory, references }), signal,
+      body: JSON.stringify({ providerId, modelId, context: input.trimToolImages ? trimToolImages(context) : context, directory, references, thinkingLevel }), signal,
     });
     if (!response.ok) await readResult(response);
     if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) throw new Error("AI 未返回 SSE 数据流");
@@ -126,6 +152,11 @@ async function requestModel(input: NodeAiRequest, context: Context, model: Model
         if (message?.role !== "assistant" || !Array.isArray(message.content)) throw new Error("AI 返回消息不完整，请确认服务端已更新");
         if (message.stopReason === "deferred" || message.stopReason === "pending") throw new Error("AI 返回了未完成的任务");
         if (message.stopReason === "error" || message.stopReason === "aborted") throw new Error(message.errorMessage || "AI 请求失败");
+        for (const part of message.content) {
+          if (part.type !== "toolCall") continue;
+          const normalize = input.tools?.find(tool => tool.name === part.name)?.normalizeArguments;
+          if (normalize) part.arguments = normalize(part.arguments);
+        }
         // ACT: 增量直接通知 UI；SDK 只消费完整单轮消息，避免每个 token 传输全量快照。
         stream.push({ type: "start", partial: { ...message, content: [], stopReason: "pending" } });
         stream.push({ type: "done", reason: message.stopReason, message });
@@ -166,18 +197,16 @@ export function useNodeAi(source?: () => MediaTaskSource, onTask?: (taskId: stri
     return nodeAiBridge ? nodeAiBridge.getMediaModels(requestSignal(signal)) : readModels<NodeMediaModel>("/api/ai/media/models", requestSignal(signal));
   }
 
-  async function generateMedia<T extends "image" | "video" | "audio">(mediaType: T, input: NodeImageRequest | NodeVideoRequest | NodeAudioRequest, signal?: AbortSignal) {
-    if (!canGenerate) throw new Error("当前节点环境已关闭生成");
-    const callSignal = requestSignal(signal);
-    callSignal.throwIfAborted();
-    const { directory, ...request } = input;
-    const id = crypto.randomUUID();
-    onTask?.(id);
-    let task = await readResult<MediaTaskRecord>(await fetch("/api/ai/media/tasks/start", {
-      method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-      body: JSON.stringify({ id, directory, mediaType, request, source: source?.() ?? { kind: "node" } }), signal: callSignal,
-    }));
-    while (["queued", "submitting", "running", "downloading"].includes(task.status)) {
+  async function getMediaTask(directory: string, id: string, signal: AbortSignal) {
+    const query = new URLSearchParams({ id, directory });
+    const response = await fetch(`/api/ai/media/tasks/get?${query}`, {
+      headers: { "x-toonflow-workspace": "1" }, signal, cache: "no-store",
+    });
+    return response.status === 404 ? undefined : readResult<MediaTaskRecord>(response);
+  }
+
+  async function waitForMediaTask(directory: string, id: string, task: MediaTaskRecord | undefined, callSignal: AbortSignal) {
+    while (task && ["queued", "submitting", "running", "downloading"].includes(task.status)) {
       await new Promise<void>((resolve, reject) => {
         const abort = () => { clearTimeout(timer); reject(callSignal.reason); };
         const timer = setTimeout(() => { callSignal.removeEventListener("abort", abort); resolve(); }, 1500);
@@ -185,11 +214,30 @@ export function useNodeAi(source?: () => MediaTaskSource, onTask?: (taskId: stri
         if (callSignal.aborted) abort();
       });
       callSignal.throwIfAborted();
-      const query = new URLSearchParams({ id, directory });
-      task = await readResult<MediaTaskRecord>(await fetch(`/api/ai/media/tasks/get?${query}`, {
-        headers: { "x-toonflow-workspace": "1" }, signal: callSignal, cache: "no-store",
-      }));
+      task = await getMediaTask(directory, id, callSignal);
     }
+    return task;
+  }
+
+  async function resumeMediaTask(directory: string, id: string, signal?: AbortSignal) {
+    const callSignal = requestSignal(signal);
+    callSignal.throwIfAborted();
+    return waitForMediaTask(directory, id, await getMediaTask(directory, id, callSignal), callSignal);
+  }
+
+  async function generateMedia<T extends "image" | "video" | "audio">(mediaType: T, input: NodeImageRequest | NodeVideoRequest | NodeAudioRequest, signal?: AbortSignal) {
+    if (!canGenerate) throw new Error("当前节点环境已关闭生成");
+    const callSignal = requestSignal(signal);
+    callSignal.throwIfAborted();
+    const { directory, ...request } = input;
+    const id = crypto.randomUUID();
+    onTask?.(id);
+    const initial = await readResult<MediaTaskRecord>(await fetch("/api/ai/media/tasks/start", {
+      method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+      body: JSON.stringify({ id, directory, mediaType, request, source: source?.() ?? { kind: "node" } }), signal: callSignal,
+    }));
+    const task = await waitForMediaTask(directory, id, initial, callSignal);
+    if (!task) throw new Error(`找不到任务 ${id}，请在任务中心核对提交记录。`);
     if (!task.results.length) throw new Error(`任务 ${id}：${task.error || "生成未完成"}；请在任务中心查看，勿重复提交。`);
     return task.results.map(item => ({ ...item, ...(task.error ? { warning: task.error } : {}) })) as { taskId?: string; path: string; mimeType: string; mediaType: T; warning?: string }[];
   }
@@ -229,33 +277,38 @@ export function useNodeAi(source?: () => MediaTaskSource, onTask?: (taskId: stri
         if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("工具参数必须是对象");
         const result = await tool.execute(args as Record<string, unknown>, toolSignal) ?? null;
         callSignal.throwIfAborted();
-        return { content: [{ type: "text", text: JSON.stringify(result) ?? "null" }], details: undefined };
+        return { content: tool.formatResult?.(result) ?? [{ type: "text", text: JSON.stringify(result) ?? "null" }], details: tool.formatResult ? result : undefined };
       },
     }));
     let turns = 0;
-    const messages = await runAgentLoop([{ role: "user", content: prompt, timestamp: Date.now() }], {
+    const content = input.images?.length ? [{ type: "text" as const, text: prompt }, ...input.images] : prompt;
+    const messages = await runAgentLoop([{ role: "user", content, timestamp: Date.now() }], {
       systemPrompt: systemPrompt ?? "", messages: [], tools,
     }, {
-      model, convertToLlm: messages => messages as Message[], toolExecution: "sequential",
+      model, convertToLlm: messages => (messages as Message[]).map(message =>
+        message.role === "toolResult" ? { role: message.role, toolCallId: message.toolCallId, toolName: message.toolName, content: message.content, isError: message.isError, timestamp: message.timestamp } : message),
+      toolExecution: "sequential",
       shouldStopAfterTurn: ({ message }) => ++turns >= 40 || message.stopReason === "length",
     }, event => {
       callSignal.throwIfAborted();
       if (event.type === "tool_execution_start") onEvent?.({ type: "toolStart", id: event.toolCallId, name: event.toolName, args: event.args });
       if (event.type === "tool_execution_end" && onEvent) {
-        const text = (event.result as AgentToolResult<unknown>).content.filter(part => part.type === "text").map(part => part.text).join("\n");
-        onEvent({ type: "toolEnd", id: event.toolCallId, name: event.toolName, result: event.isError ? text : JSON.parse(text), isError: event.isError });
+        const result = event.result as AgentToolResult<unknown>;
+        const text = result.content.filter(part => part.type === "text").map(part => part.text).join("\n");
+        onEvent({ type: "toolEnd", id: event.toolCallId, name: event.toolName, result: event.isError ? text : result.details ?? JSON.parse(text), isError: event.isError });
       }
     }, callSignal, (_model, context) => requestModel(input, context, model, callSignal));
     callSignal.throwIfAborted();
     const message = messages.findLast((message): message is AssistantMessage => message.role === "assistant");
     if (!message) throw new Error("AI 未返回结果");
-    if (message.stopReason === "error" || message.stopReason === "aborted") throw new Error(message.errorMessage || "AI 请求失败");
-    if (definitions.length && message.stopReason === "length") throw new Error("模型输出达到上限，请精简任务后重试");
-    if (message.content.some(part => part.type === "toolCall")) throw new Error("AI 已达到 40 轮调用上限，请缩小任务后重试");
+    const reachedLength = message.stopReason === "length" || (input.returnContinuation && /output token limit|长度限制被截断/i.test(message.errorMessage ?? ""));
+    if (message.stopReason === "aborted" || (message.stopReason === "error" && !reachedLength)) throw new Error(message.errorMessage || "AI 请求失败");
+    const continuation = definitions.length && reachedLength ? "length" : message.content.some(part => part.type === "toolCall") ? "turns" : undefined;
+    if (continuation && !input.returnContinuation) throw new Error(continuation === "length" ? "模型输出达到上限，请精简任务后重试" : "AI 已达到 40 轮调用上限，请缩小任务后重试");
     const text = message.content.filter(part => part.type === "text").map(part => part.text).join("");
     const reasoning = message.content.filter(part => part.type === "thinking").map(part => part.thinking).join("");
-    return { text, ...(reasoning ? { reasoning } : {}) };
+    return { text, ...(reasoning ? { reasoning } : {}), ...(continuation ? { continuation } : {}) };
   }
 
-  return { canGenerate, getModels, getMediaModels, generateImage, generateVideo, generateAudio, generate };
+  return { canGenerate, getModels, getMediaModels, generateImage, generateVideo, generateAudio, resumeMediaTask, generate };
 }

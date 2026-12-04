@@ -7,13 +7,15 @@
     "./desktop": "./src/types/desktop.ts",
     "./mcp": "./src/utils/mcp/runtime.ts",
     "./agent/types": "./src/agent/runtime/types.ts",
+    "./agent/automations": "./src/agent/runtime/automations.ts",
     "./agent/mentionSources": "./src/agent/mentionSources.ts",
     "./production": "./src/utils/production/schema.ts",
     "./production/batches": "./src/utils/production/batchSchema.ts",
     "./production/references": "./src/utils/production/referenceState.ts",
     "./i18n": "./src/lib/i18n.ts",
     "./media/credentialText": "./src/utils/media/credentialText.ts",
-    "./skills": "./src/utils/skills/files.ts"
+    "./skills": "./src/utils/skills/files.ts",
+    "./pluginMarket": "./src/types/pluginMarket.ts"
   },
   "scripts": {
     "routes": "bun src/core.ts",

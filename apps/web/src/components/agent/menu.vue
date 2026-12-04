@@ -1,14 +1,35 @@
 <template>
   <header class="agentMenu">
-    <el-button v-if="openWorkspaceSettings" class="workspaceSettingsButton" text :icon="IconSettings" aria-label="设置" title="设置" aria-haspopup="dialog" @click="openWorkspaceSettings()" />
-    <div class="agentIdentity"><agentIcon :size="16" :strokeWidth="1.6" aria-hidden="true" /><span>创作 Agent</span></div>
-    <el-button class="agentMode" disabled title="Codex 暂未接入" aria-label="Codex（暂未接入）"><icon-arrows-exchange :size="16" :strokeWidth="1.6" /><span>Codex</span></el-button>
     <el-button v-if="parentFile" class="backButton" text circle :icon="IconArrowLeft" aria-label="返回父 Agent" title="返回父 Agent" @click="emit('back')" />
+    <el-input
+      v-if="editingName"
+      ref="nameInput"
+      v-model="nameDraft"
+      class="conversationName"
+      size="small"
+      :maxlength="80"
+      aria-label="对话名称"
+      @keydown.enter="saveName"
+      @keydown.esc.prevent.stop="endNameEdit(true)"
+      @blur="saveName" />
+    <span v-else class="conversationName">
+      <span
+        ref="nameTitle"
+        class="conversationTitle"
+        :class="{ editableTitle: canEditName }"
+        :title="name"
+        :tabindex="canEditName ? 0 : undefined"
+        :role="canEditName ? 'button' : undefined"
+        :aria-label="canEditName ? `${name}，按回车重命名` : undefined"
+        @dblclick="editName"
+        @keydown.enter.prevent="editName"
+        @keydown.space.prevent="editName">{{ name }}</span>
+    </span>
     <div class="menuActions">
       <el-popover v-if="subAgents?.length" v-model:visible="subAgentsVisible" trigger="click" placement="bottom-end" :width="340" :showArrow="false" :popperStyle="{ maxWidth: 'calc(100vw - 24px)' }">
         <template #reference>
           <el-button class="subAgentTrigger" text circle :aria-label="`子 Agent，共 ${subAgents.length} 个`" :aria-expanded="subAgentsVisible" title="子 Agent">
-            <icon-users-group :size="17" />
+            <icon-users-group :size="16" aria-hidden="true" />
             <span class="subAgentCount" aria-hidden="true">{{ subAgents.length }}</span>
           </el-button>
         </template>
@@ -33,12 +54,13 @@
           </ul>
         </div>
       </el-popover>
+      <el-button v-if="!parentFile" text circle :disabled="loading" aria-label="新建对话" title="新建对话" @click="emit('newChat')"><icon-message-plus :size="16" aria-hidden="true" /></el-button>
       <el-popover v-if="!parentFile" v-model:visible="historyVisible" trigger="click" placement="bottom-end" :width="280" :showArrow="false" @show="emit('history')">
         <template #reference>
-          <el-button text circle :loading="loading" :icon="IconHistory" aria-label="历史对话" title="历史对话" />
+          <el-button text circle :loading="loading" :icon="IconHistory" :aria-expanded="historyVisible" aria-label="历史对话" title="历史对话" />
         </template>
         <div class="historyList" role="group" aria-label="历史对话">
-          <p v-if="!history.length" class="historyTips" role="status">{{ loading ? "正在加载对话…" : "暂无历史对话，发送消息后会在这里显示。" }}</p>
+          <p v-if="!history.length" class="historyTips" role="status">{{ loading ? "正在加载对话…" : "暂无历史对话，点击“新建对话”开始。" }}</p>
           <div
             v-for="item in history"
             :key="item.file"
@@ -63,24 +85,22 @@
           </div>
         </div>
       </el-popover>
-      <el-button v-if="!parentFile" text circle :disabled="loading" aria-label="新建对话" title="新建对话" @click="emit('newChat')"><icon-plus :size="17" :strokeWidth="1.6" /></el-button>
       <slot name="actions" />
-      <el-button text circle aria-label="关闭对话" title="收起右侧栏" @click="emit('close')"><icon-layout-sidebar-right-collapse :size="17" :strokeWidth="1.6" /></el-button>
+      <el-button text circle aria-label="关闭对话" title="关闭" @click="emit('close')"><icon-x :size="16" aria-hidden="true" /></el-button>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
-import agentIcon from "@/components/agent/agentIcon.vue";
-import { inject, ref, watch } from "vue";
-import { ElMessageBox } from "element-plus";
+import { computed, nextTick, ref, watch } from "vue";
+import { ElMessageBox, type InputInstance } from "element-plus";
 import type { AgentHistory } from "./types";
 import type { AgentSubAgent } from "@toonflow/server/agent/types";
 import {
-  IconArrowsExchange, IconPlus, IconLayoutSidebarRightCollapse, IconHistory,
+  IconMessagePlus, IconHistory, IconX,
   IconTrash, IconPencil,
   IconMessageCircle, IconCheck,
-  IconArrowLeft, IconUsersGroup, IconSettings,
+  IconArrowLeft, IconUsersGroup,
 } from "@tabler/icons-vue";
 
 const props = defineProps<{
@@ -92,15 +112,20 @@ const props = defineProps<{
   parentFile?: string;
 }>();
 const emit = defineEmits<{ history: []; select: [file: string]; rename: [file: string, name: string]; remove: [file: string]; close: []; newChat: []; openSubAgent: [file: string]; back: [] }>();
-const openWorkspaceSettings = inject<() => void>("openWorkspaceSettings");
 const historyVisible = ref(false);
 const subAgentsVisible = ref(false);
+const editingName = ref(false);
+const nameDraft = ref("");
+const nameInput = ref<InputInstance>();
+const nameTitle = ref<HTMLElement>();
+const canEditName = computed(() => !!props.sessionFile && !props.parentFile && !props.loading);
 const subAgentStatusLabels: Record<string, string> = {
   pending: "准备中", running: "执行中", completed: "已完成", error: "失败",
   limited: "达到限制", cancelled: "已取消", inputRequired: "等待补充", unknown: "状态待确认",
 };
 
 watch(() => [props.sessionFile, props.parentFile], () => {
+  editingName.value = false;
   historyVisible.value = false;
   subAgentsVisible.value = false;
 });
@@ -113,6 +138,27 @@ function selectConversation(file: string) {
 function selectSubAgent(file: string) {
   subAgentsVisible.value = false;
   emit("openSubAgent", file);
+}
+
+async function editName() {
+  if (!canEditName.value) return;
+  nameDraft.value = props.name;
+  editingName.value = true;
+  await nextTick();
+  nameInput.value?.focus();
+  nameInput.value?.select();
+}
+
+function endNameEdit(restoreFocus: boolean) {
+  editingName.value = false;
+  if (restoreFocus) void nextTick(() => nameTitle.value?.focus());
+}
+
+function saveName(event: Event) {
+  if (!editingName.value || (event instanceof KeyboardEvent && event.isComposing)) return;
+  endNameEdit(event instanceof KeyboardEvent);
+  const name = nameDraft.value.trim();
+  if (canEditName.value && props.sessionFile && name && name !== props.name) emit("rename", props.sessionFile, name);
 }
 
 async function renameHistory(item: AgentHistory) {
@@ -130,29 +176,27 @@ async function renameHistory(item: AgentHistory) {
 .agentMenu {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   flex-shrink: 0;
   min-width: 0;
-  height: 57px;
   box-sizing: border-box;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--agentBorder);
-  .workspaceSettingsButton {
-    flex-shrink: 0;
-    width: 32px;
-    height: 32px;
-    margin: 0;
-    padding: 0;
-    color: var(--agentMuted);
-    &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+  padding: 12px 12px 0;
+
+  .conversationName {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 500;
+
+    .editableTitle {
+      cursor: text;
+      user-select: text;
+      &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+    }
   }
-  .agentIdentity {
-    display: flex; align-items: center; gap: 7px; flex: 0 1 auto; min-width: 0;
-    color: var(--agentText); font-size: 13px; font-weight: 600;
-    svg { flex-shrink: 0; }
-    span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  }
-  .agentMode { flex-shrink: 0; margin: 0; padding: 0 9px; height: 28px; border: 1px solid var(--agentBorder); border-radius: calc(var(--ui-radius, 8px) * 1.125); background: transparent; color: var(--agentMuted); :deep(> span) { display: flex; gap: 7px; } }
 
   .backButton {
     flex-shrink: 0;
@@ -164,7 +208,6 @@ async function renameHistory(item: AgentHistory) {
   }
 
   .menuActions {
-    margin-left: auto;
     display: flex;
     flex-shrink: 0;
     gap: 4px;
@@ -192,22 +235,20 @@ async function renameHistory(item: AgentHistory) {
     }
 
     :deep(.el-button) {
-      width: 32px;
-      height: 32px;
-      border-radius: var(--ui-radius, 8px);
+      width: 28px;
+      height: 28px;
       &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
       margin: 0;
       padding: 0;
-      color: var(--agentMuted);
+      color: var(--el-text-color-secondary);
+      .el-icon { font-size: 16px; }
     }
   }
 }
 
 @container agentPanelLayout (max-width: 380px) {
   .agentMenu {
-    padding: 0 12px;
     gap: 6px;
-    .agentMode { display: none; }
     .menuActions { gap: 2px; }
   }
 }

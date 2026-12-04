@@ -2,6 +2,7 @@
   <div
     ref="canvasElement"
     class="canvas"
+    :inert="reloadingCanvas"
     :style="{ '--canvasImageInfoDisplay': canvasAppearance.imageInfo ? 'block' : 'none' }"
     :class="{ edgesHidden: !showEdges, handMode, compositingEnabled: generalSettings.canvasCompositingEnabled }"
     @dblclick="openNodeMenu"
@@ -71,9 +72,11 @@
       <template v-for="type in unavailableNodeTypes" :key="type" #[`node-${type}`]="nodeProps">
         <remoteNode v-bind="nodeProps" retired />
       </template>
-      <background v-if="canvasAppearance.grid !== 'blank'" :gap="32" :variant="canvasAppearance.grid === 'dots' ? BackgroundVariant.Dots : BackgroundVariant.Lines" :patternColor="canvasAppearance.grid === 'dots' ? 'var(--el-border-color-darker)' : 'var(--canvasGridColor)'" :lineWidth=".5" :size="1" />
-      <canvasMenu ref="canvasMenuRef" v-model:canvasId="canvasId" :directory="project?.directory" :initialCanvasId="initialCanvasId" :activateCanvas="activateCanvas" :flushSave="flushCanvases ?? flushCanvasSave" :saveStatus="saveStatus" @loaded="rememberCanvasSnapshot" @retrySave="flushCanvasSave().catch(() => {})">
-        <template #elements><canvasElements :flowId="runtimeKey" :directory="project?.directory" /></template>
+      <background v-if="canvasAppearance.grid !== 'blank'" :gap="canvasAppearance.grid === 'dots' ? 16 : 32"
+        :variant="canvasAppearance.grid === 'dots' ? BackgroundVariant.Dots : BackgroundVariant.Lines"
+        :patternColor="canvasAppearance.grid === 'dots' ? 'var(--canvasDotColor)' : 'var(--canvasGridColor)'" :lineWidth=".5" :size="1" />
+      <canvasMenu ref="canvasMenuRef" v-model:canvasId="canvasId" :directory="project?.directory" :projectName="project?.name" :independentCanvas="independentCanvas" :initialCanvasId="initialCanvasId" :activateCanvas="activateCanvas" :flushSave="flushCanvases ?? flushCanvasSave" :saveStatus="saveStatus" @loaded="rememberCanvasSnapshot" @retrySave="flushCanvasSave().catch(() => {})">
+        <template #elements><canvasElements :flowId="runtimeKey" /></template>
       </canvasMenu>
       <canvasControls
         ref="canvasControlsRef"
@@ -94,7 +97,7 @@
         @addNode="addQuickNode"
         @splitImage="openImageSplit"
         @update:showEdges="edgeDisconnect = undefined">
-        <template #assets><assetLibrary ref="assetLibraryRef" v-model="assetsVisible" :directory="project?.directory" /></template>
+        <template #assets><assetLibrary ref="assetLibraryRef" v-model="assetsVisible" :directory="project?.directory" :independent="!!openedCanvas" @addToCanvas="addLibraryAsset" /></template>
       </canvasControls>
       <nodeMenu
         :key="JSON.stringify(['nodeMenu', project?.directory, canvasId])"
@@ -147,12 +150,8 @@ import axios from "axios";
 import type { ProductionSelection } from "@toonflow/server/production";
 import { debounce } from "lodash-es";
 import { ElMessage } from "element-plus";
-import { storeToRefs } from "pinia";
 import { IconUnlink } from "@tabler/icons-vue";
-import * as vueRuntime from "vue";
-import * as vueFlowRuntime from "@vue-flow/core";
-import * as elementPlusRuntime from "element-plus";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import type { NodePersistenceContext } from "@toonflow/nodes-scaffold/nodeDocument";
 import "element-plus/dist/index.css";
 import {
   VueFlow,
@@ -188,7 +187,8 @@ import groupNode from "./components/groupNode.vue";
 import smartEditNode from "./components/smartEditNode.vue";
 import selectionToolbar from "./components/selectionToolbar.vue";
 import nodeSearch from "./components/nodeSearch.vue";
-import { finishGroupDrag, getSelectionTree } from "./selectionNodes";
+import { getSelectionTree } from "./selectionNodes";
+import { installNodePlacement, settleNodeDrag } from "./nodePlacement";
 import { isNodeOutput, type NodeOutput } from "@toonflow/nodes-scaffold/values";
 import type { NodeConnectionFeedback } from "@toonflow/nodes-scaffold/connection";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
@@ -196,13 +196,14 @@ import { useNodeToolsContext } from "@toonflow/nodes-scaffold/nodeTools";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { canvasAppearance, generalSettings } from "@/stores/settings";
 import { getShortcutBindings, shortcutLabel, shortcutMatches, shortcutPressed } from "@/lib/canvasShortcuts";
-import useWorkspaceFiles from "@/lib/workspaceFiles";
+import useWorkspaceFiles, { workspaceContentHash } from "@/lib/workspaceFiles";
 import { useProductionStore } from "@/stores/production";
-import type { DirectorCapture, DirectorCaptureJob, DirectorProductionBridge, DirectorProductionContext } from "@toonflow/nodes-scaffold/directorProduction";
-import { saveCanvasDraft, clearCanvasDraft } from "@/lib/canvasDraft";
+import type { DirectorCapture, DirectorCaptureJob, DirectorProductionBridge, DirectorProductionContext, PrevisDirectorSnapshot } from "@toonflow/nodes-scaffold/directorProduction";
+import { archiveCanvasDraft, saveCanvasDraft, clearCanvasDraft } from "@/lib/canvasDraft";
+import { validateCanvas, type CanvasDocument } from "@/pages/canvasLibrary/canvasTransfer";
 import { isFolderCanvasId, writeCanvasInfo, canvasCoverPath } from "@/pages/workspace/canvasFile";
 import { renderCanvasCover } from "./canvasCover";
-import { dropCanvasFiles, importCanvasFiles, isCanvasFileDrag } from "./canvasDrop";
+import { dropCanvasFiles, importCanvasFiles, isCanvasFileDrag, readCanvasLibraryFile } from "./canvasDrop";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
 import "@vue-flow/minimap/dist/style.css";
@@ -216,12 +217,24 @@ const props = withDefaults(defineProps<{
   resolveCanvasContext?: (canvasId: string) => CanvasContext | undefined;
   flushCanvases?: (action?: () => Promise<void>) => Promise<void>;
 }>(), { active: true, settingsVisible: false });
-const { project } = storeToRefs(useWorkspaceStore());
+const workspaceStore = useWorkspaceStore();
+const openedCanvas = workspaceStore.independentCanvas;
+const openedCanvasProject = workspaceStore.project;
+const independentCanvas = computed(() => {
+  if (!openedCanvas) return;
+  const current = workspaceStore.independentCanvas;
+  return current?.canvasId === openedCanvas.canvasId && current.directory === openedCanvas.directory ? current : openedCanvas;
+});
+const project = computed(() => {
+  if (!openedCanvas) return workspaceStore.selectedProject;
+  return independentCanvas.value === workspaceStore.independentCanvas ? workspaceStore.project : openedCanvasProject;
+});
 
 const canvasElement = ref<HTMLElement>();
 const canvasId = ref("");
+const reloadingCanvas = ref(false);
 const imageSplitDialog = defineAsyncComponent(() => import("./components/imageSplitDialog.vue"));
-const splitRequest = shallowRef<{ nodeId: string; directory: string; canvasId: string; nodeType: string; signal: AbortSignal }>();
+const splitRequest = shallowRef<{ nodeId: string; directory: string; canvasId: string; independentCanvasId?: string; nodeType: string; signal: AbortSignal }>();
 const imageNodeType = computed(() => nodeChoices.value.find(node => ["remote-imageNode", "remote-imageGenerationNode"].includes(node.type))?.type);
 const splitImageNode = computed(() => {
   if (flow.getSelectedNodes.value.length !== 1) return undefined;
@@ -231,7 +244,7 @@ const splitImageNode = computed(() => {
 });
 function openImageSplit() {
   if (!canvasReady.value || !splitImageNode.value || !imageNodeType.value || !project.value?.directory) return;
-  splitRequest.value = { nodeId: splitImageNode.value.id, directory: project.value.directory, canvasId: canvasId.value, nodeType: imageNodeType.value, signal: canvasController.signal };
+  splitRequest.value = { nodeId: splitImageNode.value.id, directory: project.value.directory, canvasId: canvasId.value, independentCanvasId: openedCanvas?.canvasId, nodeType: imageNodeType.value, signal: canvasController.signal };
 }
 watch([canvasId, () => project.value?.directory], () => { splitRequest.value = undefined; });
 const nodeMenuRef = ref<InstanceType<typeof nodeMenu>>();
@@ -249,12 +262,13 @@ const nodeReloads = new Set<string>();
 const nodeErrors = ref<Record<string, string>>({});
 const nodeOrder: Record<string, number> = {
   "remote-textNode": 0, "remote-imageNode": 1, "remote-videoNode": 2, "remote-audioNode": 3,
-  "remote-imageGenerationNode": 1, "remote-videoGenerationNode": 2, "remote-audioGenerationNode": 3, "remote-director3dNode": 4,
+  "remote-imageGenerationNode": 1, "remote-videoGenerationNode": 2, "remote-audioGenerationNode": 3, "remote-trumanMap": 4,
 };
 const availableNodes = computed(() => nodeOptions.value.filter(node => !nodeErrors.value[node.type])
   .sort((left, right) => (nodeOrder[left.type] ?? 8) - (nodeOrder[right.type] ?? 8) || left.type.localeCompare(right.type)));
-// 旧类型继续加载和粘贴，新建入口每种媒体只展示一个；统一节点未启用时沿用兼容入口。
+// 旧类型继续加载和粘贴。导演台的新建入口统一为白模预演。
 const nodeChoices = computed(() => availableNodes.value.filter(node => {
+  if (node.type === "remote-director3dNode") return false;
   const match = /^remote-(image|video|audio)GenerationNode$/.exec(node.type);
   return !match || !availableNodes.value.some(item => item.type === `remote-${match[1]}Node`);
 }));
@@ -285,6 +299,7 @@ const edgeDisconnect = ref<{ id: string; x: number; y: number }>();
 const selectedEdgeId = ref("");
 watch([canvasId, () => props.active], () => clearEdgeSelection());
 const flow = useVueFlow(props.runtimeKey);
+installNodePlacement(flow);
 let dragCopy: ReturnType<InstanceType<typeof selectionToolbar>["startDragCopy"]>;
 flow.onNodeDragStart(({ event, nodes }) => {
   dragCopy = undefined;
@@ -300,7 +315,7 @@ flow.onNodeDragStop(({ nodes }) => {
   const copy = dragCopy;
   dragCopy = undefined;
   if (copy) copy.finish();
-  else finishGroupDrag(flow.getNodes.value, nodes);
+  else settleNodeDrag(flow, nodes);
 });
 const canvasHistory = useCanvasHistory(flow, () =>
   project.value?.directory && canvasId.value ? JSON.stringify([project.value.directory, canvasId.value]) : ""
@@ -335,15 +350,15 @@ const createCanvasContext = useCanvasTools({
 });
 const canvasCalls = ref(0);
 function getCanvasContext() {
-  if (!canvasId.value) return;
+  if (!canvasId.value || reloadingCanvas.value) return;
   const context = createCanvasContext(canvasId.value, canvasController.signal, workspaceController.signal);
-  return { ...context, signal: canvasController.signal, get tools() { return context.tools; }, async call(...args: Parameters<CanvasContext["call"]>) {
+  return { ...context, folderCanvas: project.value?.layout !== "toonflow", independentCanvasId: openedCanvas?.canvasId, signal: canvasController.signal, get tools() { return context.tools; }, async call(...args: Parameters<CanvasContext["call"]>) {
     canvasCalls.value++;
     try { return await context.call(...args); }
     finally { canvasCalls.value--; }
   } };
 }
-const canvasReady = computed(() => !!canvasId.value && !nodeListLoading.value && nodeLoads.size === 0
+const canvasReady = computed(() => !!canvasId.value && !reloadingCanvas.value && !nodeListLoading.value && nodeLoads.size === 0
   && remoteNodeTypes.value.every(type => nodeTypes.value[type] || !availableNodes.value.some(node => node.type === type)));
 watch([remoteNodeTypes, nodeOptions, canvasId, () => project.value?.directory], ([types, _options, id, directory]) => {
   if (!id || !directory) return;
@@ -352,6 +367,22 @@ watch([remoteNodeTypes, nodeOptions, canvasId, () => project.value?.directory], 
     .catch(error => console.error("加载画布节点失败", error));
 });
 provide("canvas", getCanvasContext);
+provide("nodePersistence", (): NodePersistenceContext | undefined => {
+  const directory = project.value?.directory;
+  const canvasPath = canvasId.value;
+  if (!directory || !canvasPath) return;
+  const lifetime = canvasController.signal;
+  return {
+    directory, canvasPath,
+    async save(signal) {
+      signal?.throwIfAborted();
+      lifetime.throwIfAborted();
+      await flushCanvasSave();
+      lifetime.throwIfAborted();
+      signal?.throwIfAborted();
+    },
+  };
+});
 const production = useProductionStore();
 const directorHeaders = { "x-toonflow-workspace": "1" };
 const directorFocus = ref<{ nodeId: string; viewport: { x: number; y: number; zoom: number } }>();
@@ -376,21 +407,96 @@ watch(() => { const focus = directorFocus.value; const node = focus && findNode(
   if (["x", "y", "zoom"].some(key => Math.abs(current[key as keyof typeof current] - focus.viewport[key as keyof typeof current]) > 0.001)) { directorFocus.value = undefined; return; }
   await focusDirectorControls(focus.nodeId);
 }, { flush: "post" });
-function directorScope() { if (!project.value?.directory || !canvasId.value || !canvasReady.value) throw new Error("请等待当前画布保存并载入"); return { directory: project.value.directory, canvasId: canvasId.value }; }
-async function readDirectorCapture(captureId: string) {
-  const scope = directorScope();
-  const { data } = await axios.get<{ data: DirectorCapture }>("/api/production/director/capture", { params: { directory: scope.directory, captureId }, headers: directorHeaders });
-  if (scope.directory !== project.value?.directory) throw new Error("工作空间已切换，请重新打开导演参考");
+function directorScope() {
+  if (!project.value?.directory || !canvasId.value || !canvasReady.value) throw new Error("请等待当前画布保存并载入");
+  return { directory: project.value.directory, canvasId: canvasId.value, signal: canvasController.signal };
+}
+function checkDirectorScope(scope: ReturnType<typeof directorScope>) {
+  scope.signal.throwIfAborted();
+  if (scope.directory !== project.value?.directory || scope.canvasId !== canvasId.value || !canvasReady.value) throw new Error("画布已切换，请重新打开制作参考");
+}
+function checkDirectorNode(nodeId: string) {
+  const node = findNode(nodeId);
+  if (!node || !["remote-director3dNode", "remote-trumanMap"].includes(node.type ?? "")
+    || node.data.productionReferenceSource || node.data.previsReferenceSource) throw new Error("请在原预演节点操作镜头制作");
+  return node;
+}
+async function readDirectorCapture(captureId: string, scope = directorScope()) {
+  const { data } = await axios.get<{ data: DirectorCapture }>("/api/production/director/capture", { params: { directory: scope.directory, captureId }, headers: directorHeaders, signal: scope.signal });
+  checkDirectorScope(scope);
+  if (data.data.canvasId !== scope.canvasId) throw new Error("请先打开参考所属画布");
   return data.data;
 }
-async function updateDirector(operation: Parameters<typeof production.update>[0]) { const scope = directorScope(); await flushCanvasSave(); await production.load(); await production.update(operation, scope.directory); }
+async function loadDirectorProject(scope: ReturnType<typeof directorScope>) {
+  await flushCanvasSave();
+  checkDirectorScope(scope);
+  await production.load();
+  checkDirectorScope(scope);
+  production.requireDirectory(scope.directory);
+}
+async function updateDirector(scope: ReturnType<typeof directorScope>, operation: Parameters<typeof production.update>[0]) {
+  await loadDirectorProject(scope);
+  await production.update(operation, scope.directory);
+  checkDirectorScope(scope);
+}
 const directorBridge: DirectorProductionBridge = {
-  async context(nodeId) { const scope = directorScope(); await flushCanvasSave(); const { data } = await axios.get<{ data: DirectorProductionContext }>("/api/production/director/context", { params: { ...scope, nodeId }, headers: directorHeaders }); return data.data; },
-  async bind(nodeId, anchorId, shotId) { const scope = directorScope(); await updateDirector({ type: "bindDirector", canvasId: scope.canvasId, nodeId, anchorId, shotId }); },
-  async reserve(nodeId, job: DirectorCaptureJob) { const scope = directorScope(); const { mediaPath: _path, mediaHash: _hash, ...input } = job; await updateDirector({ type: "reserveDirectorCapture", ...input, canvasId: scope.canvasId, nodeId }); return readDirectorCapture(job.captureId); },
+  async context(nodeId) {
+    const scope = directorScope();
+    checkDirectorNode(nodeId);
+    await flushCanvasSave();
+    checkDirectorScope(scope);
+    const { data } = await axios.get<{ data: DirectorProductionContext }>("/api/production/director/context", { params: { directory: scope.directory, canvasId: scope.canvasId, nodeId }, headers: directorHeaders, signal: scope.signal });
+    checkDirectorScope(scope);
+    return data.data;
+  },
+  async createShot(nodeId, input) {
+    const scope = directorScope();
+    if (checkDirectorNode(nodeId).type !== "remote-trumanMap") throw new Error("请在白模预演中创建制作镜头");
+    const title = input.title.trim();
+    const { expectedDuration } = input;
+    if (!title || title.length > 200) throw new Error("请输入 200 字以内的镜头名称");
+    if (!Number.isFinite(expectedDuration) || expectedDuration <= 0 || expectedDuration > 3600) throw new Error("请使用时长在一小时以内的镜头段");
+    await loadDirectorProject(scope);
+    if (production.error) throw new Error(production.error);
+    checkDirectorNode(nodeId);
+    if (!production.project) {
+      await production.create();
+      checkDirectorScope(scope);
+    }
+    const sequences = production.project?.sequences.filter(sequence => !sequence.archived) ?? [];
+    const preferred = sequences.find(sequence => sequence.sequenceId === production.editSequenceId) ?? sequences[0];
+    const sequenceId = preferred?.sequenceId ?? (await production.update({ type: "addSequence", name: "白模预演" }, scope.directory)).resultId;
+    checkDirectorScope(scope);
+    checkDirectorNode(nodeId);
+    if (!sequenceId) throw new Error("制作单元创建失败");
+    const result = await production.update({ type: "saveShot", sequenceId, shot: { title, story: "", dialogue: "", expectedDuration, references: [] } }, scope.directory);
+    checkDirectorScope(scope);
+    if (!result.resultId) throw new Error("制作镜头创建失败");
+    return result.resultId;
+  },
+  async bind(nodeId, anchorId, shotId) {
+    const scope = directorScope();
+    checkDirectorNode(nodeId);
+    await updateDirector(scope, { type: "bindDirector", canvasId: scope.canvasId, nodeId, anchorId, shotId });
+  },
+  async reserve(nodeId, job: DirectorCaptureJob) {
+    const scope = directorScope();
+    checkDirectorNode(nodeId);
+    const { mediaPath: _path, mediaHash: _hash, ...input } = job;
+    await updateDirector(scope, { type: "reserveDirectorCapture", ...input, canvasId: scope.canvasId, nodeId });
+    return readDirectorCapture(job.captureId, scope);
+  },
   capture: readDirectorCapture,
-  async finish(captureId, mediaPath, mediaHash) { await updateDirector({ type: "finishDirectorCapture", captureId, mediaPath, mediaHash }); return readDirectorCapture(captureId); },
+  async finish(captureId, mediaPath, mediaHash) {
+    const scope = directorScope();
+    await loadDirectorProject(scope);
+    if (!production.project?.directorShots.some(capture => capture.directorShotId === captureId && capture.canvasId === scope.canvasId)) throw new Error("请先打开参考所属画布");
+    await production.update({ type: "finishDirectorCapture", captureId, mediaPath, mediaHash }, scope.directory);
+    checkDirectorScope(scope);
+    return readDirectorCapture(captureId, scope);
+  },
   prepare: prepareDirectorGeneration,
+  async view(captureId) { await openDirectorSource(await readDirectorCapture(captureId)); },
   flush: flushCanvasSave,
 };
 provide("directorProduction", directorBridge);
@@ -402,7 +508,7 @@ function directorNodePosition(x: number, y: number, width: number) {
   return { x, y };
 }
 async function prepareDirectorGeneration(captureId: string, mediaType: "image" | "video") {
-  const scope = directorScope(); const capture = await readDirectorCapture(captureId);
+  const scope = directorScope(); const capture = await readDirectorCapture(captureId, scope);
   if (!capture.file || capture.status !== "completed" || capture.canvasId !== scope.canvasId) throw new Error("请先保存当前画布的导演参考");
   if (mediaType === "image" && !capture.file.mimeType.startsWith("image/")) throw new Error("图片生成需要机位截图参考，请先生成截图");
   const type = `remote-${mediaType}Node`; const referenceType = capture.file.mimeType.startsWith("image/") ? "image" : "video";
@@ -413,27 +519,65 @@ async function prepareDirectorGeneration(captureId: string, mediaType: "image" |
   if (!findNode(capture.referenceNodeId)) addNodes({ id: capture.referenceNodeId, type: `remote-${referenceType}Node`, position: directorNodePosition(origin.computedPosition.x + 440, origin.computedPosition.y + 380, 480), data: { label: `${capture.name} · 固定参考`, outputs: { [referenceType]: { dataType: referenceType === "image" ? "IMAGE" : "VIDEO", value: { url: capture.file.path, mimeType: capture.file.mimeType } } } } });
   if (!findNode(targetId)) {
     const shot = production.project?.shots.find(shot => shot.shotId === capture.shotId);
-    const snapshot = capture.snapshot as { anchor: { aspect: string; camera: { fov: number } } };
-    addNodes({ id: targetId, type, position: directorNodePosition(origin.computedPosition.x + 960, origin.computedPosition.y + (mediaType === "image" ? 0 : 380), 480), data: { ...newGenerationData(type), label: `${shot?.title || '镜头'} · ${mediaType === 'image' ? '图片' : '视频'}候选`, prompt: [shot?.story, shot?.dialogue && `对白：${shot.dialogue}`, `参考机位：${capture.name}，画幅 ${snapshot.anchor.aspect}，视场角 ${snapshot.anchor.camera.fov.toFixed(1)}°。保持参考构图。`].filter(Boolean).join("\n"), ratio: snapshot.anchor.aspect, productionDirector: { projectId: capture.projectId, shotId: capture.shotId, directorShotId: capture.directorShotId } } });
+    let aspect: string;
+    let lens: string;
+    if (capture.source === "previs") {
+      const snapshot = capture.snapshot as PrevisDirectorSnapshot;
+      aspect = snapshot.aspect;
+      lens = `焦距 ${snapshot.focalLength.toFixed(1)} mm`;
+    } else {
+      const { anchor } = capture.snapshot as { anchor: { aspect: string; camera: { fov: number } } };
+      aspect = anchor.aspect;
+      lens = `视场角 ${anchor.camera.fov.toFixed(1)}°`;
+    }
+    addNodes({ id: targetId, type, position: directorNodePosition(origin.computedPosition.x + 960, origin.computedPosition.y + (mediaType === "image" ? 0 : 380), 480), data: { ...newGenerationData(type), label: `${shot?.title || '镜头'} · ${mediaType === 'image' ? '图片' : '视频'}候选`, prompt: [shot?.story, shot?.dialogue && `对白：${shot.dialogue}`, `参考机位：${capture.name}，画幅 ${aspect}，${lens}。保持参考构图。`].filter(Boolean).join("\n"), ratio: aspect, productionDirector: { projectId: capture.projectId, shotId: capture.shotId, directorShotId: capture.directorShotId } } });
   }
   const edgeId = `${capture.referenceNodeId}:${targetId}`;
   if (!findEdge(edgeId)) addEdges({ id: edgeId, source: capture.referenceNodeId, sourceHandle: referenceType, target: targetId, targetHandle: "in" });
   flow.getNodes.value.forEach(node => { node.selected = node.id === targetId; });
   await nextTick();
   // 节点参数面板在媒体框外，定位时为其预留宽度和高度，避免把空输出框放大到挡住生成控件。
+  checkDirectorScope(scope);
   await focusDirectorControls(targetId);
+  checkDirectorScope(scope);
   await flushCanvasSave();
 }
-async function openDirectorSource(capture: DirectorCapture) {
-  if (capture.canvasId !== canvasId.value) throw new Error("请先打开机位所属画布");
-  const snapshot = capture.snapshot as { modelDocument: unknown; anchor: { id: string }; lighting: unknown; settings: unknown; selectedPlanId: string | null };
-  if (!availableNodes.value.some(item => item.type === "remote-director3dNode")) throw new Error("请先启用导演台插件");
-  if (!findNode(capture.previewNodeId)) addNodes({ id: capture.previewNodeId, type: "remote-director3dNode", position: { x: Math.max(0, ...flow.getNodes.value.map(node => node.computedPosition.x)) + 480, y: 0 }, data: { label: `机位快照 · ${capture.name}`, outputs: {}, modelSnapshot: snapshot.modelDocument, anchors: [snapshot.anchor], lighting: snapshot.lighting ?? undefined, sceneSettings: snapshot.settings ?? undefined, selectedPlanId: snapshot.selectedPlanId ?? undefined, productionReferenceSource: capture.directorShotId } });
+async function openDirectorSource(capture: DirectorCapture, editCurrent = false) {
+  const scope = directorScope();
+  if (capture.canvasId !== scope.canvasId) throw new Error("请先打开机位所属画布");
+  if (editCurrent) {
+    if (capture.source !== "previs" || !capture.nodeId || checkDirectorNode(capture.nodeId).type !== "remote-trumanMap") throw new Error("请从固定参考回看此机位");
+    const { cameraId, segmentId } = capture.snapshot as PrevisDirectorSnapshot;
+    const current = await directorBridge.context(capture.nodeId);
+    const target = current.previsTargets?.find(item => item.cameraId === cameraId && item.segmentId === segmentId);
+    if (!target || !current.shots.some(shot => shot.shotId === capture.shotId)
+      || !current.bindings.some(item => item.anchorId === target.anchorId && item.shotId === capture.shotId)) throw new Error("当前镜头绑定已变化，可继续查看固定参考");
+    await loadNodeTypes(["remote-trumanMap"]);
+    await nextTick();
+    checkDirectorScope(scope);
+    await getNodeTools().call({ nodeId: capture.nodeId, name: "node:previsProduction", args: { action: "focus", cameraId, segmentId } }, scope.signal);
+    return;
+  }
+  const type = capture.source === "previs" ? "remote-trumanMap" : "remote-director3dNode";
+  const snapshot = capture.source === "previs" ? undefined : capture.snapshot as { modelDocument: unknown; anchor: { id: string }; lighting: unknown; settings: unknown; selectedPlanId: string | null };
+  const sourceKey = snapshot ? "productionReferenceSource" : "previsReferenceSource";
+  if (!availableNodes.value.some(item => item.type === type)) throw new Error(snapshot ? "请先启用 3D 导演台插件以回看旧快照" : "请先启用白模预演插件");
+  await loadNodeTypes([type]);
+  checkDirectorScope(scope);
+  const existing = findNode(capture.previewNodeId);
+  if (existing && (existing.type !== type || existing.data[sourceKey] !== capture.directorShotId)) throw new Error("快照节点编号已被其他节点使用");
+  if (!existing) {
+    const data = snapshot
+      ? { productionReferenceSource: capture.directorShotId, modelSnapshot: snapshot.modelDocument, anchors: [snapshot.anchor], lighting: snapshot.lighting ?? undefined, sceneSettings: snapshot.settings ?? undefined, selectedPlanId: snapshot.selectedPlanId ?? undefined }
+      : { previsReferenceSource: capture.directorShotId };
+    addNodes({ id: capture.previewNodeId, type, position: { x: Math.max(0, ...flow.getNodes.value.map(node => node.computedPosition.x)) + 480, y: 0 }, data: { label: `机位快照 · ${capture.name}`, outputs: {}, ...data } });
+  }
   flow.getNodes.value.forEach(node => { node.selected = node.id === capture.previewNodeId; });
   await nextTick();
   await flushCanvasSave();
-  const context = getCanvasContext(); if (!context) throw new Error("画布尚未就绪，请重新打开快照");
-  await context.call({ name: "nodeTools", args: { nodeId: capture.previewNodeId, name: "node:openDirector", args: { anchorId: snapshot.anchor.id } } });
+  checkDirectorScope(scope);
+  const result = await getNodeTools().call({ nodeId: capture.previewNodeId, name: snapshot ? "node:openDirector" : "node:openPrevisReference", args: snapshot ? { anchorId: snapshot.anchor.id } : {} }, scope.signal);
+  if ((result as { opened?: boolean } | null)?.opened === false) throw new Error("机位快照打开失败，请查看快照节点的错误提示");
 }
 async function applyProductionSelection(selection: ProductionSelection, directory: string) {
   if (directory !== project.value?.directory || selection.canvasId !== canvasId.value || !selection.nodeId) throw new Error("目标画布已切换，请重新同步采用结果");
@@ -455,11 +599,10 @@ defineExpose({ canvasId, canvasReady, getCanvasContext, flushSave: flushCanvasSa
   async openOverview(id?: string) { if (!canvasMenuRef.value) throw new Error("画布菜单尚未就绪"); return canvasMenuRef.value.openOverview(id); },
   applyProductionSelection, hasProductionSelection, openDirectorSource,
   getMentionNodes: () => flow.nodes.value, findMentionNode: flow.findNode,
-  getRetainedNodes: canvasHistory.getRetainedNodes,
   exportHistory: canvasHistory.exportState, importHistory: canvasHistory.importState,
   get canRelease() { return canvasReady.value && !canvasCalls.value && !savePaused && !canvasDirty.value && canvasHistory.canUnload()
     && flow.getNodes.value.every(node => node.type === "canvasGroup" || useNodeEvent(node.id, flow).emit("canUnload")); },
-  get saveBusy() { return savePaused; }, get loadError() { return canvasMenuRef.value?.loadError ?? ""; },
+  get saveBusy() { return savePaused || reloadingCanvas.value; }, get loadError() { return canvasMenuRef.value?.loadError ?? ""; },
 });
 
 function showEdgeDisconnect({ event, edge }: EdgeMouseEvent) {
@@ -494,7 +637,7 @@ async function dropFiles(event: DragEvent) {
   const directory = project.value?.directory;
   if (!directory || !dragFilesOver(event)) return;
   try {
-    await canvasHistory.batch(() => dropCanvasFiles(event, { directory, canvasId: canvasId.value, availableNodes: availableNodes.value, signal: canvasController.signal, flow }));
+    await canvasHistory.batch(() => dropCanvasFiles(event, { directory, canvasId: canvasId.value, independentCanvasId: openedCanvas?.canvasId, availableNodes: availableNodes.value, signal: canvasController.signal, flow }));
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : "文件导入失败");
   }
@@ -503,7 +646,7 @@ async function dropFiles(event: DragEvent) {
 function selectFiles(position: { x: number; y: number }) {
   const directory = project.value?.directory;
   if (!props.active || props.settingsVisible || !canvasId.value || !directory) return;
-  const context = { directory, canvasId: canvasId.value, availableNodes: availableNodes.value, signal: canvasController.signal, flow };
+  const context = { directory, canvasId: canvasId.value, independentCanvasId: openedCanvas?.canvasId, availableNodes: availableNodes.value, signal: canvasController.signal, flow };
   const input = document.createElement("input");
   input.type = "file";
   input.multiple = true;
@@ -523,8 +666,20 @@ function centerPosition() {
   const rect = flow.vueFlowRef.value?.getBoundingClientRect();
   return rect ? screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }) : { x: 0, y: 0 };
 }
+async function addLibraryAsset(libraryDirectory: string, path: string) {
+  if (!props.active || !canvasReady.value || !project.value?.directory || !openedCanvas) return;
+  const context = { directory: project.value.directory, canvasId: canvasId.value, independentCanvasId: openedCanvas.canvasId, availableNodes: availableNodes.value, signal: canvasController.signal, flow };
+  const position = centerPosition();
+  try {
+    const file = await readCanvasLibraryFile(libraryDirectory, path, context.signal);
+    context.signal.throwIfAborted();
+    await canvasHistory.batch(() => importCanvasFiles([file], position, context));
+  } catch (error) {
+    if (!context.signal.aborted) ElMessage.error(error instanceof Error ? error.message : "素材导入失败");
+  }
+}
 async function addQuickNode(type: string) {
-  const option = availableNodes.value.find(item => item.type === type);
+  const option = nodeChoices.value.find(item => item.type === type);
   if (!option || !canvasReady.value) return;
   await canvasHistory.batch(async () => {
     const id = crypto.randomUUID();
@@ -580,6 +735,7 @@ const canvasDirty = ref(false);
 const pendingCanvasSaves = new Map<string, {
   directory: string;
   fileName: string;
+  folderCanvas: boolean;
   snapshot: ReturnType<typeof toObject>;
   revision: number;
   draft?: string;
@@ -596,14 +752,88 @@ function getCanvasSnapshot() {
   }
   return snapshot;
 }
+let savedDiskHash: string | undefined;
+function rememberDiskText(text: string) {
+  savedDiskText = text;
+  if (openedCanvas) {
+    savedDiskHash = undefined;
+    void workspaceContentHash(text).then(hash => {
+      if (savedDiskText === text) savedDiskHash = hash;
+    }).catch(() => {});
+  }
+}
 function rememberCanvasSnapshot(text: string) {
   savedSnapshotKey = JSON.stringify(getCanvasSnapshot());
-  savedDiskText = text;
+  rememberDiskText(text);
 }
 function backupCanvas(snapshot?: ReturnType<typeof toObject>) {
   if (!canvasDirty.value || !project.value?.directory || !canvasId.value) return;
-  try { return saveCanvasDraft(project.value.directory, canvasId.value, { toonflowCanvas: true, ...(snapshot ?? getCanvasSnapshot()) }); }
+  try { return saveCanvasDraft(project.value.directory, canvasId.value, { toonflowCanvas: true, ...(snapshot ?? getCanvasSnapshot()) }, openedCanvas?.canvasId, savedDiskHash); }
   catch { saveStatus.value = "本地备份失败，请保持页面开启并保存"; }
+}
+
+async function flushNodeEdits() {
+  await Promise.all(flow.getNodes.value.map(node => useNodeEvent(node.id, flow).emit("save")));
+  await nextTick();
+}
+
+async function applyDiskCanvas(directory: string, fileName: string, disk: { data: CanvasDocument; text: string }) {
+  const menu = canvasMenuRef.value;
+  if (!menu || saveCancelled || directory !== project.value?.directory || fileName !== canvasId.value) throw new Error("当前画布已切换");
+  saveCanvas.cancel();
+  pendingCanvasSaves.delete(JSON.stringify([directory, fileName]));
+  changedWhilePaused = false;
+  await menu.reloadSavedCanvas(directory, fileName, disk.data, disk.text);
+  showSavePending.cancel();
+  saveError = undefined;
+  canvasDirty.value = false;
+  saveStatus.value = "已载入磁盘版本";
+}
+
+async function reloadChangedCanvas(directory: string, fileName: string) {
+  const signal = canvasController.signal;
+  reloadingCanvas.value = true;
+  try {
+    await flushNodeEdits();
+    signal.throwIfAborted();
+    const snapshot = getCanvasSnapshot();
+    const draft = backupCanvas(snapshot);
+    const content = JSON.stringify({ toonflowCanvas: true, ...snapshot });
+    const backup = await archiveCanvasDraft(directory, content, signal);
+    const disk = await useWorkspaceFiles(directory).readJsonInfo<CanvasDocument>(fileName, signal);
+    validateCanvas(disk.data);
+    signal.throwIfAborted();
+    if (JSON.stringify({ toonflowCanvas: true, ...getCanvasSnapshot() }) !== content) throw new Error("画布仍有新的修改，请停下编辑后重试保存");
+    await applyDiskCanvas(directory, fileName, disk);
+    if (draft) {
+      try { clearCanvasDraft(directory, fileName, draft, openedCanvas?.canvasId); }
+      catch (error) { console.warn("无法清理已归档的临时画布备份", error); }
+    }
+    ElMessage.success({ message: `已载入磁盘上的最新画布。原修改备份在：${backup}`, duration: 8000, showClose: true });
+  } finally {
+    reloadingCanvas.value = false;
+  }
+}
+
+async function refreshCanvasOnFocus() {
+  const directory = project.value?.directory;
+  const fileName = canvasId.value;
+  const signal = canvasController.signal;
+  const canRefresh = () => props.active && !signal.aborted && !canvasDirty.value && !savePaused && !reloadingCanvas.value
+    && !canvasCalls.value && canvasHistory.canUnload() && directory === project.value?.directory && fileName === canvasId.value;
+  if (!directory || !fileName || !savedDiskText || !canRefresh()) return;
+  try {
+    const disk = await useWorkspaceFiles(directory).readJsonInfo<CanvasDocument>(fileName, signal);
+    if (disk.text === savedDiskText || !canRefresh()) return;
+    validateCanvas(disk.data);
+    await flushNodeEdits();
+    if (!canRefresh()) return;
+    reloadingCanvas.value = true;
+    try { await applyDiskCanvas(directory, fileName, disk); }
+    finally { reloadingCanvas.value = false; }
+  } catch (error) {
+    if (!signal.aborted) console.warn("暂时无法重新读取磁盘画布", error);
+  }
 }
 function protectCanvas(event: BeforeUnloadEvent) {
   if (!canvasDirty.value) return;
@@ -630,42 +860,47 @@ const saveCanvas = debounce((directory: string, fileName: string) => {
   const snapshot = getCanvasSnapshot();
   const key = JSON.stringify([directory, fileName]);
   // ACT: 备份和写盘共用一次快照；慢请求期间同一文件只保留最新待保存版本。
-  pendingCanvasSaves.set(key, { directory, fileName, snapshot, revision: saveRevision, draft: backupCanvas(snapshot) });
+  const folderCanvas = project.value?.layout !== "toonflow" && isFolderCanvasId(fileName);
+  pendingCanvasSaves.set(key, { directory, fileName, folderCanvas, snapshot, revision: saveRevision, draft: backupCanvas(snapshot) });
   saving = saving.then(async () => {
     const pending = pendingCanvasSaves.get(key);
     if (!pending) return;
     pendingCanvasSaves.delete(key);
-    const { directory, fileName, snapshot, revision, draft } = pending;
+    const { directory, fileName, folderCanvas, snapshot, revision, draft } = pending;
     try {
       const snapshotKey = JSON.stringify(snapshot);
       // ACT: 在串行写队列中比较，保留慢写期间再次编辑或撤回到原内容的保存。
       if (snapshotKey !== savedSnapshotKey) {
         const files = useWorkspaceFiles(directory);
         const content = `${JSON.stringify({ toonflowCanvas: true, nodes: snapshot.nodes, edges: snapshot.edges, viewport: snapshot.viewport }, null, 2)}\n`;
-        await files.write(fileName, content, false, undefined, savedDiskText);
-        savedDiskText = content;
+        await files.write(fileName, content, false, undefined, savedDiskText, openedCanvas?.canvasId);
+        rememberDiskText(content);
         canvasMenuRef.value?.rememberSavedText(fileName, content);
         savedSnapshotKey = snapshotKey;
         // v4 文件夹画布：内容落盘后同步信息文件，并按节流刷新封面缩略图。
-        if (isFolderCanvasId(fileName)) {
+        if (folderCanvas) {
           await writeCanvasInfo(files, fileName, { nodeCount: snapshot.nodes.length, edgeCount: snapshot.edges.length });
           await refreshCanvasCover(directory, fileName, snapshot, revision === saveRevision);
         }
       }
       saveError = undefined;
       if (revision === saveRevision) { showSavePending.cancel(); canvasDirty.value = false; saveStatus.value = "已保存"; }
-      if (draft) clearCanvasDraft(directory, fileName, draft);
+      if (draft) clearCanvasDraft(directory, fileName, draft, openedCanvas?.canvasId);
     } catch (err) {
+      if (axios.isAxiosError<{ data?: { code?: string } }>(err) && err.response?.data.data?.code === "WORKSPACE_FILE_CHANGED"
+        && !saveCancelled && directory === project.value?.directory && fileName === canvasId.value) {
+        try { await reloadChangedCanvas(directory, fileName); return; }
+        catch (reloadError) { err = reloadError; }
+      }
       showSavePending.cancel();
       saveError = err;
       canvasDirty.value = true; saveStatus.value = "保存失败，修改仍保留在当前页面";
-      ElMessage.error(
-        axios.isAxiosError<{ message?: string }>(err)
+      ElMessage({ type: "error", grouping: true, message: axios.isAxiosError<{ message?: string }>(err)
           ? err.response?.data.message || "画布保存失败"
           : err instanceof Error
           ? err.message
           : "画布保存失败"
-      );
+      });
     }
   });
 }, 150, { maxWait: 1000 });
@@ -675,7 +910,7 @@ function scheduleCanvasSave() {
 }
 
 function queueCanvasSave(showStatus: boolean) {
-  if (saveCancelled) return;
+  if (saveCancelled || reloadingCanvas.value) return;
   saveRevision++;
   if (project.value?.directory && canvasId.value) {
     canvasDirty.value = true;
@@ -805,8 +1040,7 @@ function flushCanvasSave(action?: () => Promise<void>): Promise<void> {
 
 async function saveCanvasState(action?: () => Promise<void>) {
   if (saveCancelled) throw new Error("画布保存已取消");
-  await Promise.all(flow.getNodes.value.map((node) => useNodeEvent(node.id, flow).emit("save")));
-  await nextTick();
+  await flushNodeEdits();
   if (saveCancelled) throw new Error("画布保存已取消");
   if (saveError && project.value?.directory && canvasId.value) saveCanvas(project.value.directory, canvasId.value);
   if (action) savePaused = true;
@@ -823,8 +1057,7 @@ async function saveCanvasState(action?: () => Promise<void>) {
       await saving;
       if (saveError) throw saveError;
       // 画布写入期间节点可能完成生成，等新增落盘后重新保存变化。
-      await Promise.all(flow.getNodes.value.map((node) => useNodeEvent(node.id, flow).emit("save")));
-      await nextTick();
+      await flushNodeEdits();
     } while (revision !== saveRevision);
     if (saveCancelled) throw new Error("画布保存已取消");
     await action?.();
@@ -840,7 +1073,7 @@ async function saveCanvasState(action?: () => Promise<void>) {
 function cancelCanvasSave() {
   showSavePending.cancel();
   pendingCanvasSaves.clear();
-  if (project.value?.directory && canvasId.value) clearCanvasDraft(project.value.directory, canvasId.value);
+  if (project.value?.directory && canvasId.value) clearCanvasDraft(project.value.directory, canvasId.value, undefined, openedCanvas?.canvasId);
   canvasDirty.value = false;
   saveCancelled = true;
   savePaused = true;
@@ -850,7 +1083,7 @@ function cancelCanvasSave() {
 const canvasControlSelector = "input, textarea, select, button, audio, video, [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='slider']";
 function canUseCanvasClipboard(event: Event) {
   const target = event.target;
-  return props.active && !event.defaultPrevented && !props.settingsVisible && !!canvasId.value && !!project.value?.directory
+  return props.active && !reloadingCanvas.value && !event.defaultPrevented && !props.settingsVisible && !!canvasId.value && !!project.value?.directory
     && target instanceof Element
     && !target.closest(canvasControlSelector) && !target.closest("[role='dialog'], #agentPanel")
     && (target === document.body || target === document.documentElement || canvasElement.value?.contains(target));
@@ -1010,7 +1243,7 @@ function updateCanvasKeys(event: KeyboardEvent) {
   if (event.type === "keydown") {
     pressedCodes.add(event.code);
   } else pressedCodes.delete(event.code);
-  if (!props.active || props.settingsVisible) return resetCanvasKeys();
+  if (!props.active || props.settingsVisible || reloadingCanvas.value) return resetCanvasKeys();
   const target = event.target;
   const shortcuts = generalSettings.value.canvasShortcuts;
   const inCanvas =
@@ -1087,6 +1320,7 @@ onMounted(() => {
   window.addEventListener("keydown", updateCanvasKeys, true);
   window.addEventListener("keyup", updateCanvasKeys, true);
   window.addEventListener("blur", resetCanvasKeys);
+  window.addEventListener("focus", refreshCanvasOnFocus);
   window.addEventListener("toonflow:plugin-installed", refreshInstalled);
   window.addEventListener("toonflow:node-config-updated", refreshNodeConfig);
   document.addEventListener("paste", pasteNode);
@@ -1100,6 +1334,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", updateCanvasKeys, true);
   window.removeEventListener("keyup", updateCanvasKeys, true);
   window.removeEventListener("blur", resetCanvasKeys);
+  window.removeEventListener("focus", refreshCanvasOnFocus);
   window.removeEventListener("toonflow:plugin-installed", refreshInstalled);
   window.removeEventListener("toonflow:node-config-updated", refreshNodeConfig);
   document.removeEventListener("paste", pasteNode);
@@ -1112,23 +1347,11 @@ onBeforeUnmount(() => {
   loadRequest++;
 });
 
-const nodeWindow = window as typeof window & {
-  toonflowNodeHost?: { vue: typeof vueRuntime; vueFlow: typeof vueFlowRuntime; elementPlus: typeof elementPlusRuntime; ai: { runAgentLoop: typeof import("@earendil-works/pi-agent-core")["runAgentLoop"]; createAssistantMessageEventStream: typeof createAssistantMessageEventStream } };
-  toonflowNodes?: NodeTypesObject;
-};
-nodeWindow.toonflowNodeHost ??= {
-  vue: vueRuntime, vueFlow: vueFlowRuntime, elementPlus: elementPlusRuntime,
-  ai: {
-    // 节点插件共享宿主接口，只有真正运行 AI 时才加载代理运行库。
-    runAgentLoop: (...args) => import("@earendil-works/pi-agent-core").then(({ runAgentLoop }) => runAgentLoop(...args)),
-    createAssistantMessageEventStream,
-  },
-};
 provide("nodeConfig", (nodeType: string) => nodeConfigs.value[nodeType] ?? {});
 provide("workspaceFiles", () => {
   const directory = project.value?.directory;
   if (!directory) throw new Error("请先选择工作目录");
-  return useWorkspaceFiles(directory);
+  return useWorkspaceFiles(directory, openedCanvas?.canvasId);
 });
 provide("workspaceDirectory", () => {
   const directory = project.value?.directory;
@@ -1261,12 +1484,19 @@ const defaultEdgeOptions = markRaw({
 
 <style lang="scss" scoped>
 .canvas {
+  --canvasDotColor: var(--el-border-color-darker);
   --canvasGridColor: color-mix(in srgb, var(--el-border-color) 35%, transparent);
   width: 100%;
   height: 100%;
   display: flex;
   position: relative;
   container-type: inline-size;
+
+  html.dark & {
+    --canvasDotColor: #4c4d4f;
+    --canvasGridColor: color-mix(in srgb, var(--canvasDotColor) 35%, transparent);
+    background-color: #141414;
+  }
 
   .canvasFlow { min-width: 0; flex: 1; height: 100%; container-type: inline-size; }
 
@@ -1275,7 +1505,8 @@ const defaultEdgeOptions = markRaw({
   }
 
   &.handMode :deep(.vue-flow__transformationpane),
-  &.handMode :deep(.vue-flow__transformationpane *) {
+  &.handMode :deep(.vue-flow__transformationpane *),
+  &.handMode :deep(.vue-flow__nodesselection-rect) {
     pointer-events: none !important;
   }
 
@@ -1292,6 +1523,11 @@ const defaultEdgeOptions = markRaw({
 
   &:has(.selectionConnection) :deep(.vue-flow__node:not(.selected) .nodeHandle.target .handleIcon) {
     opacity: 1;
+  }
+
+  :deep(.vue-flow__nodesselection) {
+    // 将框选拖拽区放在节点下方，节点与控件可直接命中，框内空白仍可整体拖拽。
+    z-index: 1;
   }
 
   :deep(.vue-flow__nodesselection-rect) {

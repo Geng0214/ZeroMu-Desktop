@@ -1,15 +1,30 @@
 <template>
-  <main class="workspacePage" :style="{ '--agentWidth': `${agentVisible ? agentWidth : 0}px` }">
+  <main class="workspacePage" :class="{ hasDirectorReferences }" :style="{ '--agentWidth': `${agentVisible ? agentWidth : 0}px` }">
     <canvasPanel
-      :key="workspaceStore.project?.directory"
+      :key="JSON.stringify([workspaceStore.project?.directory, workspaceStore.independentCanvas?.canvasId])"
       ref="canvasPanelRef"
       class="canvasPanel"
       :settingsVisible="settingsVisible" />
-    <div v-if="!agentVisible" class="workspaceActions">
-      <el-button class="workspaceSettingsButton canvasTopButton" text aria-label="设置" title="设置" aria-haspopup="dialog" @click="openSettings()"><icon-settings :size="18" :strokeWidth="1.7" aria-hidden="true" /></el-button>
-      <el-button class="agentButton canvasTopButton" text :loading="agentLoading" aria-label="打开 AI 对话" title="展开右侧 AI 对话栏" :aria-expanded="false" @click="openAgent"><agentIcon :size="18" :strokeWidth="1.75" /><span>{{ agentLoading ? '正在打开…' : '创作 Agent' }}</span></el-button>
+    <div class="workspaceActions" role="group" aria-label="工作区操作">
+      <el-button class="workspaceAction" text :aria-label="exitLabel" :title="exitLabel" aria-haspopup="dialog" @click="exitVisible = true">
+        <icon-logout :size="18" aria-hidden="true" />
+      </el-button>
+      <el-button class="workspaceAction" text :aria-label="hasDesktopUpdate ? '设置，有新版本可用' : '设置'" title="设置" aria-haspopup="dialog" @click="openSettings()">
+        <el-badge isDot :hidden="!hasDesktopUpdate"><icon-settings :size="18" aria-hidden="true" /></el-badge>
+      </el-button>
+      <el-button v-if="hasDirectorReferences" class="workspaceAction" text aria-label="机位参考" title="机位参考" aria-haspopup="dialog" @click="production.open('references')">
+        <icon-camera :size="18" aria-hidden="true" />
+      </el-button>
     </div>
-    <component :is="floatingAgent" v-if="floatingAgent" v-model="agentVisible" @resize="agentWidth = $event" />
+    <el-dialog v-model="exitVisible" :title="exitLabel" width="min(360px, calc(100vw - 24px))" alignCenter appendToBody
+      :closeOnClickModal="!leaving" :closeOnPressEscape="!leaving" :showClose="!leaving">
+      <span>{{ workspaceStore.independentCanvas ? '是否退出当前画布并返回画布仓库？' : '是否退出当前项目并返回首页？' }}</span>
+      <template #footer>
+        <el-button :disabled="leaving" @click="exitVisible = false">取消</el-button>
+        <el-button type="primary" :loading="leaving" @click="exitProject">{{ exitLabel }}</el-button>
+      </template>
+    </el-dialog>
+    <component :is="floatingAgent" v-if="floatingAgent" :key="agentScope" v-model="agentVisible" :homeDraft="pendingHomeDraft" @resize="agentWidth = $event" />
     <settings v-model="settingsVisible" :initialPanel="settingsPanel" />
     <productionPanel />
     <smartEditDock />
@@ -17,14 +32,15 @@
 </template>
 
 <script setup lang="ts">
-import agentIcon from "@/components/agent/agentIcon.vue";
-import { IconSettings } from "@tabler/icons-vue";
-import { markRaw, onMounted, onScopeDispose, provide, ref, shallowRef, watch } from "vue";
-import { onBeforeRouteLeave, useRouter } from "vue-router";
+import { homeAgentDraft } from "@/components/agent/homeAgentDraft";
+import { IconCamera, IconLogout, IconSettings } from "@tabler/icons-vue";
+import { computed, markRaw, onMounted, onScopeDispose, provide, ref, shallowRef, watch } from "vue";
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import { ElMessage, ElMessageBox } from "element-plus";
 import settings from "@/components/settings/index.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { hasDesktopUpdate } from "@/stores/desktopUpdate";
 import { registerWorkspaceControl, waitForControlValue, settingsOpenRequest } from "@/lib/mcpControl";
 import canvasPanel from "./panels/canvas/canvasHost.vue";
 import { useTaskCenterStore } from "@/stores/taskCenter";
@@ -35,30 +51,64 @@ import smartEditDock from "./components/smartEditDock.vue";
 const workspaceStore = useWorkspaceStore();
 const taskCenter = useTaskCenterStore();
 const production = useProductionStore();
+const hasDirectorReferences = computed(() => !!production.project?.directorShots.some(item => item.status === "completed"));
+const route = useRoute();
 const router = useRouter();
+const exitVisible = ref(false);
+const leaving = ref(false);
+const exitLabel = computed(() => workspaceStore.independentCanvas ? "退出画布" : "退出项目");
+
+async function exitProject() {
+  if (leaving.value) return;
+  leaving.value = true;
+  try {
+    await router.push(workspaceStore.independentCanvas ? "/canvas" : "/home");
+    exitVisible.value = false;
+  } finally {
+    leaving.value = false;
+  }
+}
+
 provide("openProductionProject", async (path: string) => { await flushSave(); await workspaceStore.openProject(path); await router.replace({ path: "/workspace", query: {} }); });
 provide("flushProductionProject", flushSave);
 const agentVisible = ref(false);
 const agentLoading = ref(false);
 const floatingAgent = shallowRef<typeof import("./components/floatingAgent.vue")["default"]>();
 const agentWidth = ref(0);
+const agentScope = computed(() => {
+  const canvas = workspaceStore.independentCanvas;
+  return canvas ? JSON.stringify([canvas.canvasId, canvas.directory]) : "workspace";
+});
+const pendingHomeDraft = computed(() => {
+  const draft = homeAgentDraft.value;
+  if (draft && route.query.homeAgent === draft.id && workspaceStore.project?.directory === draft.directory) return draft;
+});
 const settingsVisible = ref(false);
 const settingsPanel = ref<string>();
 function openSettings(panel?: string) {
   settingsPanel.value = panel;
   settingsVisible.value = true;
 }
-provide("openWorkspaceSettings", () => openSettings());
 provide("openModelSettings", () => openSettings("mediaChannel"));
+provide("canvasAgentControl", { visible: agentVisible, loading: agentLoading, open: openAgent });
 watch(settingsOpenRequest, () => openSettings());
 const canvasPanelRef = ref<InstanceType<typeof canvasPanel>>();
 provide("canvas", () => canvasPanelRef.value?.getCanvasContext());
 provide("mentionCanvas", () => canvasPanelRef.value?.mentionSource);
 const controlLifetime = new AbortController();
+provide("waitForHomeAgentCanvas", async () => {
+  await waitForControlValue(() => canvasPanelRef.value?.canvasReady || undefined,
+    AbortSignal.any([controlLifetime.signal, AbortSignal.timeout(15000)]));
+});
 const projectionJobs = new Map<string, Promise<void>>();
 const projectionAttempts = new Set<string>();
 provide("applyProductionSelection", applyProductionSelection);
-provide("openDirectorSource", async (captureId: string) => { await canvasPanelRef.value?.openDirectorSource(captureId); production.visible = false; });
+provide("openDirectorSource", async (captureId: string, editCurrent?: boolean) => {
+  const panel = canvasPanelRef.value;
+  if (!panel) throw new Error("画布尚未就绪，请重新打开机位参考");
+  await panel.openDirectorSource(captureId, editCurrent);
+  production.visible = false;
+});
 function applyProductionSelection(shotId: string, path: string) {
   const key = JSON.stringify([path, shotId]);
   const prior = projectionJobs.get(key); if (prior) return prior;
@@ -116,15 +166,16 @@ async function openAgent() {
     agentLoading.value = false;
   }
 }
+watch(pendingHomeDraft, draft => { if (draft) void openAgent(); }, { immediate: true });
 registerWorkspaceControl({
   getState: () => ({
     directory: workspaceStore.project?.directory ?? null,
-    canvasId: canvasPanelRef.value?.canvasId || null,
+    canvasId: canvasPanelRef.value?.canvasId ? workspaceStore.independentCanvas?.canvasId ?? canvasPanelRef.value.canvasId : null,
     panel: "canvas",
     tools: canvasPanelRef.value?.canvasReady ? canvasPanelRef.value.getCanvasContext()?.tools ?? [] : [],
   }),
   flushSave,
-  openOverview: canvasId => canvasPanelRef.value!.openOverview(canvasId),
+  openOverview: canvasId => canvasPanelRef.value!.openOverview(canvasId === workspaceStore.independentCanvas?.canvasId ? undefined : canvasId),
   async call(request, signal) {
     const directory = workspaceStore.project?.directory;
     if (!directory) throw new Error("请先打开工作区");
@@ -147,7 +198,10 @@ async function flushSave() {
   await canvasPanelRef.value?.flushSave();
 }
 
-onBeforeRouteLeave(async () => {
+onBeforeRouteLeave(confirmCanvasLeave);
+onBeforeRouteUpdate((to, from) => to.query.canvasId === from.query.canvasId || confirmCanvasLeave());
+
+async function confirmCanvasLeave() {
   if (production.projectionCounts.get(production.directory)) { ElMessage.warning("采用结果正在同步到画布，请稍后退出"); return false; }
   if (canvasPanelRef.value?.saveBusy) {
     ElMessage.warning("工作区操作尚未完成，请稍后退出");
@@ -176,13 +230,20 @@ onBeforeRouteLeave(async () => {
     }
     return leave;
   }
-});
+}
 
 </script>
 
 <style scoped lang="scss">
 .workspacePage {
-  --canvasTopButtonSize: 36px;
+  --canvasHeaderTop: 15px;
+  --canvasHeaderButtonSize: 28px;
+  --canvasHeaderHeight: calc(var(--canvasHeaderButtonSize) + 6px);
+  --canvasHeaderRadius: 14px;
+  --canvasHeaderSurface: color-mix(in srgb, var(--el-bg-color-overlay) 70%, transparent);
+  --canvasHeaderBorder: var(--el-border-color-light);
+  --canvasMenuLeft: calc(2 * var(--canvasHeaderButtonSize) + 32px);
+  &.hasDirectorReferences { --canvasMenuLeft: calc(3 * var(--canvasHeaderButtonSize) + 32px); }
   position: relative;
   width: 100%;
   height: 100vh;
@@ -197,60 +258,45 @@ onBeforeRouteLeave(async () => {
   }
   .workspaceActions {
     position: absolute;
-    top: 15px;
-    right: 15px;
+    top: var(--canvasHeaderTop);
+    left: 12px;
     z-index: 5;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 2px;
+    height: var(--canvasHeaderHeight);
+    box-sizing: border-box;
+    padding: 2px 4px;
+    border: 1px solid var(--canvasHeaderBorder);
+    border-radius: var(--canvasHeaderRadius);
+    background: var(--canvasHeaderSurface);
+    backdrop-filter: blur(6px);
+    box-shadow: var(--el-box-shadow-light);
 
-    .workspaceSettingsButton.canvasTopButton, .agentButton.canvasTopButton {
-      background: var(--el-bg-color-overlay);
-      border-color: var(--el-border-color-light);
-      &:hover { background: var(--el-fill-color); }
+    .workspaceAction {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: var(--canvasHeaderButtonSize);
+      height: var(--canvasHeaderButtonSize);
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 9px;
+      color: var(--el-text-color-regular);
+      &:hover { background: var(--el-fill-color); color: var(--el-text-color-primary); }
+      &:active { background: var(--el-fill-color-dark); }
+      &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 1px; }
+      :deep(.el-badge) { display: inline-flex; }
     }
-    .agentButton.canvasTopButton {
-      width: auto;
-      padding: 0 12px;
-      font-size: 12px;
-      font-weight: 600;
-      :deep(> span) { display: flex; gap: 7px; }
-    }
-  }
-
-  :deep(.canvasTopButton) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--canvasTopButtonSize);
-    height: var(--canvasTopButtonSize);
-    padding: 0;
-    margin: 0;
-    border: 1px solid transparent;
-    border-radius: var(--ui-radius, 8px);
-    background: transparent;
-    color: var(--el-text-color-regular);
-    transition: background-color .15s ease, color .15s ease, border-color .15s ease;
-    &:hover { background: var(--el-fill-color); color: var(--el-text-color-primary); }
-    &:active { background: var(--el-fill-color-dark); }
-    &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
-    &[aria-expanded='true']:not(.sidebarToggle) { background: var(--el-fill-color-light); border-color: var(--el-border-color-light); }
-    .el-badge { display: inline-flex; }
-    svg { flex-shrink: 0; }
   }
 
   @media (pointer: coarse) {
-    --canvasTopButtonSize: 44px;
+    --canvasHeaderButtonSize: 38px;
   }
-
-  @media (prefers-reduced-motion: reduce) { :deep(.canvasTopButton) { transition: none; } }
 
   @media (max-width: 640px) {
     .canvasPanel { width: 100%; }
-    .workspaceActions {
-      right: 12px;
-      .agentButton.canvasTopButton { width: var(--canvasTopButtonSize); padding: 0; :deep(> span > span) { display: none; } }
-    }
   }
 }
 </style>

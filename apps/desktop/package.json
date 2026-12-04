@@ -15,6 +15,6 @@
     "@toonflow/i18n": "workspace:*"
   },
   "devDependencies": {
-    "electrobun": "2.0.1"
+    "electrobun": "2.0.7"
   }
 }

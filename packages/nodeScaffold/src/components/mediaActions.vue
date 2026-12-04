@@ -135,13 +135,14 @@ async function save() {
       const kinds: ("video" | "audio")[] = props.kind === "audio" || action.value === "extractAudio" ? ["audio"] : action.value === "separate" ? ["video", "audio"] : ["video"];
       await loadNodeTypes(kinds.map(kind => `remote-${kind}Node`));
       ensureSource();
-      await workspace.mkdir("assets").catch((cause: { response?: { data?: { data?: { code?: string } } } }) => {
+      const mediaRoot = workspace.independentCanvasId ? "media" : "assets";
+      await workspace.mkdir(mediaRoot).catch((cause: { response?: { data?: { data?: { code?: string } } } }) => {
         if (cause.response?.data?.data?.code !== "EEXIST") throw cause;
       });
       ensureSource();
       const results = kinds.map(kind => ({ kind, id: crypto.randomUUID() }));
       for (const result of results) {
-        const path = `assets/${result.id}`;
+        const path = `${mediaRoot}/${result.id}`;
         // 新目录必须由本次操作独占创建；不复用同名目录，避免覆盖任何已有文件。
         await workspace.mkdir(path);
         created.push(path);
@@ -149,8 +150,8 @@ async function save() {
       }
       const videoResult = results.find(result => result.kind === "video");
       const audioResult = results.find(result => result.kind === "audio");
-      const videoPath = videoResult ? `assets/${videoResult.id}/video.mp4` : undefined;
-      const audioPath = audioResult ? `assets/${audioResult.id}/audio.m4a` : undefined;
+      const videoPath = videoResult ? `${mediaRoot}/${videoResult.id}/video.mp4` : undefined;
+      const audioPath = audioResult ? `${mediaRoot}/${audioResult.id}/audio.m4a` : undefined;
       if (props.kind === "video") await processVideo(currentFfmpeg, currentSource.file.url, { action: action.value as "trim" | "extractAudio" | "separate", videoPath, audioPath, start: start.value, end: end.value }, signal);
       else await processAudio(currentFfmpeg, currentSource.file.url, { action: action.value as "trim" | "speed", outputPath: audioPath!, start: start.value, end: end.value, speed: speed.value }, signal);
       ensureSource();

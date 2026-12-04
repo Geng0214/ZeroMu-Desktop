@@ -1,17 +1,18 @@
 import { lstat, readFile } from "@toonflow/file";
-import { join, relative, resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { projectSchema } from "./schema";
 import { projectPath } from "@/utils/workspace/projectLayout";
+import { resolveWorkspacePath } from "@/utils/workspace/files";
 
 export const projectFileName = "zeromuProject.json";
 
 export async function readProject(directory: string) {
-  const importPath = join(directory, projectPath(directory, "projectImportState.json"));
+  const { path: importPath } = await resolveWorkspacePath(directory, "projectImportState.json", true);
   const importInfo = await lstat(importPath).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
   if (importInfo && (!importInfo.isFile() || importInfo.isSymbolicLink() || importInfo.size > 65536)) throw Object.assign(new Error("导入状态文件无效，请保留目录后重新导入"), { status: 423 });
   const importState = importInfo ? await readFile(importPath, "utf8") : null;
   if (importState && JSON.parse(importState).importing) throw Object.assign(new Error("此目录仍在导入或导入中断，请重试导入或改用新的目标目录；现有文件保留供核对"), { status: 423 });
-  const path = join(directory, projectPath(directory, projectFileName));
+  const { path } = await resolveWorkspacePath(directory, projectFileName, true);
   const info = await lstat(path).catch((cause: NodeJS.ErrnoException) => { if (cause.code === "ENOENT") return null; throw cause; });
   if (!info) return null;
   if (info.isSymbolicLink() || !info.isFile() || info.size > 20 * 1024 * 1024) throw Object.assign(new Error("制作记录须为不超过 20 MB 的普通文件"), { status: 422 });

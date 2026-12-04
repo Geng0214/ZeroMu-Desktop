@@ -5,6 +5,7 @@ import { useNodePreviewReady } from "./useNodePreviewReady";
 export type NodeMediaPreview = { originalUrl: string; thumbnailUrl: string; width: number; height: number; bytes: number; duration: number; mimeType: string; message: string };
 
 export interface WorkspaceFiles {
+  independentCanvasId?: string;
   getDirectory?(): string;
   list(path?: string): Promise<{ directory: string; entries: { name: string; path: string; type: "file" | "directory" }[] }>;
   read(path: string): Promise<ArrayBuffer>;
@@ -27,28 +28,39 @@ function isFolderCanvasId(canvasId: string | undefined) {
   return !!canvasId?.endsWith(`/${canvasContentFile}`);
 }
 
-export function nodeMediaDirectory(canvasId: string | undefined, nodeId: string) {
+export function nodeMediaDirectory(canvasId: string | undefined, nodeId: string, folderCanvas = true, independent = false) {
   if (!nodeId || /[\\/]/.test(nodeId) || nodeId === "." || nodeId === "..") throw new Error("节点 ID 不能作为文件夹名称");
-  if (isFolderCanvasId(canvasId)) return `${canvasId!.slice(0, -(canvasContentFile.length + 1))}/media/${nodeId}`;
+  if (independent) return `media/${nodeId}`;
+  if (folderCanvas && isFolderCanvasId(canvasId)) return `${canvasId!.slice(0, -(canvasContentFile.length + 1))}/media/${nodeId}`;
   return `assets/${nodeId}`;
 }
 
-export async function nodeFileDirectory(files: Partial<Pick<WorkspaceFiles, "list">>, nodeId: string, canvasId?: string) {
-  // 文件夹画布在打开时已完成媒体迁移，直接使用画布内目录，不再探测旧位置。
-  if (isFolderCanvasId(canvasId)) return nodeMediaDirectory(canvasId, nodeId);
+export async function nodeFileDirectory(files: Partial<Pick<WorkspaceFiles, "list" | "independentCanvasId">>, nodeId: string, canvasId?: string, folderCanvas?: boolean) {
+  if (files.independentCanvasId) return nodeMediaDirectory(canvasId, nodeId, folderCanvas, true);
+  if (folderCanvas === false) return nodeMediaDirectory(undefined, nodeId);
+  if (folderCanvas && isFolderCanvasId(canvasId)) return nodeMediaDirectory(canvasId, nodeId);
   const legacy = nodeMediaDirectory(undefined, nodeId);
   const entries = files.list ? (await files.list()).entries : [];
+  const hasReferences = entries.some(item => item.type === "directory" && item.name === "references");
+  // 兼容只传画布路径的调用方。原版也允许把普通 JSON 命名为 draftContent.json。
+  if (folderCanvas === undefined && (isFolderCanvasId(canvasId) || hasReferences)
+    && files.list && entries.some(item => item.type === "directory" && item.name === ".agent")) {
+    const agent = await files.list(".agent");
+    if (agent.entries.some(item => item.type === "directory" && item.name === "zeromu")
+      && (await files.list(".agent/zeromu")).entries.some(item => item.type === "file" && item.name === "workspace.json")) return legacy;
+  }
+  if (isFolderCanvasId(canvasId)) return nodeMediaDirectory(canvasId, nodeId);
   if (entries.some(item => item.type === "directory" && item.name === "assets")) {
     const assets = await files.list?.("assets");
     if (assets?.entries.some(item => item.type === "directory" && item.name === nodeId)) return legacy;
   }
-  const references = entries.some(item => item.type === "directory" && item.name === "references")
+  const references = hasReferences
     ? await files.list?.("references/nodes")
     : undefined;
   return references?.entries.some(item => item.type === "directory" && item.name === nodeId) ? `references/nodes/${nodeId}` : legacy;
 }
 
-export async function uploadNodeFile(files: Pick<WorkspaceFiles, "mkdir" | "write"> & Partial<Pick<WorkspaceFiles, "list">>, nodeId: string, file: File, directory?: string) {
+export async function uploadNodeFile(files: Pick<WorkspaceFiles, "mkdir" | "write"> & Partial<Pick<WorkspaceFiles, "list" | "independentCanvasId">>, nodeId: string, file: File, directory?: string) {
   const target = directory ?? await nodeFileDirectory(files, nodeId);
   const parts = target.split("/");
   for (const path of parts.map((_part, index) => parts.slice(0, index + 1).join("/"))) {
@@ -64,7 +76,7 @@ export async function uploadNodeFile(files: Pick<WorkspaceFiles, "mkdir" | "writ
 
 export function useNodeFiles() {
   const createFiles = inject<(() => WorkspaceFiles) | undefined>("workspaceFiles", undefined);
-  const getCanvasContext = inject<(() => { id: string } | undefined) | undefined>("canvas", undefined);
+  const getCanvasContext = inject<(() => { id: string; folderCanvas?: boolean; independentCanvasId?: string } | undefined) | undefined>("canvas", undefined);
   const retainNodeFiles = inject("retainNodeFiles", false);
 
   function getWorkspaceFiles() {
@@ -74,19 +86,22 @@ export function useNodeFiles() {
 
   // 同步最佳路径：文件夹画布确定返回画布内 media 目录；平铺画布返回 assets/<id>（与生成请求原行为一致）。
   function nodeDirectory(nodeId: string) {
-    return nodeMediaDirectory(getCanvasContext?.()?.id, nodeId);
+    const canvas = getCanvasContext?.();
+    return nodeMediaDirectory(canvas?.id, nodeId, canvas?.folderCanvas, !!canvas?.independentCanvasId);
   }
 
   async function uploadFile(nodeId: string, file: File) {
-    // ACT: 多步上传共用开始时的工作区，避免切换项目后写入另一目录。
-    return uploadNodeFile(getWorkspaceFiles(), nodeId, file, await nodeFileDirectory(getWorkspaceFiles(), nodeId, getCanvasContext?.()?.id));
+    const files = getWorkspaceFiles();
+    const canvas = getCanvasContext?.();
+    return uploadNodeFile(files, nodeId, file, await nodeFileDirectory(files, nodeId, canvas?.id, canvas?.folderCanvas));
   }
 
   async function removeNodeFiles(nodeId: string) {
     // ACT: 支持撤销的画布保留节点素材，不随节点删除物理文件。
     if (retainNodeFiles) return;
     const files = getWorkspaceFiles();
-    const directory = await nodeFileDirectory(files, nodeId, getCanvasContext?.()?.id);
+    const canvas = getCanvasContext?.();
+    const directory = await nodeFileDirectory(files, nodeId, canvas?.id, canvas?.folderCanvas);
     await files.remove(directory, true).catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
       if (error.response?.data?.data?.code !== "ENOENT") throw error;
     });

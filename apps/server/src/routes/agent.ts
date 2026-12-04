@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { CanvasInfo } from "@toonflow/tools-scaffold/runtime";
-import type { AgentEvent } from "@/agent/runtime/types";
+import { agentThinkingLevels, type AgentEvent } from "@/agent/runtime/types";
+import { goalReferenceSchema } from "@/agent/runtime/goal";
 import { validateFields } from "@/lib/middleware";
 import u from "@/utils";
 import { translateError, translateMessage } from "@/lib/i18n";
@@ -11,9 +12,13 @@ const inputSchema = z.object({
   attachments: u.agent.agentAttachmentsSchema.optional(),
   mentions: u.agent.agentMentionsSchema.optional(),
   providerId: z.string().min(1), modelId: z.string().min(1),
-  thinkingLevel: z.enum(["off", "low", "medium", "high"]).optional(),
+  thinkingLevel: z.enum(agentThinkingLevels).optional(),
   sessionFile: z.string().regex(/^[\w-]+\.jsonl$/).optional(),
   resendFrom: z.string().min(1).max(128).optional(),
+  planMode: z.boolean().optional(),
+  goalStart: goalReferenceSchema.optional(),
+  delivery: z.strictObject({ mode: z.enum(["steer", "followUp"]), runId: z.uuid() }).optional(),
+  compact: z.string().trim().max(8000).optional(),
   canvas: z.strictObject({
     id: z.string().min(1).max(256),
     tools: z.array(z.strictObject({

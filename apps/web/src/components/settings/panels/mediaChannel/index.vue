@@ -79,9 +79,14 @@
               clearable
               filterable
               @update:modelValue="value => setDefault(field.kind, typeof value === 'string' ? value : '')">
-              <el-option v-if="field.unavailable" :value="field.unavailable.value" :label="field.unavailable.label" disabled />
+              <template v-if="field.selection" #prefix><modelIcon :model="field.selection.modelId" :label="field.selection.label" aria-hidden="true" /></template>
+              <el-option v-if="field.unavailable" :value="field.unavailable.value" :label="field.unavailable.label" disabled>
+                <modelIcon class="optionIcon" :model="field.unavailable.modelId" :label="field.unavailable.label" aria-hidden="true" /><span>{{ field.unavailable.label }}</span>
+              </el-option>
               <el-option-group v-for="group in optionsFor(field.kind)" :key="group.id" :label="group.label">
-                <el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value" />
+                <el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value">
+                  <modelIcon class="optionIcon" :model="option.modelId" :label="option.label" aria-hidden="true" /><span>{{ option.label }}</span>
+                </el-option>
               </el-option-group>
             </el-select>
           </el-form-item>
@@ -121,6 +126,7 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/model-icons";
 import axios from "axios";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
@@ -134,7 +140,7 @@ import { kindLabels, protocolOptions, protocolKinds, type MediaChannelKind, type
 import type { ChannelCandidate } from "./fetchChannelModels";
 import { creationPreferences, audioFormats } from "@/lib/creationPreferences";
 type DefaultKind = MediaChannelKind | "text";
-type ModelOption = { value: string; label: string };
+type ModelOption = { value: string; label: string; modelId: string };
 type ModelGroup = { id: string; label: string; options: ModelOption[] };
 
 const channelMarker = "ToonflowMediaChannel|";
@@ -217,7 +223,7 @@ const mediaGroups = computed(() => {
     for (const model of provider.models) {
       if (model.type !== "image" && model.type !== "video" && model.type !== "audio") continue;
       const list = groups[model.type];
-      const option: ModelOption = { value: JSON.stringify([provider.id, model.id]), label: model.label || model.id };
+      const option: ModelOption = { value: JSON.stringify([provider.id, model.id]), label: model.label || model.id, modelId: model.id };
       const found = list.find(group => group.id === provider.id);
       if (found) found.options.push(option);
       else list.push({ id: provider.id, label: provider.label, options: [option] });
@@ -228,7 +234,7 @@ const mediaGroups = computed(() => {
 const textGroups = computed<ModelGroup[]>(() => {
   const groups: ModelGroup[] = [];
   for (const choice of modelChoices.value) {
-    const option: ModelOption = { value: choice.value, label: choice.label };
+    const option: ModelOption = { value: choice.value, label: choice.label, modelId: choice.modelId };
     const label = customProviders.value.find(provider => provider.id === choice.providerId)?.label ?? choice.providerId;
     const found = groups.find(group => group.id === choice.providerId);
     if (found) found.options.push(option);
@@ -238,7 +244,8 @@ const textGroups = computed<ModelGroup[]>(() => {
 });
 const defaultSelections = computed(() => scopedDefaultFields.value.map(field => {
   const value = defaultValue(field.kind);
-  if (!value || optionsFor(field.kind).some(group => group.options.some(option => option.value === value))) return { ...field, unavailable: undefined };
+  const selection = value ? optionsFor(field.kind).flatMap(group => group.options).find(option => option.value === value) : undefined;
+  if (!value || selection) return { ...field, selection, unavailable: undefined };
   const saved = record(record(settings.value.mediaChannelDefaults)[field.kind]);
   const provider = field.kind === "text" ? customProviders.value.find(item => item.id === saved.providerId) : providers.value.find(item => item.id === saved.providerId);
   const model = provider?.models.find(item => item.id === saved.modelId);
@@ -246,7 +253,8 @@ const defaultSelections = computed(() => scopedDefaultFields.value.map(field => 
   const requiresKey = field.kind === "text" || record(provider).requiresApiKey !== false;
   const reason = config.apiKeyUnavailable ? "密钥无法解密" : requiresKey && !config.hasApiKey ? "未配置密钥" : "当前不可用";
   const label = model ? `${model.label || model.id}（${reason}）` : "原默认模型不可用，请重新选择";
-  return { ...field, unavailable: { value, label } };
+  const unavailable = { value, label, modelId: stringOf(saved.modelId) };
+  return { ...field, selection: unavailable, unavailable };
 }));
 
 function record(value: unknown): Record<string, unknown> {

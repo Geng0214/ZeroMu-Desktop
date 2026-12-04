@@ -1,9 +1,12 @@
 import type { NodeData } from "@toonflow/nodes-scaffold/connection";
 import type { NodeInputValue } from "@toonflow/nodes-scaffold/values";
+import type { ModelIconData } from "@toonflow/model-icons/view";
 
 export type NodeFrameScope = {
   directory: string;
   canvasId: string;
+  folderCanvas?: boolean;
+  independentCanvasId?: string;
   nodeId: string;
   nodeType: string;
   sessionId: string;
@@ -19,6 +22,11 @@ export type NodeFrameState = {
 
 export type NodeFrameRequest = { type: "request"; id: number; action: string; data?: unknown };
 export type NodeFrameResponse = { type: "response"; id: number; data?: unknown; error?: string; errorCode?: string };
+export type NodeFrameModels = {
+  models: { modelId: string; label?: string }[];
+  iconIndexes: number[];
+  icons: (ModelIconData | undefined)[];
+};
 export type NodeFrameEvent = { type: "ready" } | { type: "error"; message?: string } | { type: "status"; canUnload: boolean };
 export type NodeFrameUpdate = { type: "update"; selected: boolean; inputs: NodeFrameState["inputs"]; config: NodeFrameState["config"]; appearance: NodeFrameState["appearance"] };
 export type NodeFrameInvoke = { type: "invoke"; id: number; action: "save" | "copy" | "delete"; reason?: "reload" };
@@ -26,7 +34,7 @@ export type NodeFrameInvokeResult = { type: "invoked"; id: number; data?: unknow
 
 export function sameNodeFrameScope(left: NodeFrameScope | undefined, right: NodeFrameScope) {
   return left?.directory === right.directory && left.canvasId === right.canvasId && left.nodeId === right.nodeId
-    && left.nodeType === right.nodeType && left.sessionId === right.sessionId;
+    && left.nodeType === right.nodeType && left.sessionId === right.sessionId && left.independentCanvasId === right.independentCanvasId;
 }
 
 function requestBytes(value: unknown, limit = 1_000_000, seen = new Set<object>(), depth = 0): number {

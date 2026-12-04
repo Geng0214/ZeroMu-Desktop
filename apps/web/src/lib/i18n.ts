@@ -1,11 +1,8 @@
 import axios, { type AxiosInstance } from "axios";
-import { ElMessage } from "element-plus";
-import { computed, watch } from "vue";
-import { locale, setLocale, translate } from "@toonflow/i18n/vue";
-import { uiSettings } from "@/stores/settings";
+import { computed } from "vue";
+import { locale, translate } from "@toonflow/i18n/vue";
 import type { LocaleConfig } from "vue-stream-markdown";
 import "dayjs/locale/zh-cn";
-import "dayjs/locale/zh-tw";
 
 export function registerApiLanguage(client: AxiosInstance) {
   const interceptor = client.interceptors.request.use(config => {
@@ -18,18 +15,8 @@ export function registerApiLanguage(client: AxiosInstance) {
 }
 
 export function registerLanguage() {
-  const applyLanguage = () => { void setLocale(uiSettings.value.language).catch(() => ElMessage.error("语言包加载失败，请检查连接后重新选择语言")); };
-  const stopSettings = watch(() => uiSettings.value.language, applyLanguage, { immediate: true, flush: "sync" });
-  const stopDocument = watch(locale, value => {
-    document.documentElement.lang = value;
-    document.documentElement.dir = "ltr";
-  }, { immediate: true });
-  const stopRequests = registerApiLanguage(axios);
-  return () => {
-    stopSettings();
-    stopDocument();
-    stopRequests();
-  };
+  document.documentElement.lang = locale.value;
+  return registerApiLanguage(axios);
 }
 
 // ACT: 只翻译 Markdown 控件，用户输入和模型生成的正文原样显示。

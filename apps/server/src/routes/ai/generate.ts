@@ -40,7 +40,7 @@ const contextSchema: z.ZodType<Context> = z.object({
   systemPrompt: z.string().max(100000).optional(),
   messages: z.array(messageSchema).min(1).max(2000),
   tools: z.array(z.object({
-    name: z.string().regex(/^[a-z][a-zA-Z0-9]{0,63}$/),
+    name: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,63}$/),
     description: z.string().min(1).max(10000),
     parameters: z.record(z.string(), z.json()).refine(value => value.type === "object" && JSON.stringify(value).length <= 100000, "工具参数必须是 JSON 对象结构，且不超过 100 KB"),
     constrainedSampling: z.union([
@@ -48,12 +48,13 @@ const contextSchema: z.ZodType<Context> = z.object({
       z.object({ type: z.literal("json_schema"), strict: z.enum(["prefer", "require"]) }),
       z.object({ type: z.literal("grammar"), variants: z.object({ openai_lark: z.string().optional(), openai_regex: z.string().optional() }) }),
     ]).optional(),
-  })).max(32).refine(tools => new Set(tools.map(tool => tool.name)).size === tools.length, "工具名称不能重复").optional(),
+  })).max(64).refine(tools => new Set(tools.map(tool => tool.name)).size === tools.length, "工具名称不能重复").optional(),
 }).refine(context => Buffer.byteLength(JSON.stringify(context)) <= 8000000, "模型上下文不能超过 8 MB");
 
 const inputSchema = z.object({
   providerId: z.string().min(1), modelId: z.string().min(1),
   context: contextSchema,
+  thinkingLevel: z.enum(u.ai.nodeThinkingLevels).optional(),
   directory: z.string().min(1).max(4096).optional(),
   references: z.array(u.ai.aiReferenceSchema).max(32).optional(),
 });
@@ -71,7 +72,7 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     const directory = input.references?.some(item => item.dataType !== "STRING")
       ? await u.workspace.resolveWorkspace(req, input.directory ?? "") : undefined;
     const references = await u.ai.readAiReferences(directory, input.references ?? [], controller.signal);
-    const stream = u.ai.streamAi(configured, input.context, controller.signal, references);
+    const { stream, getConnectionError } = u.ai.streamAi(configured, input.context, controller.signal, references, input.thinkingLevel);
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
     res.flushHeaders();
     const send = (event: object) => { if (!res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
@@ -85,7 +86,7 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
       if (message.stopReason === "error" || message.stopReason === "aborted") throw new Error(message.errorMessage || "模型请求失败");
       send({ type: "done", message });
     } catch (error) {
-      send({ type: "error", message: error instanceof Error ? translateError(error) : translateMessage("模型请求失败") });
+      send({ type: "error", message: error instanceof Error ? translateError(getConnectionError(error.message) ?? error) : translateMessage("模型请求失败") });
     } finally {
       res.end();
     }

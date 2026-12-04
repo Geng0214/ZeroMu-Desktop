@@ -1,0 +1,19 @@
+{
+  "name": "@toonflow/tool-truman-map",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@toonflow/file": "workspace:*",
+    "acorn": "8.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@toonflow/tools-scaffold": "workspace:*",
+    "typescript": "~6.0.3"
+  }
+}

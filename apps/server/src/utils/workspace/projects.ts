@@ -1,11 +1,12 @@
-import { lstat, mkdir, mkdirSync, open, readFile, readdir, realpath, rm, writeAtomic, withFileAccess } from "@toonflow/file";
+import { lstat, mkdir, mkdirSync, readFile, readdir, realpath, rm, writeAtomic, withFileAccess } from "@toonflow/file";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import conf from "@/utils/conf";
 import { projectFileName, readProject } from "@/utils/production/format";
 import { projectSchema } from "@/utils/production/schema";
-import { canvasContentName, canvasDisplayName, projectCanvasFolder, projectLayoutVersion, projectPath } from "./projectLayout";
-import { isWithin, renameWorkspaceFile } from "./files";
+import { canvasContentName, canvasDisplayName, projectCanvasFolder, projectLayoutVersion, projectPath, readCanvasHeader, toonflowLayoutVersion, toonflowWorkspaceMarker } from "./projectLayout";
+import { isWithin, renameWorkspaceFile, resolveWorkspacePath } from "./files";
+import { isNativeCanvasDirectory } from "./canvases";
 
 const workspaceFile = "zeromuWorkspace.json";
 // 删除项目改为移入工作空间内的回收目录，避免一次误点造成不可恢复的原件丢失。
@@ -27,37 +28,40 @@ export function selectedWorkspace() {
   return directory;
 }
 async function readWorkspace(directory: string) {
-  const path = join(directory, projectPath(directory, workspaceFile));
+  const { path } = await resolveWorkspacePath(directory, workspaceFile, true);
   const value = await info(path);
   if (!value?.isFile() || value.isSymbolicLink() || value.size > 65536) fail("工作空间记录无效，请重新选择完整的工作空间", 422);
   try { return workspaceSchema.parse(JSON.parse(await readFile(path, "utf8"))); }
   catch { fail("工作空间记录无法读取，原文件已保留", 422); }
 }
-async function readCanvasHeader(path: string) {
-  const handle = await open(path, "r"), header = Buffer.alloc(512);
-  try { await handle.read(header, 0, 512, 0); } finally { await handle.close(); }
-  return /"toonflowCanvas"\s*:\s*true/.test(header.toString("utf8"));
-}
+const canvasSearchExcluded = new Set(["assets", ".agent", ".git", "node_modules", "zeromutrash"]);
 
-// 统一列出画布内容文件：v4 文件夹画布 + 平铺 JSON（v3 遗留与制作工作室画布）。
+// 原版可把 JSON 画布放在任意普通子文件夹，旧零幕空间沿用既有画布目录。
 export async function listCanvasFiles(directory: string) {
+  if (await isNativeCanvasDirectory(directory)) return [];
   const folder = projectCanvasFolder(directory);
-  const root = folder ? join(directory, folder) : directory;
-  const entries = await readdir(root, { withFileTypes: true }).catch((cause: NodeJS.ErrnoException) => { if (cause.code === "ENOENT") return []; throw cause; });
+  const recursive = projectLayoutVersion(directory) === toonflowLayoutVersion;
+  const folders = [folder];
   const canvases: { canvasId: string; name: string; updatedAt: number }[] = [];
-  for (const entry of entries) {
-    if (entry.isDirectory()) {
-      if (!folder) continue;
-      const canvasId = `${folder}/${entry.name}/${canvasContentName}`;
-      const content = join(directory, canvasId);
-      if (!await readCanvasHeader(content).catch(() => false)) continue;
-      canvases.push({ canvasId, name: entry.name, updatedAt: (await lstat(content)).mtimeMs });
-      continue;
+  for (const current of folders) {
+    const entries = await resolveWorkspacePath(directory, current)
+      .then(({ path }) => readdir(path, { withFileTypes: true }))
+      .catch((cause: NodeJS.ErrnoException) => { if (cause.code === "ENOENT") return []; throw cause; });
+    for (const entry of entries) {
+      const path = current ? `${current}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (entry.name.startsWith(".canvas") || await isNativeCanvasDirectory(join(directory, path))) continue;
+        if (recursive && !canvasSearchExcluded.has(entry.name.toLowerCase())) folders.push(path);
+        else if (folder) {
+          const canvasId = `${path}/${canvasContentName}`;
+          const content = join(directory, canvasId);
+          const file = await info(content);
+          if (file?.isFile() && await readCanvasHeader(content)) canvases.push({ canvasId, name: entry.name, updatedAt: file.mtimeMs });
+        }
+      } else if (entry.isFile() && /\.json$/i.test(entry.name) && await readCanvasHeader(join(directory, path))) {
+        canvases.push({ canvasId: path, name: entry.name.replace(/\.json$/i, ""), updatedAt: (await lstat(join(directory, path))).mtimeMs });
+      }
     }
-    if (!entry.isFile() || !/\.json$/i.test(entry.name)) continue;
-    const path = join(root, entry.name);
-    if (!await readCanvasHeader(path)) continue;
-    canvases.push({ canvasId: `${folder ? folder + "/" : ""}${entry.name}`, name: entry.name.replace(/\.json$/i, ""), updatedAt: (await lstat(path)).mtimeMs });
   }
   return canvases;
 }
@@ -79,7 +83,7 @@ async function projectInfo(directory: string, name?: string) {
     directory,
     name: record?.name || name || basename(directory),
     ...(record?.projectId ? { projectId: record.projectId } : {}),
-    layout: layout > 0 ? "organized" as const : "legacy" as const,
+    layout: layout === toonflowLayoutVersion ? "toonflow" as const : layout > 0 ? "organized" as const : "legacy" as const,
     lastOpenedAt: Date.now(),
     canvasCount: summary.count,
     updatedAt: Math.max(record?.updatedAt ?? 0, summary.updatedAt),
@@ -110,6 +114,12 @@ async function savedProjects() {
   const candidates = [...(parsed.data.projectList ?? []), ...(parsed.data.legacyProjects ?? []), ...(parsed.data.project ? [parsed.data.project] : [])];
   return { candidates, active: parsed.data.project ?? null, issues: [] as string[] };
 }
+export async function registeredCanvasDirectories() {
+  const { candidates } = await savedProjects();
+  const current = conf.get("workspaceDirectory", "");
+  return [...new Map([...candidates.map(item => item.directory), current]
+    .filter(isAbsolute).map(path => [directoryKey(path), path])).values()];
+}
 export async function workspaceState(directory = conf.get("workspaceDirectory", "")) {
   const issues: string[] = [];
   let workspace: { directory: string; name: string; workspaceId: string } | null = null;
@@ -121,8 +131,8 @@ export async function workspaceState(directory = conf.get("workspaceDirectory", 
   active = saved.active;
   if (directory) {
     try {
-      const record = await readWorkspace(directory);
       const root = await realpath(directory);
+      const record = await readWorkspace(root);
       workspace = { directory: root, name: record.name, workspaceId: record.workspaceId };
       // 一级结构：工作空间根目录就是当前项目容器，不再把子目录当项目列出来。
       await ensureRootProject(root);
@@ -265,22 +275,22 @@ function collectMovedSourceParents(moved: Map<string, string>): string[] {
   }
   return [...parents];
 }
-// 新工作空间只创建 canvases、assets、data；旧格式保留原保存位置。
+// 原版画布直接写入根目录，已有项目里的文件与索引按原格式初始化。
 async function ensureRootProject(root: string) {
   if (await info(join(root, projectPath(root, projectFileName)))) return;
   const version = projectLayoutVersion(root);
   const folder = projectCanvasFolder(root);
   const folderCanvas = version >= 4 && !!folder;
-  const initialCanvasId = folderCanvas ? `${folder}/无限画布1/${canvasContentName}` : `${folder ? `${folder}/` : ""}无限画布1.json`;
+  const toonflowLayout = version === toonflowLayoutVersion;
+  const initialCanvasId = toonflowLayout ? "画布1.json" : folderCanvas ? `${folder}/无限画布1/${canvasContentName}` : `${folder ? `${folder}/` : ""}无限画布1.json`;
   const initialCanvas = join(root, initialCanvasId);
   // 同名文件可能是用户自己的内容；已存在就不再创建，否则独占写抛 EEXIST 会让整个选择流程失败。
   const existing = await canvasSummary(root);
   const canvasPath = existing.count || await info(initialCanvas) ? "" : initialCanvas;
   const canvasDirectory = folderCanvas && canvasPath ? dirname(canvasPath) : "";
-  const dataDirectory = join(root, version >= 3 ? "data" : "projectData");
-  const layoutPath = join(dataDirectory, "layout.json");
+  const layoutPath = join(root, version >= 3 ? "data" : "projectData", "layout.json");
   const manifestPath = join(root, projectPath(root, projectFileName));
-  const layoutExisted = await info(layoutPath);
+  const needsLayout = !toonflowLayout && !await info(layoutPath);
   const record = projectSchema.parse({
     zeromuProject: true, schemaVersion: 1, projectId: crypto.randomUUID(), name: basename(root), revision: 0,
     createdAt: Date.now(), updatedAt: Date.now(),
@@ -290,7 +300,7 @@ async function ensureRootProject(root: string) {
   });
   let canvasCreated = false, layoutCreated = false, manifestCreated = false;
   try {
-    await ensureFolder(dataDirectory);
+    await ensureFolder(dirname(manifestPath));
     if (folder) await ensureFolder(join(root, folder));
     if (canvasPath) {
       if (canvasDirectory) await ensureFolder(canvasDirectory);
@@ -303,7 +313,8 @@ async function ensureRootProject(root: string) {
         }, null, 2), { exclusive: true });
       }
     }
-    if (!layoutExisted) {
+    if (needsLayout) {
+      await ensureFolder(dirname(layoutPath));
       await writeAtomic(layoutPath, JSON.stringify({ zeromuProjectLayout: folderCanvas ? 5 : 2 }, null, 2), { exclusive: true });
       layoutCreated = true;
     }
@@ -318,16 +329,16 @@ async function ensureRootProject(root: string) {
 }
 export async function selectWorkspace(directory: string) {
   directory = await realpath(directory);
+  if (await isNativeCanvasDirectory(directory)) fail("请从画布库打开独立画布包");
   for (let parent = dirname(directory); parent !== dirname(parent); parent = dirname(parent)) {
-    if (await info(join(parent, workspaceFile)) || await info(join(parent, "data", "workspace.json"))) fail("请选择完整的工作空间，不要选择它内部的素材或数据目录", 409);
+    if (await info(join(parent, workspaceFile)) || await info(join(parent, "data", "workspace.json")) || await info(join(parent, toonflowWorkspaceMarker))) fail("请选择完整的工作空间，不要选择它内部的素材或数据目录", 409);
   }
   return withFileAccess([join(directory, workspaceFile) + ".mutation"], "write", async () => {
     if (!await info(join(directory, projectPath(directory, workspaceFile)))) {
-      if (!projectLayoutVersion(directory) && !(await canvasSummary(directory)).count && !await info(join(directory, projectFileName))) {
-        for (const name of ["canvases", "assets", "data"]) await ensureFolder(join(directory, name));
-        await writeAtomic(join(directory, "data", "layout.json"), JSON.stringify({ zeromuProjectLayout: 5 }, null, 2), { exclusive: true });
-      }
-      await writeAtomic(join(directory, projectPath(directory, workspaceFile)), JSON.stringify({ zeromuWorkspace: true, schemaVersion: 1, workspaceId: crypto.randomUUID(), name: basename(directory), createdAt: Date.now() }, null, 2), { exclusive: true });
+      const native = !projectLayoutVersion(directory) && !await info(join(directory, projectFileName));
+      const target = join(directory, native ? toonflowWorkspaceMarker : projectPath(directory, workspaceFile));
+      await ensureFolder(dirname(target));
+      await writeAtomic(target, JSON.stringify({ zeromuWorkspace: true, schemaVersion: 1, workspaceId: crypto.randomUUID(), name: basename(directory), createdAt: Date.now() }, null, 2), { exclusive: true });
     }
     await readWorkspace(directory);
     const root = await realpath(directory);
@@ -345,6 +356,7 @@ async function migrateWorkspaceLayout(directory: string) {
 
 export async function openWorkspaceProject(directory: string) {
   const root = await realpath(directory);
+  if (await isNativeCanvasDirectory(root)) fail("请从画布库打开独立画布包");
   // 打开时升级到最新布局；此时编辑器尚未加载画布，重命名不会打断保存。
   await migrateWorkspaceLayout(root);
   return projectInfo(root);

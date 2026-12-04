@@ -14,7 +14,11 @@
       <p v-if="pulling && !filteredModels.length" class="pickerEmpty" role="status">正在拉取模型列表…</p>
       <p v-else-if="!filteredModels.length" class="pickerEmpty">没有匹配的模型</p>
       <div v-else class="pickerGrid">
-        <label v-for="model in filteredModels" :key="model.id" class="pickerModel" :class="{ selected: selectedIds.includes(model.id), unavailable: !model.type }"><input v-model="selectedIds" type="checkbox" :disabled="saving || !model.type" :value="model.id" :aria-label="'选择模型 ' + model.id" /><span :title="model.id">{{ model.id }}<small v-if="!model.type">{{ model.unavailableReason }}</small><small v-else-if="model.label && model.label !== model.id">{{ model.label }}</small></span></label>
+        <label v-for="model in filteredModels" :key="model.id" class="pickerModel" :class="{ selected: selectedIds.includes(model.id), unavailable: !model.type }">
+          <input v-model="selectedIds" type="checkbox" :disabled="saving || !model.type" :value="model.id" :aria-label="'选择模型 ' + model.id" />
+          <modelIcon :model="model.id" :label="model.label" aria-hidden="true" />
+          <span :title="model.id">{{ model.id }}<small v-if="!model.type">{{ model.unavailableReason }}</small><small v-else-if="model.label && model.label !== model.id">{{ model.label }}</small></span>
+        </label>
       </div>
     </div>
     <el-alert v-if="error" class="pickerError" :title="error" type="error" :closable="false" showIcon />
@@ -24,6 +28,7 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/model-icons";
 import axios from "axios";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ElMessage } from "element-plus";

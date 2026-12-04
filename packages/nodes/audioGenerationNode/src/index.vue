@@ -37,9 +37,11 @@
           <el-select v-model="data.model" class="modelSelect" filterable :loading="modelsLoading" :disabled="generating || deleting || uploading"
             placeholder="选择语音模型" aria-label="语音模型" noDataText="请先在模型渠道中配置音频 API"
             placement="top-start" @visible-change="visible => visible && refreshModels()">
-            <template #prefix><icon-sparkles :size="17" /></template>
+            <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
             <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-              <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="JSON.stringify([item.providerId, item.modelId])" />
+              <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="JSON.stringify([item.providerId, item.modelId])">
+                <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
+              </el-option>
             </el-option-group>
           </el-select>
           <el-popover trigger="click" placement="top-start" width="min(320px, calc(100vw - 24px))" :showArrow="false" :disabled="generating || deleting || uploading">
@@ -89,10 +91,11 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
 import { audioNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, inject, onMounted, onScopeDispose, ref, watch, type Ref } from "vue";
 import { ElButton, ElPopover, ElForm, ElFormItem, ElInput, ElInputNumber, ElSelect, ElOption, ElOptionGroup } from "element-plus";
-import { IconUpload, IconPlayerStop, IconArrowUp, IconSparkles, IconAdjustmentsHorizontal, IconChevronDown } from "@tabler/icons-vue";
+import { IconUpload, IconPlayerStop, IconArrowUp, IconAdjustmentsHorizontal, IconChevronDown } from "@tabler/icons-vue";
 import { getMediaCapabilityError, groupNodeModels, invalidateNodeModels, nodeSkeleton, nodeComposer, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
 import mediaActions from "@toonflow/nodes-scaffold/mediaActions";
@@ -105,7 +108,7 @@ defineOptions({
     { id: "audio", type: "source", dataType: "AUDIO", label: "音频输出" },
   ] satisfies NodeHandle[],
 });
-const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals } = useNode({ label: "音频" });
+const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals } = useNode({ label: "音频", restoreMediaTask: "audio" });
 // ACT: 保留旧类型、节点 ID 和文件引用，只统一内置默认标题。
 if (["音频素材", "音频生成", "语音生成"].includes(String(node.data.label))) node.data.label = "音频";
 const data = computed(() => node.data as { prompt: string; model: string; voice: string; speed: number; format: string });
@@ -228,6 +231,7 @@ async function startGeneration() {
     controller.signal.throwIfAborted();
     if (!result) throw new Error("供应商未返回音频");
     outputs.value.audio = { dataType: "AUDIO", value: { url: result.path, mimeType: result.mimeType } };
+    delete node.data.generationTaskId;
   }).catch(reportError).finally(() => { generationController = undefined; });
   return { status: "generating" };
 }

@@ -2,8 +2,9 @@ import * as vueRuntime from "vue";
 import * as vueFlowRuntime from "@vue-flow/core";
 import * as elementPlusRuntime from "element-plus";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
+import { modelIcon, modelIconSource, type ModelIconData } from "@toonflow/model-icons/view";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import type { NodeFrameInvoke, NodeFrameInvokeResult, NodeFrameResponse, NodeFrameState, NodeFrameUpdate } from "./nodeFrameProtocol";
+import type { NodeFrameInvoke, NodeFrameInvokeResult, NodeFrameModels, NodeFrameResponse, NodeFrameState, NodeFrameUpdate } from "./nodeFrameProtocol";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
 
@@ -120,13 +121,22 @@ window.addEventListener("message", function initialize(event: MessageEvent) {
       toonflowNodeHost?: unknown;
       toonflowNodes?: Record<string, vueRuntime.Component>;
     };
+    const iconsByModel = vueRuntime.shallowReactive(new Map<string, ModelIconData>());
+    async function loadModels(action: "ai.models" | "ai.mediaModels") {
+      const { models, iconIndexes, icons }: NodeFrameModels = await request(action);
+      models.forEach((model, index) => {
+        const key = JSON.stringify([model.modelId, model.label]);
+        const icon = icons[iconIndexes[index]!];
+        if (icon) iconsByModel.set(key, icon);
+        else iconsByModel.delete(key);
+      });
+      return models;
+    }
+    const nodeAiBridge = { canGenerate: false, getModels: () => loadModels("ai.models"), getMediaModels: () => loadModels("ai.mediaModels") };
     nodeWindow.toonflowNodeHost = {
       vue: vueRuntime, vueFlow: vueFlowRuntime, elementPlus: elementPlusRuntime,
-      nodeAiBridge: {
-        canGenerate: false,
-        getModels: () => request("ai.models"),
-        getMediaModels: () => request("ai.mediaModels"),
-      },
+      modelIcons: { modelIcon },
+      nodeAiBridge,
       ai: {
         runAgentLoop: () => Promise.reject(new Error("节点生成能力尚未接入隔离通道")),
         createAssistantMessageEventStream,
@@ -200,7 +210,7 @@ window.addEventListener("message", function initialize(event: MessageEvent) {
     });
     app.provide("nodeInputSnapshot", (nodeId: string, handleId: string) => nodeId === state.scope.nodeId ? inputSnapshot[handleId] ?? [] : undefined);
     app.provide("nodeRemoveReference", (handleId: string, source: string, sourceHandle: string) => request("node.disconnect", { handleId, source, sourceHandle }));
-    app.provide("canvas", () => ({ id: state.scope.canvasId }));
+    app.provide("canvas", () => ({ id: state.scope.canvasId, folderCanvas: state.scope.folderCanvas, independentCanvasId: state.scope.independentCanvasId }));
     app.provide("workspaceDirectory", () => state.scope.directory);
     app.provide("retainNodeFiles", true);
     app.provide("nodeDraftStore", {
@@ -208,12 +218,10 @@ window.addEventListener("message", function initialize(event: MessageEvent) {
       set: (value: string) => request("draft.set", { value }),
       remove: () => request("draft.remove"),
     });
-    app.provide("nodeAiBridge", {
-      canGenerate: false,
-      getModels: () => request("ai.models"),
-      getMediaModels: () => request("ai.mediaModels"),
-    });
+    app.provide("nodeAiBridge", nodeAiBridge);
+    app.provide(modelIconSource, (model, label) => iconsByModel.get(JSON.stringify([model, label])));
     app.provide("workspaceFiles", () => ({
+      independentCanvasId: state.scope.independentCanvasId,
       getDirectory: () => state.scope.directory,
       list: (path?: string) => request("files.list", { path }),
       read: (path: string) => request("files.read", { path }),

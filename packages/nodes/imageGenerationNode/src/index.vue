@@ -60,13 +60,15 @@
             noDataText="请先在设置中添加图片模型"
             placement="top-start"
             @visible-change="(visible) => visible && loadModels().catch((error) => showNodeError(error, '模型读取失败'))">
-            <template #prefix><icon-sparkles :size="17" /></template>
+            <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
             <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
               <el-option
                 v-for="item in provider.models"
                 :key="item.modelId"
                 :label="item.label"
-                :value="JSON.stringify([item.providerId, item.modelId])" />
+                :value="JSON.stringify([item.providerId, item.modelId])">
+                <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
+              </el-option>
             </el-option-group>
           </el-select>
           <span class="footerDivider" aria-hidden="true" />
@@ -102,10 +104,11 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
 import { imageNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { ElButton, ElSelect, ElOption, ElOptionGroup, ElLoading, ElImageViewer } from "element-plus";
-import { IconUpload, IconSparkles, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
+import { IconUpload, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
 import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, supportsImageSize, groupNodeModels, nodeSkeleton, nodeComposer, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import promptInput from "@toonflow/nodes-scaffold/promptInput";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
@@ -123,6 +126,7 @@ defineOptions({
 const vLoading = ElLoading.directive;
 const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals } = useNode({
   label: "图片",
+  restoreMediaTask: "image",
 });
 // ACT: 保留旧类型、节点 ID 和文件引用，只统一内置默认标题。
 if (["图片素材", "图片生成"].includes(String(node.data.label))) node.data.label = "图片";
@@ -275,7 +279,7 @@ async function startGeneration() {
   };
   const inpaint: ImageInpaint | undefined = data.value.inpaint ? JSON.parse(JSON.stringify(data.value.inpaint)) : undefined;
   generationController = controller;
-  // ACT: 工具立即返回，任务由节点持有，停止或卸载时取消。
+  // ACT: 工具立即返回，节点卸载时停止轮询，持久任务继续落盘。
   generation = generationState.run(() => workspace
     .list()
     .then(({ directory }) => {
@@ -287,6 +291,7 @@ async function startGeneration() {
       if (!result) throw new Error("供应商未返回图片");
       if (result.warning) showNodeError(result.warning, "部分结果未完成");
       outputs.value.image = { dataType: "IMAGE", value: { url: result.path, mimeType: result.mimeType } };
+      delete node.data.generationTaskId;
     }))
     .catch((error) => showNodeError(error, "图片生成失败"))
     .finally(() => {

@@ -26,7 +26,6 @@ import axios from "axios";
 import { waitForControlValue } from "@/lib/mcpControl";
 import canvasPanel from "./index.vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
-import { canvasNameOf } from "@/pages/workspace/canvasFile";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { createCanvasMention, mentionNodeOutputs, queryMentionNodes, type MentionCanvasSource } from "@toonflow/server/agent/mentionSources";
 import type { CanvasHistoryState } from "./useCanvasHistory";
@@ -41,13 +40,14 @@ const canvasId = computed(() => activeInstance.value?.canvasId ?? "");
 const canvasReady = computed(() => activeInstance.value?.canvasReady ?? false);
 const lifetime = new AbortController();
 const workspaceStore = useWorkspaceStore();
-watch(canvasId, value => { const directory = workspaceStore.project?.directory; if (directory && value) workspaceStore.lastCanvas = { directory, canvasId: value }; });
-const canvases = shallowRef<{ id: string; flow?: unknown }[]>([]);
+watch(canvasId, value => {
+  const directory = workspaceStore.project?.directory;
+  if (!workspaceStore.independentCanvas && directory && value) workspaceStore.lastCanvas = { directory, canvasId: value };
+});
+const canvases = shallowRef<{ id: string; name: string; flow?: unknown }[]>([]);
 const histories = new WeakMap<object, CanvasHistoryState>();
 const lastUsed = new Map<string, number>();
 provide("canvasList", canvases);
-provide("canvasAssetNodes", (id: string) => [...instances.values()].find(panel => panel.canvasId === id)?.getRetainedNodes()
-  ?? histories.get(canvases.value.find(canvas => canvas.id === id) ?? {})?.nodes ?? []);
 watch(canvases, (current, previous) => {
   const removed = new Set(previous.filter(canvas => !current.includes(canvas)).map(canvas => canvas.id));
   if (!removed.size) return;
@@ -159,7 +159,7 @@ function mentionInstance(canvasId: string) {
 
 const mentionSource: MentionCanvasSource = {
   currentCanvasId: () => canvasId.value,
-  canvases: () => canvases.value.map(canvas => ({ id: canvas.id, name: canvasNameOf(canvas.id) })),
+  canvases: () => canvases.value.map(({ id, name }) => ({ id, name })),
   nodes(canvasId, options) {
     const panel = mentionInstance(canvasId);
     if (!panel) return;
@@ -208,7 +208,7 @@ async function applyProductionSelection(shotId: string, directory: string) {
   await panel.applyProductionSelection(selection, directory);
   return selection;
 }
-async function openDirectorSource(captureId: string) {
+async function openDirectorSource(captureId: string, editCurrent = false) {
   const directory = workspaceStore.project?.directory;
   if (!directory) throw new Error("请先选择工作空间");
   const { data } = await axios.get<{ data: import("@toonflow/nodes-scaffold/directorProduction").DirectorCapture }>("/api/production/director/capture", { params: { directory, captureId }, headers: { "x-toonflow-workspace": "1" }, signal: lifetime.signal });
@@ -216,7 +216,7 @@ async function openDirectorSource(captureId: string) {
   await activateCanvas(data.data.canvasId, lifetime.signal);
   const panel = [...instances.values()].find(panel => panel.canvasId === data.data.canvasId);
   if (!panel) throw new Error("机位所属画布尚未打开，请重试");
-  await panel.openDirectorSource(data.data);
+  await panel.openDirectorSource(data.data, editCurrent);
 }
 function hasProductionSelection(canvasId: string, nodeId: string, candidateId: string) { return [...instances.values()].find(panel => panel.canvasId === canvasId)?.hasProductionSelection(nodeId, candidateId) || false; }
 defineExpose({ canvasId, canvasReady, getCanvasContext, flushSave, cancelSave, locateTask,

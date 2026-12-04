@@ -81,7 +81,8 @@ export async function listTools() {
 
 export async function loadTool(name: string, directory = toolsDirectory) {
   const { source, metadata } = await readTool(name, directory);
-  const plugin = await createIsolatedTool(source);
+  const kilnDataDirectory = name === "trumanMap" ? resolve(dirname(conf.path), "pluginResources", "trumanMap") : undefined;
+  const plugin = await createIsolatedTool(source, undefined, kilnDataDirectory);
   return { plugin, metadata };
 }
 

@@ -1,20 +1,86 @@
 html:root.indexInterface {
-  --indexBg: #e1e9dd;
-  --indexSurface: #edf4e9;
-  --indexRaised: #e3ebde;
-  --indexText: #2d382c;
-  --indexMuted: #576353;
-  --indexLine: #c5d2bf;
-  --indexAccent: #6a5c8e;
+  --indexBg: var(--ui-lightSurface);
+  --indexSurface: var(--ui-lightOverlay);
+  --indexRaised: var(--ui-lightRaised);
+  --indexText: var(--ui-lightText);
+  --indexMuted: var(--ui-lightMuted);
+  --indexLine: var(--ui-lightBorder);
+  --indexAccent: var(--uiAccentColor);
+  --indexAccentText: var(--uiAccentContrast);
+  --indexAction: var(--indexAccent);
+  --indexActionText: var(--indexAccentText);
+  --indexActionHover: color-mix(in srgb, var(--indexAction) 88%, black);
+  --indexControlHeight: 34px;
+  --indexControlRadius: 6px;
+  --indexCardRadius: 8px;
+  --indexCardMin: 215px;
 
   &.dark {
-    --indexBg: #111315;
-    --indexSurface: #191c1f;
-    --indexRaised: #272c30;
-    --indexText: #e9e7e1;
-    --indexMuted: #8c918f;
-    --indexLine: #303539;
-    --indexAccent: #e7b56a;
+    --indexBg: #191a1c;
+    --indexSurface: #212225;
+    --indexRaised: #2c2e32;
+    --indexText: #eef0f3;
+    --indexMuted: #a7abb3;
+    --indexLine: #37393d;
+    --indexAccent: #8fb4ff;
+    --indexAccentText: var(--indexBg);
+    --indexAction: #2d65c4;
+    --indexActionText: #fff;
+    --indexActionHover: #2456ab;
+  }
+
+  .indexPageHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 24px;
+    margin-bottom: 18px;
+
+    .indexPageHeading {
+      min-width: 0;
+      h1 { margin: 0 0 4px; font-size: clamp(22px, 2vw, 27px); line-height: 1.25; font-weight: 600; }
+      p, span { margin: 0; color: var(--indexMuted); font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+    }
+
+    .indexPageActions {
+      --el-component-size: var(--indexControlHeight);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      max-width: 100%;
+
+      .indexPageSearch { width: clamp(155px, 17vw, 240px); min-width: 0; }
+      .el-button { margin-left: 0; font-size: 13px; }
+    }
+
+    @media (max-width: 590px) {
+      .indexPageActions {
+        width: 100%;
+        .indexPageSearch { width: 100%; }
+      }
+    }
+  }
+
+  .indexViewSwitch {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--indexLine);
+    border-radius: var(--indexControlRadius);
+    background: var(--indexSurface);
+
+    > button {
+      width: 30px;
+      min-height: 26px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      color: var(--indexMuted);
+      &[aria-pressed=true] { color: var(--indexText); background: var(--indexRaised); }
+    }
   }
 
   .libraryShell, .el-dialog, .el-message-box, .el-popper {
@@ -29,28 +95,28 @@ html:root.indexInterface {
     --el-border-color: var(--indexLine);
     --el-border-color-light: var(--indexLine);
     --el-color-primary: var(--indexAccent);
-    --el-color-primary-contrast: var(--indexBg);
+    --el-color-primary-contrast: var(--indexAccentText);
     --el-color-primary-light-3: color-mix(in srgb, var(--indexAccent) 75%, var(--indexBg));
     --el-color-primary-light-9: var(--indexRaised);
     --el-color-primary-dark-2: var(--indexAccent);
     @for $level from 1 through 9 {
       --el-color-primary-light-#{$level}: color-mix(in srgb, var(--indexAccent) #{100 - $level * 10}%, var(--indexBg));
     }
-    --el-border-radius-base: 4px;
-    --el-dialog-border-radius: 6px;
-    --el-popper-border-radius: 6px;
+    --el-border-radius-base: var(--indexControlRadius);
+    --el-dialog-border-radius: var(--indexCardRadius);
+    --el-popper-border-radius: var(--indexControlRadius);
   }
 
   .el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.is-dashed) {
-    --el-button-text-color: var(--indexBg);
-    --el-button-hover-text-color: var(--indexBg);
-    --el-button-active-text-color: var(--indexBg);
-    --el-button-bg-color: var(--indexAccent);
-    --el-button-hover-bg-color: color-mix(in srgb, var(--indexAccent) 85%, var(--indexBg));
-    --el-button-active-bg-color: var(--indexAccent);
-    --el-button-border-color: var(--indexAccent);
-    --el-button-hover-border-color: var(--indexAccent);
-    --el-button-active-border-color: var(--indexAccent);
+    --el-button-text-color: var(--indexActionText);
+    --el-button-hover-text-color: var(--indexActionText);
+    --el-button-active-text-color: var(--indexActionText);
+    --el-button-bg-color: var(--indexAction);
+    --el-button-hover-bg-color: var(--indexActionHover);
+    --el-button-active-bg-color: var(--indexActionHover);
+    --el-button-border-color: var(--indexAction);
+    --el-button-hover-border-color: var(--indexActionHover);
+    --el-button-active-border-color: var(--indexActionHover);
   }
 
   .el-input__wrapper, .el-select__wrapper, .el-textarea__inner {

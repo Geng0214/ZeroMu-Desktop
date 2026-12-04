@@ -1,6 +1,7 @@
 import u from "@/utils";
 import { Router } from "express";
 import { z } from "zod";
+import { nodeToolPermissionsSchema } from "@toonflow/tool-canvas/runtime";
 import { validateFields } from "@/lib/middleware";
 import { success } from "@/lib/responseFormat";
 import { isDeepStrictEqual } from "node:util";
@@ -26,6 +27,7 @@ function mergeChanges(base: unknown, next: unknown, current: unknown, path = "�
 }
 
 const settingsSchema = z.record(z.string(), z.json()).and(z.object({
+  agentNodeTools: nodeToolPermissionsSchema.optional(),
   agentPreferences: z.object({
     textProtocol: z.enum(["provider", "openai-completions", "openai-responses"]),
     streamResponses: z.boolean(), autoGenerateMedia: z.boolean(),
@@ -55,6 +57,9 @@ export default router.put("/", validateFields({ settings: settingsSchema, base: 
   }
   u.removeLegacySettings(settings);
   u.conf.set("settings", settings);
+  if ((previous.homeTheme === "light") !== (settings.homeTheme === "light")) {
+    req.app.locals.desktop?.setTitleBarDark?.(settings.homeTheme !== "light");
+  }
   if (!isDeepStrictEqual(previous.mcp, settings.mcp)) await u.mcpRuntime.reloadMcpRuntime();
   res.set("Cache-Control", "no-store");
   res.json(success(u.publicSettings(), "设置已保存"));

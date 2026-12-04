@@ -55,7 +55,7 @@ export function fitGroupBounds(nodes: GraphNode[], groups: Set<GraphNode>) {
   }
 }
 
-export function finishGroupDrag(nodes: GraphNode[], draggedNodes: GraphNode[]) {
+export function finishGroupDrag(nodes: GraphNode[], draggedNodes: GraphNode[], placeNodes?: (nodes: GraphNode[]) => void) {
   const byId = new Map(nodes.map(node => [node.id, node]));
   const affected = new Set<GraphNode>();
   function ancestors(node: GraphNode) {
@@ -88,7 +88,8 @@ export function finishGroupDrag(nodes: GraphNode[], draggedNodes: GraphNode[]) {
       && a.y < b.y + b.height && a.y + a.height > b.y;
   }
   let reparented = false;
-  for (const node of getSelectionRoots(draggedNodes.filter(node => byId.get(node.id) === node), nodes)) {
+  const roots = getSelectionRoots(draggedNodes.filter(node => byId.get(node.id) === node), nodes);
+  for (const node of roots) {
     const parent = byId.get(node.parentNode ?? "");
     ancestors(node).filter(ancestor => ancestor.type === "canvasGroup").forEach(ancestor => affected.add(ancestor));
     if (!node.dimensions.width || !node.dimensions.height) continue;
@@ -108,6 +109,7 @@ export function finishGroupDrag(nodes: GraphNode[], draggedNodes: GraphNode[]) {
     ancestors(node).filter(ancestor => ancestor.type === "canvasGroup").forEach(ancestor => affected.add(ancestor));
   }
 
+  placeNodes?.(roots);
   fitGroupBounds(nodes, affected);
   if (reparented) nodes.splice(0, nodes.length, ...getSelectionTree(nodes, nodes));
 }

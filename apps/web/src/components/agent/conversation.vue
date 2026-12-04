@@ -2,15 +2,21 @@
   <div class="agentConversation">
     <div class="messageViewport t-chat t-chat--normal">
       <div ref="messageList" class="messageList t-chat__list" role="region" aria-label="对话消息" tabindex="0">
-        <chatBubble v-if="!messages.length && !disabled" role="assistant">
-          <template #content>
-            <section class="welcomeMessage" aria-label="开始新对话">
-              <span class="welcomeIcon" aria-hidden="true"><icon-sparkles :size="25" :strokeWidth="1.6" /></span>
-              <h3>从一个想法开始</h3>
-              <p class="welcomeDescription">描述故事、画面或现有素材，Agent 会与你沟通，并直接操作当前画布。</p>
-            </section>
-          </template>
-        </chatBubble>
+        <section v-if="!messages.length && !disabled" class="welcomeMessage" aria-label="开始新对话">
+          <div class="welcomeHeading">
+            <img class="welcomeIcon" :src="logoUrl" alt="" />
+            <div><h3>你好，我是零幕助手</h3><p>从一个想法开始</p></div>
+          </div>
+          <p class="welcomeDescription">聊聊你的故事、画面或镜头，让我们一起把想法落到画布上。</p>
+          <div class="welcomeSuggestions">
+            <button v-for="suggestion in welcomeSuggestions" :key="suggestion.label" type="button" :disabled="locked" @click="appendPrompt(suggestion.prompt)">
+              <span class="suggestionIcon" aria-hidden="true"><component :is="suggestion.icon" :size="19" :strokeWidth="1.6" /></span>
+              <span class="suggestionBody"><strong>{{ suggestion.label }}</strong><small>{{ suggestion.description }}</small></span>
+              <icon-arrow-up-right class="suggestionArrow" :size="16" aria-hidden="true" />
+            </button>
+          </div>
+          <p class="welcomeHint">点击填入提示，或直接输入并添加参考素材。</p>
+        </section>
         <div class="messageSpace" :style="{ height: `${messageVirtualizer.getTotalSize()}px` }">
           <div
             v-for="{ item, row } in visibleMessages"
@@ -24,10 +30,9 @@
             <chatBubble :role="item.role" :textLoading="!!item.streaming && !compacting && !item.parts?.some(part => part.type === 'tool' || part.content)">
               <template #content>
                 <div class="messageContent">
-                  <div v-if="item.role === 'assistant'" class="assistantLabel"><agentIcon :size="14" :strokeWidth="1.6" /><span>Agent</span></div>
                   <div v-if="item.report" class="reportHeader"><icon-users-group :size="14" />{{ item.report.name }} 上报</div>
                   <template v-for="part in item.parts" :key="part.id">
-                    <chat-reasoning v-if="part.type === 'thinking' && part.content && item.streaming" class="messageReasoning" :collapsed="part.collapsed ?? true" expandIconPlacement="left" @update:collapsed="part.collapsed = $event">
+                    <chat-reasoning v-if="part.type === 'thinking' && part.content" class="messageReasoning" :collapsed="part.collapsed ?? true" expandIconPlacement="left" @update:collapsed="part.collapsed = $event">
                       <template #header>
                         <span class="reasoningHeader">
                           <icon-atom :size="14" />
@@ -53,7 +58,11 @@
               </template>
               <template v-else>
                 <el-button v-if="item.content" class="messageAction" text circle aria-label="复制消息" title="复制消息" @click="copyMessage(mentionPlainText(item.content, item.mentions))"><icon-copy :size="14" /></el-button>
-                <el-button v-if="item.role === 'assistant' && !item.report && item === lastAssistant" class="messageAction" text circle :disabled="locked || remoteRunning" aria-label="重新生成回复" title="重新生成" @click="retryMessage(item)"><icon-restore :size="14" :strokeWidth="1.6" /></el-button>
+                <el-button v-if="item.role === 'user' && item.entryId" class="messageAction" text circle :disabled="locked || busy || remoteRunning" aria-label="编辑消息" title="编辑消息" @click="editMessage(item)"><icon-pencil :size="14" :strokeWidth="1.6" /></el-button>
+                <el-button v-if="!item.report && (item.role === 'user' ? item.entryId : item.replyTo && item.content)" class="messageAction" text circle :disabled="locked || busy || remoteRunning || !!editingId" aria-label="从此消息分支" title="从此消息分支"
+                  @click="emit('branch', item.role === 'user' ? { entryId: item.entryId } : { replyTo: item.replyTo })"><icon-git-branch :size="14" :strokeWidth="1.6" /></el-button>
+                <el-button v-if="item.role === 'assistant' && !item.report && item === lastAssistant" class="messageAction" text circle :disabled="locked || busy || remoteRunning || !!editingId" aria-label="重新生成回复" title="重新生成" @click="retryMessage(item)"><icon-restore :size="14" :strokeWidth="1.6" /></el-button>
+                <el-button v-if="!item.report && (item.entryId || item.replyTo || item.error)" class="messageAction deleteAction" text circle :disabled="locked || busy || remoteRunning || !!editingId" aria-label="删除消息" title="删除消息" @click="deleteMessage(item)"><icon-trash :size="14" :strokeWidth="1.6" /></el-button>
               </template>
             </div>
           </div>
@@ -65,7 +74,17 @@
       <el-icon class="is-loading" aria-hidden="true"><icon-loader-2 :size="14" /></el-icon>
       <span>正在压缩上下文…</span>
     </div>
-    <div class="messageInput">
+    <goalBar v-if="goal && goal.status !== 'completed'" :goal="goal" :busy="busy || remoteRunning" :disabled="disabled || changingGoal || planMode" @command="applyGoal" />
+    <div v-if="queuedMessages.length || canQueue" class="queueBar">
+      <ul v-if="queuedMessages.length" aria-label="待处理消息">
+        <li v-for="message in queuedMessages" :key="message.id"><small>{{ message.mode === "steer" ? "引导" : "排队" }}</small><span :title="message.content">{{ message.content }}</span></li>
+      </ul>
+      <div v-if="canQueue" class="queueActions">
+        <el-button text size="small" :disabled="locked || queueSending" title="在当前回复中补充方向" @click="sendQueued('steer')">引导</el-button>
+        <el-button text size="small" :disabled="locked || queueSending" title="在当前回复结束后发送" @click="sendQueued('followUp')">排队发送</el-button>
+      </div>
+    </div>
+    <div class="messageInput" :class="{ attachmentDragging }" @dragenter.capture="handleAttachmentDragEnter" @dragover.capture="handleAttachmentDragOver" @dragleave.capture="handleAttachmentDragLeave" @drop.capture="handleAttachmentDrop">
       <div v-if="editingId" class="editingBanner"><span>编辑消息</span><el-button text size="small" :disabled="busy" @click="cancelEdit">取消</el-button></div>
       <div
         class="senderResizeHandle"
@@ -86,13 +105,25 @@
         @keydown.up.prevent="setSenderHeight((sender?.chatElement.rollBox.clientHeight ?? 44) + 16)"
         @keydown.down.prevent="setSenderHeight((sender?.chatElement.rollBox.clientHeight ?? 44) - 16)" />
       <attachmentList v-if="draftAttachments.length" class="draftAttachments" :attachments="draftAttachments" :directory="directory" removable restorable :disabled="locked" @remove="draftAttachments.splice($event, 1)" @restore="restoreTextAttachment" />
-      <div ref="senderElement" class="senderEditor" @keydown.capture="handleSenderKeydown"></div>
+      <div class="senderInput">
+        <div ref="senderElement" class="senderEditor" @keydown.capture="handleSenderKeydown" @pointerdown="voiceInput.beginHold"></div>
+        <div v-if="voiceActive" class="voiceStatus" role="status">
+          <icon-microphone :size="19" />
+          <span>{{ voiceTranscript || (voicePhase === 'starting' ? '正在打开麦克风…' : voicePhase === 'stopping' ? '正在识别语音…' : '正在录音…') }}</span>
+          <small v-if="voicePhase === 'listening'">{{ voiceHolding ? '松开完成' : '再次点击麦克风完成' }}</small>
+        </div>
+      </div>
       <teleport v-for="target in draftMentionTargets" :key="target.key" :to="target.element"><mentionThumbnail v-bind="mentionThumbnailProps(target.mention)" :directory="directory"><icon-photo :size="14" /></mentionThumbnail></teleport>
       <mentionContent ref="draftMentionPreview" :mentions="draftMentions" :directory="directory" removable @remove="removeDraftMention" />
       <div class="senderActions">
-        <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" :active="active" :disabled="disabled" @openSettings="openModelSettings?.()" />
-        <mentionMenu ref="mentionMenuRef" :directory="directory" :active="active" :disabled="locked || !directory" :query="mentionQuery" :editor="senderElement" :currentCanvasId="createCanvasContext?.()?.id" @open="captureMentionPosition" @select="insertMentions" @dismiss="mentionQuery = undefined" />
-        <skillMenu ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || !directory" :query="skillQuery" :editor="senderElement" @open="mentionMenuRef?.closeMenu()" @select="selectSkill" @dismiss="skillQuery = undefined" />
+        <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" agentLayout :active="active" :disabled="disabled || preparingHomeDraft" @openSettings="openModelSettings?.()" />
+        <el-button v-if="planMode" class="planButton" text size="small" :loading="changingPlan" :disabled="locked || remoteRunning || !!editingId" title="退出计划模式（/plan off）" aria-label="退出计划模式" @click="changePlanMode(false)">计划<icon-x :size="12" aria-hidden="true" /></el-button>
+        <input ref="attachmentInput" type="file" accept="image/*,video/*,text/plain,.txt" multiple hidden @change="selectAttachments" />
+        <el-button class="composerAction" text circle :disabled="locked || busy" aria-label="添加附件" title="添加图片、视频或文本" @click="attachmentInput?.click()"><icon-paperclip :size="17" /></el-button>
+        <mentionMenu ref="mentionMenuRef" :directory="directory" :active="active" :disabled="locked || busy || !directory" :query="mentionQuery" :editor="senderElement" :currentCanvasId="createCanvasContext?.()?.id" @open="captureMentionPosition" @select="insertMentions" @dismiss="mentionQuery = undefined" />
+        <skillMenu ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || busy || !directory" :commandsEnabled="!initialSession?.parentFile && !editingId" :query="skillQuery" :editor="senderElement" @open="mentionMenuRef?.closeMenu()" @select="selectSkill" @command="executeComposerCommand($event, '', true)" @dismiss="skillQuery = undefined" />
+        <el-button class="composerAction voiceAction" :class="{ voiceRecording: voiceActive }" text circle :disabled="locked && !voiceActive" :title="voiceSupported ? (voiceActive ? '结束语音输入（Esc 取消）' : '语音输入（也可长按输入框）') : '当前环境不支持语音输入'" :aria-label="voiceActive ? '结束语音输入' : '语音输入'" :aria-pressed="voiceActive" @click="voiceInput.toggle"><icon-microphone :size="17" /></el-button>
+        <contextUsagePopover :active="active" :usage="contextUsage" :stats="stats" :contextWindow="selectedModelChoice?.contextWindow" />
         <el-button class="sendButton" type="primary" circle :disabled="!busy && locked" :aria-label="busy ? '停止生成' : editingId ? '重发消息' : '发送消息'" :title="busy ? '停止生成' : editingId ? '重发消息' : '发送消息'" @click="busy ? stopMessage() : submitMessage()">
           <icon-player-stop-filled v-if="busy" :size="14" />
           <icon-arrow-up v-else :size="16" />
@@ -103,7 +134,7 @@
 </template>
 
 <script setup lang="ts">
-import agentIcon from "@/components/agent/agentIcon.vue";
+import logoUrl from "@toonflow/assets/zeromuIcon.png";
 import { locale, t, translate } from "@toonflow/i18n/vue";
 import { computed, inject, nextTick, reactive, ref, shallowRef, watch, type ComponentPublicInstance } from "vue";
 import { defaultRangeExtractor, observeElementRect, useVirtualizer } from "@tanstack/vue-virtual";
@@ -111,24 +142,31 @@ import axios from "axios";
 import {
   IconArrowUp, IconArrowDown, IconAtom, IconCopy,
   IconPencil, IconPlayerStopFilled, IconX, IconLoader2,
-  IconTrash, IconPhoto, IconUsersGroup, IconSparkles, IconRestore,
+  IconTrash, IconPhoto, IconUsersGroup, IconRestore, IconArrowUpRight, IconVector,
+  IconMovie, IconPaperclip, IconMicrophone, IconGitBranch,
 } from "@tabler/icons-vue";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import modelPopover from "@/components/modelPopover.vue";
 import mentionMenu from "./mentionMenu.vue";
 import skillMenu from "./skillMenu.vue";
+import contextUsagePopover from "./contextUsage.vue";
+import { useVoiceInput } from "./useVoiceInput";
 import mentionContent from "./mentionContent.vue";
 import mentionThumbnail from "./mentionThumbnail.vue";
 import { mentionName, mentionParts, mentionPlainText, mentionThumbnailProps } from "./mentionText";
 import toolMessage from "./toolMessage.vue";
+import goalBar from "./goalBar.vue";
 import attachmentList from "./attachmentList.vue";
+import { appendDraftAttachments } from "./draftAttachments";
 import { createPastedTextFile, readTextAttachment } from "./textAttachments";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
+import confirmDestructiveAction from "@/lib/confirmDestructiveAction";
 import { writeClipboardText } from "@/lib/clipboard";
 import { modelChoices, agentPreferences } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
-import type { AgentAttachment, AgentConversation, AgentMessage } from "./types";
-import type { AgentEvent, AgentMention } from "@toonflow/server/agent/types";
+import type { AgentAttachment, AgentComposerCommand, AgentConversation, AgentMessage } from "./types";
+import type { HomeAgentDraft } from "./homeAgentDraft";
+import { agentThinkingLevels, type AgentDeliveryMode, type AgentEvent, type AgentGoal, type AgentGoalCommand, type AgentGoalRef, type AgentMention } from "@toonflow/server/agent/types";
 import { createConversationStream, readAgentEvents } from "./replyStream";
 import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import chatBubble from "./chatBubble.vue";
@@ -139,22 +177,51 @@ import "tdesign-vue-next/es/style/index.css";
 import "@tdesign-vue-next/chat/es/style/index.css";
 import "x-sender/lib/XSender.css";
 
-const props = defineProps<{ active: boolean; initialSession: AgentConversation | null; sessionFile?: string; disabled: boolean }>();
-const emit = defineEmits<{ session: [file: string]; sent: [prompt: string]; event: [event: AgentEvent] }>();
+const props = defineProps<{ active: boolean; initialSession: AgentConversation | null; sessionFile?: string; disabled: boolean; ensureSession: () => Promise<string>; homeDraft?: HomeAgentDraft }>();
+const emit = defineEmits<{ session: [file: string]; sent: [prompt: string]; event: [event: AgentEvent]; homeDraftReady: []; branch: [anchor: { entryId?: string; replyTo?: string }]; automation: [request: { timer: boolean; prompt: string }] }>();
 const workspaceStore = useWorkspaceStore();
 const directory = workspaceStore.project?.directory;
-const draftAttachments = ref<AgentAttachment[]>([]);
+const attachmentDirectory = workspaceStore.independentCanvas ? ".agent/attachments" : "assets/chat";
+let initialHomeDraft = props.homeDraft;
+const preparingHomeDraft = ref(!!initialHomeDraft);
+const draftAttachments = ref<AgentAttachment[]>(initialHomeDraft?.attachments.map(item => ({ ...item })) ?? []);
 const createCanvasContext = inject<(() => CanvasContext | undefined) | undefined>("canvas", undefined);
+const waitForHomeAgentCanvas = inject<() => Promise<void>>("waitForHomeAgentCanvas");
 const openModelSettings = inject<(() => void) | undefined>("openModelSettings", undefined);
 const messages = ref<AgentMessage[]>((props.initialSession?.messages ?? []).map(message => ({ ...message })));
 const stream = createConversationStream(messages, () => agentPreferences.value.streamResponses);
 const lastAssistant = computed(() => messages.value.findLast(item => item.role === "assistant" && !item.report));
 const remoteRunning = ref(props.initialSession?.running ?? false);
+const contextUsage = ref(props.initialSession?.contextUsage);
+const stats = ref(props.initialSession?.stats);
+const planMode = ref(props.initialSession?.planMode ?? false);
+const goal = ref(props.initialSession?.goal ?? null);
+const changingGoal = ref(false);
+const queue = ref(props.initialSession?.queue);
+const queueSending = ref(false);
+const changingPlan = ref(false);
 const busy = ref(false);
 const compacting = ref(false);
 const deletingId = ref<string>();
 const restoringAttachment = ref(false);
-const locked = computed(() => props.disabled || busy.value || deletingId.value !== undefined || restoringAttachment.value);
+let sender: xSender | undefined;
+const canQueue = computed(() => !!queue.value?.runId && !!props.sessionFile && (busy.value || remoteRunning.value) && !planMode.value && !goal.value?.running && !compacting.value);
+const queuedMessages = computed(() => !queue.value ? [] : [
+  ...queue.value.steering.map(message => ({ ...message, mode: "steer" })),
+  ...queue.value.followUp.map(message => ({ ...message, mode: "followUp" })),
+]);
+const composerUnavailable = computed(() => props.disabled || (busy.value && !canQueue.value) || changingGoal.value || changingPlan.value ||
+  deletingId.value !== undefined || restoringAttachment.value || preparingHomeDraft.value);
+const voiceInput = useVoiceInput(() => props.active && !composerUnavailable.value, () => !!sender && !sender.chatEditor.isComposition, appendPrompt);
+const { active: voiceActive, phase: voicePhase, transcript: voiceTranscript, holding: voiceHolding, supported: voiceSupported } = voiceInput;
+const locked = computed(() => composerUnavailable.value || voiceActive.value);
+const welcomeSuggestions = [
+  { label: "搭建创作画布", description: "把创意串成清晰的节点流程", icon: IconVector, prompt: "帮我搭建一个创作画布，先和我确认需要的节点与流程。" },
+  { label: "梳理故事分镜", description: "拆解故事，安排画面与镜头", icon: IconMovie, prompt: "帮我把故事整理成分镜，先和我确认故事内容、时长和画面风格。" },
+  { label: "生成图片素材", description: "为角色和场景寻找视觉方向", icon: IconPhoto, prompt: "帮我生成图片素材，先和我确认画面内容、风格和使用的模型。" },
+];
+const composerCommand = /^[/／、](plan|goal|compact|automations|timer)(?:[ \t]+([\s\S]*))?$/i;
+const commandQuery = /^\s*[/／、]([^\s/／、]*)$/;
 const editingId = ref<string>();
 const draftMentions = ref<AgentMention[]>([]);
 const draftMentionTargets = shallowRef<{ key: symbol; element: HTMLElement; mention: AgentMention }[]>([]);
@@ -205,10 +272,9 @@ watch([() => props.active, messageList], async ([active, element]) => {
   else messageVirtualizer.value.scrollToOffset(messageScrollOffset);
   messageListInitialized = true;
 }, { immediate: true, flush: "post" });
-let sender: xSender | undefined;
 watch(locale, () => {
   if (!sender) return;
-  sender.updateConfig({ placeholder: translate("描述创作目标，或让我继续操作画布") });
+  sender.updateConfig({ placeholder: senderPlaceholder() });
   sender.chatElement.richText.setAttribute("aria-label", translate("消息"));
   for (const line of sender.chatEditor.NODES) for (const tag of line.children) {
     if (tag.type === "Mention") tag.$el.setAttribute("aria-label", t`预览 ${tag.name}`);
@@ -216,6 +282,9 @@ watch(locale, () => {
 });
 let controller: AbortController | undefined;
 const senderElement = ref<HTMLElement>();
+const attachmentInput = ref<HTMLInputElement>();
+const attachmentDragging = ref(false);
+let attachmentDragDepth = 0;
 const skillMenuRef = ref<InstanceType<typeof skillMenu>>();
 const skillQuery = ref<string>();
 const mentionMenuRef = ref<InstanceType<typeof mentionMenu>>();
@@ -225,14 +294,23 @@ let insertingMentions = false;
 const senderHeight = ref(44);
 const senderMaxHeight = ref(Math.max(44, window.innerHeight / 2));
 let senderResize: { pointerId: number; y: number; height: number } | undefined;
-const selectedModel = ref(props.initialSession?.providerId && props.initialSession.modelId
-  ? JSON.stringify([props.initialSession.providerId, props.initialSession.modelId]) : "");
-const reasoningEffort = ref(props.initialSession?.thinkingLevel === "off" ? "" : props.initialSession?.thinkingLevel ?? "");
+const selectedModel = ref(initialHomeDraft?.model ?? (props.initialSession?.providerId && props.initialSession.modelId
+  ? JSON.stringify([props.initialSession.providerId, props.initialSession.modelId]) : ""));
+const initialThinkingLevel = initialHomeDraft?.reasoningEffort ?? props.initialSession?.thinkingLevel;
+const reasoningEffort = ref<string>(agentThinkingLevels.find(level => level === initialThinkingLevel) ?? "off");
 const selectedModelChoice = computed(() => modelChoices.value.find(item => item.value === selectedModel.value));
 watch([locked, () => props.active], ([locked, active]) => {
-  if (!active || locked) sender?.disable();
+  if (!active || locked) {
+    sender?.disable();
+    clearAttachmentDrag();
+  }
   else sender?.enable();
 });
+watch(planMode, () => sender?.updateConfig({ placeholder: senderPlaceholder() }));
+
+function senderPlaceholder() {
+  return translate(planMode.value ? "描述任务以生成计划…" : "描述创作目标，或让我继续操作画布");
+}
 
 function applyEvent(event: AgentEvent) {
   switch (event.type) {
@@ -246,8 +324,15 @@ function applyEvent(event: AgentEvent) {
       });
       break;
     case "compaction": compacting.value = event.active; break;
+    case "thinkingLevelFallback": ElMessage.warning(event.message); break;
     case "session": emit("session", event.file); break;
-    case "stats": break;
+    case "plan": planMode.value = event.active; break;
+    case "goal": goal.value = event.goal; break;
+    case "queue": queue.value = event.queue; break;
+    case "stats":
+      stats.value = event.stats;
+      contextUsage.value = event.contextUsage;
+      break;
     default: stream.receive(event);
   }
 }
@@ -256,18 +341,40 @@ function receiveEvent(event: AgentEvent) {
   if (event.type === "done" || event.type === "error") {
     remoteRunning.value = false;
     compacting.value = false;
+    queue.value = undefined;
   } else if (["userMessage", "text", "thinking", "tool"].includes(event.type)) remoteRunning.value = true;
   applyEvent(event);
 }
 
-defineExpose({ receiveEvent });
+function refreshSession(session: AgentConversation) {
+  if (session.file !== props.sessionFile || busy.value || editingId.value || voiceActive.value || changingPlan.value || changingGoal.value ||
+      deletingId.value !== undefined || restoringAttachment.value || preparingHomeDraft.value) return false;
+  stream.finish();
+  messages.value = session.messages.map(message => ({ ...message }));
+  stats.value = session.stats;
+  contextUsage.value = session.contextUsage;
+  planMode.value = session.planMode ?? false;
+  goal.value = session.goal ?? null;
+  queue.value = session.queue;
+  remoteRunning.value = session.running ?? false;
+  atLatestMessage.value = true;
+  void nextTick(() => { if (props.active) messageVirtualizer.value.scrollToEnd(); });
+  return true;
+}
+
+defineExpose({ receiveEvent, refreshSession });
 
 function getDraftContent() {
-  return sender?.getModel().map((line, lineIndex) => line.map((tag, tagIndex) => {
+  if (!sender) return "";
+  const editor = sender.chatElement.richText;
+  const lines = sender.chatEditor.NODES;
+  if (lines.length <= 1 && editor.childElementCount <= 1 && !lines[0]?.children.some(tag => tag.type !== "Write")) {
+    return (editor.textContent ?? "").replace(/[\ufeff\u200b]/g, "");
+  }
+  return lines.map(line => line.children.map(tag => {
     if (tag.type === "Mention") return `{{mention:${tag.id}}}`;
-    if (tag.type === "Write") return tag.text;
-    return sender?.chatEditor.NODES[lineIndex]?.children[tagIndex]?.$el.textContent ?? "";
-  }).join("")).join("\n").replace(/[\ufeff\u200b]/g, "") ?? "";
+    return tag.$el.textContent ?? "";
+  }).join("")).join("\n").replace(/[\ufeff\u200b]/g, "");
 }
 
 function captureMentionPosition() {
@@ -282,6 +389,10 @@ function updateMentionQuery() {
   const before = current?.instance?.type === "Write" ? current.instance.text.slice(0, current.offset) : "";
   mentionQuery.value = /(?:^|[^\w@])@([^\s@]*)$/.exec(before)?.[1];
   if (mentionQuery.value !== undefined) captureMentionPosition();
+}
+
+function updateSkillQuery() {
+  if (!sender?.chatEditor.isComposition) skillQuery.value = commandQuery.exec(getDraftContent())?.[1];
 }
 
 function handleSenderKeydown(event: KeyboardEvent) {
@@ -329,7 +440,7 @@ async function selectSkill(name: string) {
   if (!instance || locked.value || !props.active) return;
   const model = instance.getModel();
   const first = model[0]?.[0];
-  if (first?.type === "Write") first.text = `/skill:${name} ${first.text.replace(skillQuery.value !== undefined ? /^\/\S*/ : /^\s*\/skill:\S+(?:\s+|$)/, "")}`;
+  if (first?.type === "Write") first.text = `/skill:${name} ${first.text.replace(skillQuery.value !== undefined ? /^\s*[/／、]\S*/ : /^\s*\/skill:\S+(?:\s+|$)/, "")}`;
   if (!model.length) model.push([]);
   if (first?.type !== "Write") model[0]!.unshift({ type: "Write", text: `/skill:${name} ` });
   skillQuery.value = undefined;
@@ -343,7 +454,207 @@ async function selectSkill(name: string) {
 }
 
 function submitMessage() {
+  if (canQueue.value) return sendQueued("followUp");
+  if (!editingId.value && !draftAttachments.value.length) {
+    const match = composerCommand.exec(getDraftContent().trim());
+    if (match) return executeComposerCommand(match[1]!.toLowerCase() as AgentComposerCommand, match[2]?.trim() ?? "", false);
+  }
   return sendMessage(editingId.value ? messages.value.find(item => item.id === editingId.value) : undefined);
+}
+
+async function executeComposerCommand(name: AgentComposerCommand, argument: string, fromMenu: boolean) {
+  const instance = sender;
+  if (!instance || locked.value || !props.active || editingId.value) return;
+  if (props.initialSession?.parentFile) return ElMessage.info("该命令仅在主对话中可用");
+  const draft = getDraftContent().trim();
+  if (name === "plan") {
+    const value = argument.toLowerCase();
+    if (!await changePlanMode(value ? value !== "off" : !planMode.value)) return;
+    if (value && value !== "on" && value !== "off") {
+      await nextTick();
+      void sendMessage(undefined, false, argument);
+    }
+  } else if (name === "goal") {
+    if (!await executeGoalCommand(argument, fromMenu)) return;
+  } else if (name === "compact") {
+    if (!await compactConversation(argument)) return;
+  }
+  else emit("automation", { timer: name === "timer", prompt: argument });
+  if (sender === instance && (!fromMenu || commandQuery.test(draft)) && getDraftContent().trim() === draft) await instance.reset({ clearHistory: false });
+}
+
+async function compactConversation(instructions: string) {
+  const model = selectedModelChoice.value;
+  if (busy.value || remoteRunning.value) return false;
+  if (!directory || !model || !props.sessionFile || !messages.value.length) {
+    ElMessage.info("请先选择模型并打开有历史消息的对话");
+    return false;
+  }
+  const requestController = new AbortController();
+  controller = requestController;
+  busy.value = true;
+  compacting.value = true;
+  try {
+    const response = await fetch("/api/agent", {
+      method: "POST", headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+      body: JSON.stringify({ directory, prompt: "", providerId: model.providerId, modelId: model.modelId, thinkingLevel: reasoningEffort.value, sessionFile: props.sessionFile, compact: instructions }),
+      signal: requestController.signal,
+    });
+    for await (const event of readAgentEvents(response, requestController.signal)) applyEvent(event);
+    ElMessage.success("上下文已压缩");
+    return true;
+  } catch (error) {
+    if (!requestController.signal.aborted) ElMessage.error(error instanceof Error ? error.message : "压缩失败");
+    return false;
+  } finally {
+    busy.value = false;
+    compacting.value = false;
+    queue.value = undefined;
+    controller = undefined;
+  }
+}
+
+async function executeGoalCommand(argument: string, fromMenu: boolean) {
+  const current = goal.value;
+  const reference = current ? { id: current.id, revision: current.revision } : undefined;
+  const action = argument.toLowerCase();
+  if (action === "pause" || action === "resume" || action === "clear") {
+    if (!reference) return ElMessage.info("当前对话没有目标");
+    return applyGoal({ ...reference, action });
+  }
+  if (action.startsWith("edit ") && reference) return applyGoal({ ...reference, action: "edit", objective: argument.slice(5).trim() });
+  if (!argument && current && !fromMenu) return ElMessage.info(current.objective);
+  if (!argument) {
+    try {
+      const { value } = await ElMessageBox.prompt("描述要由 Agent 持续推进的创作目标", "设定目标", {
+        inputType: "textarea", confirmButtonText: "保存并启动", cancelButtonText: "取消",
+        inputValidator: value => !!value?.trim() && value.trim().length <= 8000 || "请填写 1–8000 个字符",
+      });
+      argument = value.trim();
+    } catch { return false; }
+    if (!props.active) return false;
+  }
+  return applyGoal({ action: "create", objective: argument });
+}
+
+async function applyGoal(command: AgentGoalCommand) {
+  if (!directory || changingGoal.value || planMode.value || props.initialSession?.parentFile || !props.active) return false;
+  const starts = command.action === "create" || command.action === "resume";
+  if (starts && (busy.value || remoteRunning.value)) return false;
+  const model = selectedModelChoice.value;
+  if (command.action === "resume" && !model) { openModelSettings?.(); return false; }
+  changingGoal.value = true;
+  let next: AgentGoal | null;
+  try {
+    const sessionFile = props.sessionFile ?? await props.ensureSession();
+    const { data } = await axios.post<{ code: number; data: AgentGoal | null; message?: string }>("/api/agent/goal", {
+      directory, sessionFile, command,
+    }, { headers: { "x-toonflow-workspace": "1" } });
+    if (data.code !== 200) throw new Error(data.message || "目标更新失败");
+    next = data.data;
+    if (!next || !goal.value || goal.value.id !== next.id || goal.value.revision <= next.revision) goal.value = next;
+  } catch (error) {
+    ElMessage.error(axios.isAxiosError(error) ? error.response?.data?.message || "目标更新失败" : error instanceof Error ? error.message : "目标更新失败");
+    return false;
+  } finally {
+    changingGoal.value = false;
+  }
+  if (starts && next) {
+    if (!model) ElMessage.info("目标已保存，选择模型后可以启动");
+    else {
+      await nextTick();
+      if (props.active) void sendMessage(undefined, false, next.objective, { id: next.id, revision: next.revision });
+    }
+  }
+  return true;
+}
+
+async function sendQueued(mode: AgentDeliveryMode) {
+  const instance = sender;
+  const model = selectedModelChoice.value;
+  const prompt = getDraftContent().trim();
+  const runId = queue.value?.runId;
+  if (!canQueue.value || !instance || !model || !directory || !props.sessionFile || !runId || !prompt || queueSending.value) return;
+  if (draftAttachments.value.length || draftMentions.value.length || composerCommand.test(prompt)) {
+    return ElMessage.info("请在当前回复结束后发送附件、提及或命令");
+  }
+  queueSending.value = true;
+  try {
+    const sendController = new AbortController();
+    const response = await fetch("/api/agent", {
+      method: "POST", headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+      body: JSON.stringify({ directory, prompt, providerId: model.providerId, modelId: model.modelId, sessionFile: props.sessionFile, delivery: { mode, runId } }),
+      signal: sendController.signal,
+    });
+    let accepted = false;
+    for await (const event of readAgentEvents(response, sendController.signal)) accepted ||= event.type === "accepted";
+    if (!accepted) throw new Error("未收到入队确认");
+    if (sender === instance && !draftAttachments.value.length && !draftMentions.value.length && getDraftContent().trim() === prompt) await instance.reset({ clearHistory: false });
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "排队发送失败");
+  } finally {
+    queueSending.value = false;
+  }
+}
+
+async function changePlanMode(active: boolean) {
+  if (locked.value || remoteRunning.value || editingId.value || props.initialSession?.parentFile) return false;
+  if (planMode.value === active) return true;
+  if (!directory) return false;
+  changingPlan.value = true;
+  try {
+    const sessionFile = props.sessionFile ?? await props.ensureSession();
+    const { data } = await axios.post<{ code: number; data: { planMode: boolean }; message?: string }>("/api/agent/plan", {
+      directory, sessionFile, active,
+    }, { headers: { "x-toonflow-workspace": "1" } });
+    if (data.code !== 200 || typeof data.data?.planMode !== "boolean") throw new Error(data.message || "无法切换计划模式");
+    planMode.value = data.data.planMode;
+    return true;
+  } catch (error) {
+    const responseMessage = axios.isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined;
+    ElMessage.error(responseMessage || (error instanceof Error ? error.message : "无法切换计划模式"));
+    return false;
+  } finally {
+    changingPlan.value = false;
+  }
+}
+
+function plainTextNodes(text: string): AnyTagProps[][] {
+  return text.replaceAll("\r\n", "\n").split("\n").map(line => [{ type: "Write", text: line }]);
+}
+
+async function appendPrompt(text: string) {
+  const instance = sender;
+  if (!instance || !props.active || locked.value) return;
+  instance.enable();
+  instance.focus("last");
+  try {
+    await instance.setText(`${instance.isEmpty(false) ? "" : "\n"}${text}`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "无法填入提示");
+  }
+}
+
+async function prepareHomeDraft(instance: xSender, draft: HomeAgentDraft) {
+  try {
+    await instance.reset({ chatNode: plainTextNodes(draft.text) });
+  } catch {
+    if (sender === instance) {
+      preparingHomeDraft.value = false;
+      ElMessage.error("无法载入创作指令，返回首页后可以重试");
+    }
+    return;
+  }
+  const canvasReady = await (waitForHomeAgentCanvas?.().then(() => true, () => false) ?? true);
+  if (sender !== instance || workspaceStore.project?.directory !== directory) return;
+  preparingHomeDraft.value = false;
+  emit("homeDraftReady");
+  if (!props.active) return;
+  if (!canvasReady) {
+    ElMessage.warning("画布尚未就绪，创作指令已保留，可稍后发送");
+    return;
+  }
+  await sendMessage(undefined, true);
 }
 
 async function copyMessage(content: string) {
@@ -356,7 +667,7 @@ async function copyMessage(content: string) {
 }
 
 async function retryMessage(item: AgentMessage) {
-  if (locked.value || remoteRunning.value || !sender) return;
+  if (locked.value || remoteRunning.value || editingId.value || !sender) return;
   const index = messages.value.indexOf(item);
   const source = messages.value.slice(0, index).findLast(message => message.role === "user" && (!item.replyTo || message.entryId === item.replyTo));
   if (!source) return ElMessage.warning("找不到对应的提问，请重新输入");
@@ -366,7 +677,7 @@ async function retryMessage(item: AgentMessage) {
 
 async function editMessage(item: AgentMessage) {
   const instance = sender;
-  if (!instance || locked.value || remoteRunning.value || item.role !== "user") return;
+  if (!instance || locked.value || remoteRunning.value || !item.entryId || item.role !== "user") return;
   if (!editingId.value) editDraft = { model: instance.getModel(), mentions: [...draftMentions.value], attachments: [...draftAttachments.value] };
   editingId.value = item.id;
   draftMentions.value = [...item.mentions ?? []];
@@ -393,9 +704,11 @@ async function cancelEdit() {
 }
 
 async function deleteMessage(item: AgentMessage) {
-  if (locked.value || remoteRunning.value || item.streaming || item.report) return;
+  if (locked.value || remoteRunning.value || editingId.value || item.streaming || item.report) return;
   deletingId.value = item.id;
   try {
+    if (!await confirmDestructiveAction("删除消息", "此操作会从当前对话中移除这条消息。", "删除消息")) return;
+    if (remoteRunning.value || !props.active) return;
     if (item.entryId || item.replyTo) {
       if (!directory || !props.sessionFile) throw new Error("请重新打开对话后再删除");
       const { data } = await axios.delete<{ code: number; data: AgentConversation; message?: string }>("/api/agent/message", {
@@ -406,8 +719,11 @@ async function deleteMessage(item: AgentMessage) {
         headers: { "x-toonflow-workspace": "1" },
       });
       if (data.code !== 200) throw new Error(data.message || "删除消息失败");
+      stats.value = data.data.stats;
+      contextUsage.value = data.data.contextUsage;
     }
-    messages.value = messages.value.filter(message => message.id !== item.id);
+    messages.value = messages.value.filter(message => message.id !== item.id &&
+      !(item.replyTo && message.role === "assistant" && !message.report && message.replyTo === item.replyTo));
   } catch (error) {
     const message = axios.isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined;
     ElMessage.error(message || (error instanceof Error ? error.message : "删除消息失败"));
@@ -441,14 +757,15 @@ function stopSenderResize(event: PointerEvent) {
 }
 
 function stopMessage() {
+  if (goal.value?.running) return applyGoal({ action: "pause", id: goal.value.id, revision: goal.value.revision });
   controller?.abort();
 }
 
 async function uploadAttachments(attachments: AgentAttachment[], directory: string, signal: AbortSignal) {
   if (!attachments.some(item => item.file)) return;
   const files = useWorkspaceFiles(directory);
-  for (const path of ["assets", "assets/chat"]) {
-    await files.mkdir(path).catch(error => {
+  for (const path of [attachmentDirectory.split("/")[0]!, attachmentDirectory]) {
+    await files.mkdir(path, signal).catch(error => {
       if (error?.response?.data?.data?.code !== "EEXIST") throw error;
     });
     signal.throwIfAborted();
@@ -456,7 +773,7 @@ async function uploadAttachments(attachments: AgentAttachment[], directory: stri
   for (const attachment of attachments) {
     if (!attachment.file) continue;
     const extension = attachment.name.match(/\.[a-zA-Z0-9]{1,10}$/)?.[0].toLowerCase() ?? "";
-    const path = `assets/chat/${crypto.randomUUID()}${extension}`;
+    const path = `${attachmentDirectory}/${crypto.randomUUID()}${extension}`;
     await files.write(path, attachment.file, true, signal);
     attachment.path = path;
     attachment.file = undefined;
@@ -488,12 +805,12 @@ async function sendCanvasResult(event: Extract<AgentEvent, { type: "canvasCall" 
   }
 }
 
-async function sendMessage(source?: AgentMessage) {
+async function sendMessage(source?: AgentMessage, fromHome = false, actionPrompt?: string, goalStart?: AgentGoalRef) {
   const instance = sender;
   const editing = source && editingId.value === source.id;
-  const prompt = (source && !editing ? source.content : getDraftContent()).trim();
-  const attachments = reactive((source && !editing ? source.attachments ?? [] : draftAttachments.value).map(item => ({ ...item })));
-  const mentionedIds = source && !editing ? (source.mentions ?? []).filter(mention => prompt.includes(`{{mention:${mention.id}}}`)).map(mention => mention.id)
+  const prompt = (actionPrompt ?? (source && !editing ? source.content : getDraftContent())).trim();
+  const attachments = reactive((actionPrompt ? [] : source && !editing ? source.attachments ?? [] : draftAttachments.value).map(item => ({ ...item })));
+  const mentionedIds = actionPrompt ? [] : source && !editing ? (source.mentions ?? []).filter(mention => prompt.includes(`{{mention:${mention.id}}}`)).map(mention => mention.id)
     : instance?.getTagData().mention.map(mention => mention.id) ?? [];
   const references = source && !editing ? source.mentions ?? [] : draftMentions.value;
   const mentions = references.filter(mention => mentionedIds.includes(mention.id)).map(mention => ({ ...mention }));
@@ -502,7 +819,7 @@ async function sendMessage(source?: AgentMessage) {
   const resendIndex = source ? messages.value.findIndex(item => item.id === source.id) : -1;
   if (source && (source.role !== "user" || resendIndex < 0)) return;
   const resendFrom = source ? source.entryId ?? messages.value.slice(resendIndex + 1).find(item => item.role === "user" && item.entryId)?.entryId : undefined;
-  if (locked.value || !instance || (!prompt && !attachments.length)) return;
+  if (locked.value || busy.value || !instance || (!prompt && !attachments.length)) return;
   const model = selectedModelChoice.value;
   if (!directory) return ElMessage.warning("请先选择工作空间");
   if (!model && !modelChoices.value.length && openModelSettings) return openModelSettings();
@@ -521,22 +838,26 @@ async function sendMessage(source?: AgentMessage) {
   if (!source) {
     messages.value.push(userMessage);
     if (ownsStream) messages.value.push(reply);
-    draftAttachments.value = [];
-    draftMentions.value = [];
+    if (!actionPrompt) {
+      draftAttachments.value = [];
+      draftMentions.value = [];
+    }
   }
   let accepted = false;
+  let approvedPlan = false;
+  let receivedReply = false;
   if (ownsStream) stream.begin(reply);
   const handledCanvasCalls = new Set<string>();
   const pendingQuestions = new Map<string, string>();
   const activeChildFiles = new Set<string>();
   try {
-    if (!source) await instance.reset();
+    if (!source && !actionPrompt) await instance.reset();
     requestController.signal.throwIfAborted();
     await uploadAttachments(attachments, directory, requestController.signal);
     const response = await fetch("/api/agent", {
       method: "POST",
       headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-      body: JSON.stringify({ prompt, mentions, attachments: attachments.map(({ name, path, mimeType }) => ({ name, path, mimeType })), directory, providerId: model.providerId, modelId: model.modelId, thinkingLevel: reasoningEffort.value || undefined, sessionFile: props.sessionFile, resendFrom, canvas: canvasContext ? { id: canvasContext.id, tools: canvasContext.tools } : undefined }),
+      body: JSON.stringify({ prompt, mentions, attachments: attachments.map(({ name, path, mimeType }) => ({ name, path, mimeType })), directory, providerId: model.providerId, modelId: model.modelId, thinkingLevel: reasoningEffort.value, sessionFile: props.sessionFile, planMode: !props.sessionFile && planMode.value ? true : undefined, goalStart, resendFrom, canvas: canvasContext ? { id: canvasContext.id, tools: canvasContext.tools } : undefined }),
       signal: requestController.signal,
     });
     for await (const event of readAgentEvents(response, requestController.signal)) {
@@ -566,6 +887,7 @@ async function sendMessage(source?: AgentMessage) {
           }
           break;
         case "userMessage":
+          if (accepted) { applyEvent(event); break; }
           if (!ownsStream) {
             messages.value.push(reply);
             stream.begin(reply);
@@ -584,15 +906,27 @@ async function sendMessage(source?: AgentMessage) {
           if (source && !accepted) break;
           applyEvent(event);
           break;
+        case "plan":
+          approvedPlan ||= event.approved === true;
+          applyEvent(event);
+          break;
         default: applyEvent(event);
       }
     }
     if (source && !accepted) throw new Error("服务端未确认重发，请重新打开对话后重试");
+    if (fromHome && !accepted && !forwarded) throw new Error("服务端未确认发送，请重试");
+    receivedReply = accepted;
     emit("sent", mentionPlainText(prompt, mentions) || attachments[0]?.name || "新对话");
   } catch (error) {
     const responseMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
     const message = requestController.signal.aborted ? "已停止生成" : responseMessage || (error instanceof Error ? error.message : "发送失败，请重试");
-    if ((source && !accepted) || !ownsStream) { userMessage.error = message; ElMessage.error(message); }
+    const restored = fromHome && !accepted && !forwarded && sender === instance
+      && await instance.reset({ chatNode: plainTextNodes(prompt) }).then(() => sender === instance, () => false);
+    if (restored) {
+      messages.value = messages.value.filter(item => item !== userMessage && item !== reply);
+      draftAttachments.value = attachments;
+      ElMessage.error(message);
+    } else if ((source && !accepted) || !ownsStream) { userMessage.error = message; ElMessage.error(message); }
     else reply.error = message;
     if (ownsStream && props.initialSession?.parentFile && props.sessionFile) {
       emit("event", { type: "subAgentEvent", file: props.sessionFile, event: { type: "error", message } });
@@ -607,9 +941,13 @@ async function sendMessage(source?: AgentMessage) {
       }).catch(() => {});
     }
     if (ownsStream && !forwarded) stream.finish();
+    if (ownsStream) queue.value = undefined;
     compacting.value = false;
     busy.value = false;
     controller = undefined;
+  }
+  if (receivedReply && approvedPlan && !requestController.signal.aborted && props.active && props.sessionFile && createCanvasContext?.()?.id === canvasContext?.id) {
+    await sendMessage(undefined, false, "请执行刚刚批准的计划。");
   }
 }
 
@@ -648,32 +986,58 @@ function pasteAttachments(event: ClipboardEvent) {
   event.preventDefault();
   event.stopImmediatePropagation();
   if (locked.value) return;
-  for (const file of files) {
-    if (!/^(image|video)\//.test(file.type) && file.type !== "text/plain") {
-      ElMessage.warning("只支持图片、视频和纯文本文件");
-      continue;
-    }
-    if (!file.size || file.size > 100 * 1024 * 1024) {
-      ElMessage.warning("附件不能为空且不能超过 100 MB");
-      continue;
-    }
-    if (file.type === "text/plain" && file.size > 400000) {
-      ElMessage.warning("文本附件不能超过 400000 字节");
-      continue;
-    }
-    if (draftAttachments.value.length >= 20) {
-      ElMessage.warning("每条消息最多添加 20 个附件");
-      break;
-    }
-    draftAttachments.value.push({ name: file.name, path: "", mimeType: file.type, file });
-  }
+  appendDraftAttachments(files, draftAttachments.value);
+}
+
+function selectAttachments(event: Event) {
+  const input = event.currentTarget as HTMLInputElement;
+  if (props.active && !locked.value) appendDraftAttachments(Array.from(input.files ?? []), draftAttachments.value);
+  input.value = "";
+}
+
+function clearAttachmentDrag() {
+  attachmentDragDepth = 0;
+  attachmentDragging.value = false;
+}
+
+function handleAttachmentDragEnter(event: DragEvent) {
+  if (!event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!props.active || locked.value) return;
+  attachmentDragDepth++;
+  attachmentDragging.value = true;
+}
+
+function handleAttachmentDragOver(event: DragEvent) {
+  if (!event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const canDrop = props.active && !locked.value;
+  attachmentDragging.value = canDrop;
+  if (canDrop) attachmentDragDepth = Math.max(1, attachmentDragDepth);
+  event.dataTransfer.dropEffect = canDrop ? "copy" : "none";
+}
+
+function handleAttachmentDragLeave(event: DragEvent) {
+  if (!attachmentDragDepth) return;
+  event.stopPropagation();
+  if (--attachmentDragDepth === 0) clearAttachmentDrag();
+}
+
+function handleAttachmentDrop(event: DragEvent) {
+  if (!event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  clearAttachmentDrag();
+  if (props.active && !locked.value) appendDraftAttachments(Array.from(event.dataTransfer.files), draftAttachments.value);
 }
 
 watch(senderElement, (element, _previous, onCleanup) => {
   if (!element) return;
   const instance = new xSender(element, {
     autoFocus: props.active,
-    placeholder: translate("描述创作目标，或让我继续操作画布"),
+    placeholder: senderPlaceholder(),
     chatStyle: { minHeight: "44px", maxHeight: "50vh", fontSize: "14px", lineHeight: "24px" },
     keyboardSendFun: event => event.key === "Enter" && !event.shiftKey && !event.isComposing,
     keyboardWrapFun: event => event.key === "Enter" && event.shiftKey && !event.isComposing,
@@ -691,7 +1055,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
   };
   instance.bus.on("agentConversation", xSender.EventSet.EVENT_COMMON_SEND, () => void submitMessage());
   instance.bus.on("agentConversation", xSender.EventSet.EVENT_COMMON_CHANGE, () => {
-    skillQuery.value = /^\/([^\s/]*)$/.exec(instance.getText())?.[1];
+    updateSkillQuery();
     const targets: typeof draftMentionTargets.value = [];
     for (const line of instance.chatEditor.NODES) for (const tag of line.children) {
       if (tag.type !== "Mention") continue;
@@ -725,7 +1089,10 @@ watch(senderElement, (element, _previous, onCleanup) => {
   editor.setAttribute("aria-label", translate("消息"));
   editor.setAttribute("aria-multiline", "true");
   element.addEventListener("paste", pasteAttachments, true);
-  const updateCursor = (event: Event) => { if (!(event instanceof KeyboardEvent) || event.key !== "Escape") updateMentionQuery(); };
+  const updateCursor = (event: Event) => {
+    if (event.type === "compositionend") updateSkillQuery();
+    if (!(event instanceof KeyboardEvent) || event.key !== "Escape") updateMentionQuery();
+  };
   editor.addEventListener("keyup", updateCursor);
   editor.addEventListener("compositionend", updateCursor);
   onCleanup(() => {
@@ -738,6 +1105,10 @@ watch(senderElement, (element, _previous, onCleanup) => {
     editor.removeEventListener("compositionend", updateCursor);
     instance.destroy();
   });
+  if (initialHomeDraft) {
+    void prepareHomeDraft(instance, initialHomeDraft);
+    initialHomeDraft = undefined;
+  }
 });
 
 </script>
@@ -751,6 +1122,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
   overflow: hidden;
 
   .messageViewport {
+    position: relative;
     flex: 1;
     min-height: 0;
 
@@ -775,16 +1147,53 @@ watch(senderElement, (element, _previous, onCleanup) => {
     .welcomeMessage {
       display: flex;
       flex-direction: column;
-      align-items: center;
-      gap: 12px;
-      max-width: 280px;
-      margin: clamp(28px, 10vh, 88px) auto 24px;
-      padding: 0 16px;
-      text-align: center;
+      gap: 16px;
+      max-width: 440px;
+      margin: clamp(18px, 5vh, 48px) auto 16px;
+      padding: 0 15px;
       color: var(--el-text-color-primary);
-      .welcomeIcon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 6px; border-radius: calc(var(--ui-radius, 8px) * 1.75); background: var(--el-fill-color); }
-      h3 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.5; }
-      .welcomeDescription { margin: 0; font-size: 13px; line-height: 1.85; color: var(--el-text-color-regular); text-wrap: pretty; }
+
+      .welcomeHeading {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+
+        .welcomeIcon { width: 42px; height: 42px; object-fit: contain; border-radius: calc(var(--ui-radius, 8px) * 1.5); }
+        h3 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.5; }
+        p { margin: 2px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
+      }
+
+      .welcomeDescription { margin: 0; font-size: 13px; line-height: 1.7; color: var(--el-text-color-regular); }
+      .welcomeHint { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.55; }
+
+      .welcomeSuggestions {
+        display: grid;
+        gap: 8px;
+
+        button {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          min-width: 0;
+          min-height: 53px;
+          padding: 8px 10px;
+          border: 1px solid var(--el-border-color-lighter);
+          border-radius: calc(var(--ui-radius, 8px) * 1.25);
+          color: inherit;
+          background: var(--el-fill-color-extra-light);
+          text-align: left;
+          font: inherit;
+          cursor: pointer;
+
+          &:hover:not(:disabled), &:focus-visible { border-color: var(--el-color-primary-light-5); background: var(--el-fill-color-light); }
+          &:disabled { cursor: not-allowed; opacity: 0.65; }
+          .suggestionIcon { display: grid; flex: 0 0 32px; height: 32px; place-items: center; border-radius: var(--ui-radius, 8px); background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
+          .suggestionBody { display: grid; gap: 3px; min-width: 0; }
+          strong { font-size: 13px; font-weight: 600; }
+          small { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.4; }
+          .suggestionArrow { flex-shrink: 0; margin-left: auto; color: var(--el-text-color-secondary); }
+        }
+      }
     }
 
     .messageRow {
@@ -793,13 +1202,13 @@ watch(senderElement, (element, _previous, onCleanup) => {
       left: 0;
       width: 100%;
       box-sizing: border-box;
-      padding: 0 12px 16px 18px;
+      padding: 0 12px 12px;
 
       .messageActions {
         display: flex;
         align-items: center;
         gap: 4px;
-        margin-top: 8px;
+        margin-top: 4px;
 
         .el-button {
           margin: 0;
@@ -813,13 +1222,15 @@ watch(senderElement, (element, _previous, onCleanup) => {
           width: 24px;
           height: 24px;
           padding: 0;
-          color: var(--agentMuted);
-          border: 1px solid var(--agentBorder);
-          background: var(--agentSurface);
+          color: var(--el-text-color-secondary);
+
+          &.deleteAction:hover:not(.is-disabled) { color: var(--el-color-danger); }
         }
       }
 
-      &:not(.userMessage) .chatContent { width: 100%; max-width: calc(100% - 50px); }
+      @media (hover: hover) {
+        &:not(:hover):not(:focus-within):not(.editingMessage) .messageActions { opacity: 0; pointer-events: none; }
+      }
 
       &.userMessage .messageActions {
         justify-content: flex-end;
@@ -843,20 +1254,16 @@ watch(senderElement, (element, _previous, onCleanup) => {
         .chatDetail {
           width: 100%;
           max-width: 100%;
-          padding: 10px 12px 16px;
-          border-radius: calc(var(--ui-radius, 8px) * 2.5);
-          background: var(--agentBubble);
+          padding: 0;
         }
       }
 
-      .chatDetail:has(.welcomeMessage) { background: transparent; padding: 0; }
-
       &.user .chatContent .chatDetail {
         width: auto;
-        max-width: 80%;
-        padding: 9px 12px;
-        border-radius: calc(var(--ui-radius, 8px) * 2.75);
-        background: var(--agentUserBubble);
+        max-width: 86%;
+        padding: 7px 10px;
+        border-radius: calc(var(--ui-radius, 8px) * 1.5);
+        background: color-mix(in srgb, var(--el-text-color-secondary) 12%, var(--agentSurface));
       }
     }
 
@@ -867,10 +1274,9 @@ watch(senderElement, (element, _previous, onCleanup) => {
       min-width: 0;
       overflow-wrap: anywhere;
       color: var(--agentText);
-      font-size: 13px;
-      line-height: 1.85;
-      .assistantLabel { display: flex; align-items: center; gap: 6px; color: var(--agentMuted); font-size: 12px; line-height: 18px; }
-      .messageMarkdown { color: inherit; font-size: inherit; line-height: 1.85; }
+      font-size: var(--el-font-size-base);
+      line-height: 1.75;
+      .messageMarkdown { color: inherit; font-size: inherit; line-height: inherit; }
 
       .messageReasoning {
         padding-top: 0;
@@ -960,6 +1366,32 @@ watch(senderElement, (element, _previous, onCleanup) => {
     font-size: 12px;
   }
 
+  .queueBar {
+    flex-shrink: 0;
+    margin: 0 12px 5px;
+    font-size: 12px;
+    ul {
+      max-height: 6em;
+      margin: 0;
+      padding: 4px 8px;
+      overflow: auto;
+      list-style: none;
+      background: var(--agentSurface);
+      border: 1px solid var(--el-border-color-light);
+      border-radius: 7px;
+      li {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        min-width: 0;
+        line-height: 1.7;
+        small { flex: none; color: var(--el-color-primary); }
+        span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      }
+    }
+    .queueActions { display: flex; justify-content: flex-end; }
+  }
+
   .messageInput {
     --chat-text: var(--agentText);
     --chat-text-placeholder: var(--agentMuted);
@@ -967,15 +1399,20 @@ watch(senderElement, (element, _previous, onCleanup) => {
     --chat-mention-text: var(--el-color-primary);
     position: relative;
     flex-shrink: 0;
-    margin: 0 10px 10px;
-    border: 1px solid var(--agentBorder);
-    border-radius: calc(var(--ui-radius, 8px) * 2.5);
+    margin: 0 10px 8px;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: calc(var(--ui-radius, 8px) * 2.75);
     background: var(--agentSurface);
-    .senderEditor { min-height: 68px; }
-
+    box-shadow: var(--el-box-shadow-lighter);
 
     &:focus-within {
       border-color: var(--el-color-primary-light-5);
+    }
+
+    &.attachmentDragging {
+      border-color: var(--el-color-primary);
+      outline: 2px solid var(--el-color-primary-light-7);
+      background: var(--el-color-primary-light-9);
     }
 
     .senderResizeHandle {
@@ -1000,10 +1437,32 @@ watch(senderElement, (element, _previous, onCleanup) => {
       padding: 12px 12px 0;
     }
 
-    .senderEditor .chat-placeholder-wrap {
-      font-size: 14px;
-      font-style: normal;
-      line-height: 24px;
+    .senderInput {
+      position: relative;
+
+      .senderEditor {
+        min-height: 68px;
+
+        .chat-placeholder-wrap { font-size: 14px; font-style: normal; line-height: 24px; }
+      }
+
+      .voiceStatus {
+        position: absolute;
+        inset: 5px 7px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        overflow: hidden;
+        border-radius: calc(var(--ui-radius, 8px) * 1.5);
+        background: var(--agentSurface);
+        color: var(--el-color-primary);
+        pointer-events: none;
+
+        svg { flex-shrink: 0; }
+        span { flex: 1; min-width: 0; overflow: hidden; color: var(--el-text-color-primary); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+        small { color: var(--el-text-color-secondary); font-size: 11px; }
+      }
     }
 
     .editingBanner {
@@ -1042,8 +1501,8 @@ watch(senderElement, (element, _previous, onCleanup) => {
       display: flex;
       justify-content: flex-end;
       align-items: center;
-      gap: 12px;
-      padding: 2px 8px 6px;
+      gap: 3px;
+      padding: 1px 7px 6px;
 
       > .el-button {
         margin-left: 0;
@@ -1054,11 +1513,30 @@ watch(senderElement, (element, _previous, onCleanup) => {
         margin-right: auto;
       }
 
+      .composerAction {
+        flex-shrink: 0;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        color: var(--el-text-color-secondary);
+
+        &.voiceRecording { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+      }
+
+      .planButton {
+        flex-shrink: 0;
+        gap: 3px;
+        padding: 0 5px;
+        color: var(--el-color-primary);
+
+        .tabler-icon { margin-left: 3px; }
+      }
+
       .sendButton {
+        flex-shrink: 0;
         width: 34px;
         height: 34px;
         border: none;
-        transform: translateY(-2px);
       }
     }
   }

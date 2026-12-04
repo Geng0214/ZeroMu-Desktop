@@ -31,9 +31,11 @@
         <template #footer>
           <span v-if="!ai.canGenerate" class="generationUnavailable" role="status">隔离试运行暂未开放生成。</span>
           <el-select v-model="model" class="modelSelect" filterable :loading="modelsLoading" :disabled="generating" placeholder="选择模型" aria-label="生成模型" noDataText="请先在设置中添加模型" placement="top-start" @visible-change="visible => visible && loadModels()">
-            <template #prefix><icon-sparkles :size="17" /></template>
+            <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
             <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-              <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="JSON.stringify([item.providerId, item.modelId])" />
+              <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="JSON.stringify([item.providerId, item.modelId])">
+                <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
+              </el-option>
             </el-option-group>
           </el-select>
           <el-button class="sendButton" :icon="IconArrowUp" :loading="generating" :disabled="!ai.canGenerate || !outputs.text.value.trim() || !selectedModel || generating || !textReady || !!referenceHint" :title="ai.canGenerate ? '生成文本（会替换当前内容）' : '隔离试运行暂未开放生成'" aria-label="生成文本，将替换当前内容" @click="generateText" />
@@ -44,10 +46,11 @@
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
 import { textNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElButton, ElInput, ElSelect, ElOption, ElOptionGroup, ElMessage, ElMessageBox } from "element-plus";
-import { IconSparkles, IconArrowUp } from "@tabler/icons-vue";
+import { IconArrowUp } from "@tabler/icons-vue";
 import { groupNodeModels, nodeSkeleton, nodeComposer, nodeTools, nodeFileDirectory, useNode, useNodeReferences, z, type NodeAiModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
 
@@ -135,7 +138,7 @@ async function loadText() {
     const sourcePath = data.value.textPath;
     if (sourcePath !== undefined && (typeof sourcePath !== "string" || sourcePath !== textPath && sourcePath !== `assets/${node.id}/content.md` && sourcePath !== `references/nodes/${node.id}/content.md` && !/^(?:assets\/production|references\/versions)\/[a-f0-9-]{36}\/reference\d+\.md$/i.test(sourcePath))) throw new Error("文本文件路径无效");
     const directory = textFiles.getDirectory?.() ?? (await textFiles.list()).directory;
-    textDraftKey = `toonflow.textDraft:${JSON.stringify([directory, textPath])}`;
+    textDraftKey = `toonflow.textDraft:${JSON.stringify([textFiles.independentCanvasId ?? directory, textPath])}`;
     const storedText = sourcePath ? await textFiles.readText(sourcePath) : undefined;
     if (sourcePath === textPath) savedText = storedText;
     let value = data.value.textSnapshot !== undefined ? data.value.textSnapshot : storedText ?? outputs.value.text.value;

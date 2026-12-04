@@ -1,4 +1,4 @@
-import type { AgentToolCall, AgentStats, AgentContext, AgentSubAgent, AgentMention } from "@toonflow/server/agent/types";
+import type { AgentToolCall, AgentStats, AgentContext, AgentSubAgent, AgentMention, AgentGoal, AgentQueue } from "@toonflow/server/agent/types";
 
 export type AgentAttachment = { name: string; path: string; mimeType: string; file?: File };
 
@@ -22,6 +22,7 @@ export type AgentMessage = {
 };
 
 export type AgentHistory = { file: string; name: string; modified: string; messageCount: number };
+export type AgentComposerCommand = "plan" | "goal" | "compact" | "automations" | "timer";
 
 export type AgentConversation = {
   file: string;
@@ -31,6 +32,9 @@ export type AgentConversation = {
   modelId?: string;
   thinkingLevel?: string;
   stats?: AgentStats;
+  planMode?: boolean;
+  goal?: AgentGoal | null;
+  queue?: AgentQueue;
   contextUsage?: AgentContext;
   parentFile?: string;
   subAgents?: AgentSubAgent[];

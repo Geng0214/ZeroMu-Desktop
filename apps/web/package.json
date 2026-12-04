@@ -20,6 +20,7 @@
     "@tdesign-vue-next/chat": "^0.7.0",
     "@toonflow/assets": "workspace:*",
     "@toonflow/model-icons": "workspace:*",
+    "@toonflow/node-truman-map": "workspace:*",
     "@toonflow/nodes-scaffold": "workspace:*",
     "@toonflow/providers": "workspace:*",
     "@toonflow/server": "workspace:*",

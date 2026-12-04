@@ -10,8 +10,10 @@
       </div>
     </section>
     <section class="settingSection" aria-labelledby="languageTitle">
-      <h3 id="languageTitle"><icon-language :size="18" />语言</h3>
-      <languageSelect class="languageCards" />
+      <div class="settingRow">
+        <h3 id="languageTitle"><icon-language :size="18" aria-hidden="true" />语言</h3>
+        <span class="description">简体中文</span>
+      </div>
     </section>
 
     <section class="settingSection" aria-labelledby="colorTitle">
@@ -117,7 +119,6 @@ import {
   IconRestore,
 } from "@tabler/icons-vue";
 import { defaultUiSettings, saveSettings, themeAccentColors, uiSettings, updateUiSettings } from "@/stores/settings";
-import languageSelect from "@/components/languageSelect.vue";
 import confirmDestructiveAction from "@/lib/confirmDestructiveAction";
 
 const fontScale = ref(uiSettings.value.fontScale);
@@ -153,6 +154,7 @@ const previewStyle = computed(() => {
 });
 
 const colors = [
+  { value: themeAccentColors.light, label: "护眼绿" },
   { value: "#409eff", label: "天空蓝" },
   { value: "#6366f1", label: "鸢尾紫" },
   { value: "#a855f7", label: "薰衣紫" },
@@ -219,8 +221,6 @@ function changeColor(value: string | null) {
         font-variant-numeric: tabular-nums;
       }
     }
-
-    .languageCards { margin-top: 14px; }
 
     .colorOptions {
       display: flex;
