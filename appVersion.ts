@@ -1,1 +1,1 @@
-export const appVersion = process.env.appVersion ?? "2.0.40";
+export const appVersion = process.env.appVersion ?? "2.0.41";

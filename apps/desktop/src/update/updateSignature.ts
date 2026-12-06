@@ -5,7 +5,7 @@
 import { createPublicKey, verify } from "node:crypto";
 
 export const updatePublicKey = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAAKvGx9d845HofsrGWuK9XVn6mXONnuaymEQSnC7Y72Y=
+MCowBQYDK2VwAyEAOqfMX0rIe7NzZ2o3b5MMNu9XY80iHzGFBmF5WS1HpFU=
 -----END PUBLIC KEY-----`;
 
 export const signatureSuffix = ".sig";
