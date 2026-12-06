@@ -1,7 +1,6 @@
 <template>
   <nodeSkeleton class="mediaNode" v-bind="nodeProps" v-model:bottomVisible="node.selected"
     :bottomWidth="720">
-    <input ref="fileInput" type="file" accept="audio/*" hidden aria-label="选择音频" :disabled="generating || deleting || uploading || mediaProcessing" @change="replaceOutput" />
     <div class="audioContent nopan" :aria-busy="generating || uploading">
       <audio v-if="previewUrl" ref="audio" class="audioPreview nodrag nowheel" :src="previewUrl" controls preload="metadata"
         aria-label="音频试听" @pointerdown.stop @mousedown.stop @dblclick.stop
@@ -11,12 +10,8 @@
         <el-button v-if="previewUrl" class="nodrag" text @click.stop="retryAudio">重试播放</el-button>
       </div>
       <div v-else-if="!previewUrl && outputFile" class="mediaEmpty" role="status"><span class="emptyHint">正在加载音频…</span></div>
-      <div v-else-if="!outputFile" class="mediaEmpty">
-        <el-button class="uploadButton nodrag" text :loading="uploading" :disabled="generating || deleting || uploading || mediaProcessing" aria-label="上传音频" @dblclick.stop @click.stop="fileInput?.click()">
-          <span class="uploadPrompt"><icon-upload :size="32" stroke="1.5" aria-hidden="true" /><span>上传音频</span></span>
-        </el-button>
-        <span class="emptyHint">{{ generating ? '正在生成语音…' : '或连接文本生成' }}</span>
-      </div>
+      <div v-else-if="!outputFile && generating" class="mediaEmpty" role="status"><span class="emptyHint">正在生成语音…</span></div>
+      <mediaInputActions v-else-if="!outputFile" kind="audio" :uploading="uploading" :disabled="deleting || uploading || mediaProcessing" @file="replaceOutput" />
       <span v-if="generating && previewUrl" class="progressText" role="status">正在生成新语音，当前仍可试听上一次结果</span>
     </div>
     <template #bottom>
@@ -34,40 +29,34 @@
           <p v-if="generationError" class="errorText" role="alert">{{ generationError }}</p>
         </template>
         <template #footer>
-          <el-select v-model="data.model" class="modelSelect" filterable :loading="modelsLoading" :disabled="generating || deleting || uploading"
-            placeholder="选择语音模型" aria-label="语音模型" noDataText="请先在模型渠道中配置音频 API"
-            placement="top-start" @visible-change="visible => visible && refreshModels()">
-            <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
-            <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-              <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="JSON.stringify([item.providerId, item.modelId])">
-                <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
-              </el-option>
-            </el-option-group>
-          </el-select>
+          <modelPicker v-model="model" class="modelSelect" :models="models" :loading="modelsLoading"
+            :disabled="generating || deleting || uploading" placeholder="选择语音模型" @open="refreshModels">
+            <template #empty>请先在模型渠道中配置音频 API</template>
+          </modelPicker>
           <el-popover trigger="click" placement="top-start" width="min(320px, calc(100vw - 24px))" :showArrow="false" :disabled="generating || deleting || uploading">
             <template #reference>
               <el-button class="settingsButton" text :disabled="generating || deleting || uploading" aria-label="音频生成设置">
                 <icon-adjustments-horizontal :size="16" aria-hidden="true" />
                 <span class="voiceSummary" :title="voiceLabel">{{ voiceLabel }}</span>
-                <span v-if="selectedModel?.audioSpeedRange">· {{ data.speed }}×</span><span v-if="data.format">· {{ data.format.toUpperCase() }}</span>
+                <span v-if="selectedModel?.audioSpeedRange">· {{ speed }}×</span><span v-if="format">· {{ format.toUpperCase() }}</span>
                 <icon-chevron-down :size="12" aria-hidden="true" />
               </el-button>
             </template>
             <el-form labelPosition="top" @submit.prevent>
               <div class="speechSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop @wheel.stop>
                 <el-form-item label="音色">
-                  <el-select :teleported="false" v-if="selectedModel?.voices?.length" v-model="data.voice" filterable aria-label="语音音色" :disabled="generating || deleting || uploading">
-                    <el-option v-for="voice in selectedModel.voices" :key="voice.voice" :label="voice.title" :value="voice.voice" />
+                  <el-select :teleported="false" v-if="selectedModel?.voices?.length" :modelValue="voice" filterable aria-label="语音音色" :disabled="generating || deleting || uploading" @update:modelValue="data.voice = $event">
+                    <el-option v-for="option in selectedModel.voices" :key="option.voice" :label="option.title" :value="option.voice" />
                   </el-select>
                   <el-input v-else modelValue="渠道默认" aria-label="语音音色 ID" disabled />
                 </el-form-item>
                 <el-form-item label="语速">
-                  <el-input-number v-if="selectedModel?.audioSpeedRange" v-model="data.speed" :min="selectedModel.audioSpeedRange.min" :max="selectedModel.audioSpeedRange.max" :step="0.05" :precision="2" controlsPosition="right"
-                    aria-label="语音语速" :disabled="generating || deleting || uploading" />
+                  <el-input-number v-if="selectedModel?.audioSpeedRange" :modelValue="speed" :min="selectedModel.audioSpeedRange.min" :max="selectedModel.audioSpeedRange.max" :step="0.05" :precision="2" controlsPosition="right"
+                    aria-label="语音语速" :disabled="generating || deleting || uploading" @update:modelValue="value => { if (typeof value === 'number') data.speed = value; }" />
                   <el-input v-else modelValue="渠道默认" aria-label="语音语速" disabled />
                 </el-form-item>
                 <el-form-item label="格式">
-                  <el-select :teleported="false" v-model="data.format" aria-label="语音格式" :emptyValues="[null, undefined]" :disabled="generating || deleting || uploading || !formats.length">
+                  <el-select :teleported="false" :modelValue="format" aria-label="语音格式" :emptyValues="[null, undefined]" :disabled="generating || deleting || uploading || !formats.length" @update:modelValue="data.format = $event">
                     <el-option label="渠道默认" value="" />
                     <el-option v-for="format in formats" :key="format" :label="format.toUpperCase()" :value="format" />
                   </el-select>
@@ -91,12 +80,13 @@
 </template>
 
 <script setup lang="ts">
-import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
+import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
+import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { audioNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, inject, onMounted, onScopeDispose, ref, watch, type Ref } from "vue";
-import { ElButton, ElPopover, ElForm, ElFormItem, ElInput, ElInputNumber, ElSelect, ElOption, ElOptionGroup } from "element-plus";
-import { IconUpload, IconPlayerStop, IconArrowUp, IconAdjustmentsHorizontal, IconChevronDown } from "@tabler/icons-vue";
-import { getMediaCapabilityError, groupNodeModels, invalidateNodeModels, nodeSkeleton, nodeComposer, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
+import { ElButton, ElPopover, ElForm, ElFormItem, ElInput, ElInputNumber, ElSelect, ElOption } from "element-plus";
+import { IconPlayerStop, IconArrowUp, IconAdjustmentsHorizontal, IconChevronDown } from "@tabler/icons-vue";
+import { getMediaCapabilityError, invalidateNodeModels, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
 import mediaActions from "@toonflow/nodes-scaffold/mediaActions";
 
@@ -126,7 +116,6 @@ const modelsLoading = ref(false);
 const deleting = ref(false);
 const uploading = ref(false);
 const mediaProcessing = ref(false);
-const fileInput = ref<HTMLInputElement>();
 const generationError = ref("");
 let disposed = false;
 let generationController: AbortController | undefined;
@@ -134,11 +123,22 @@ let generation: Promise<void> | undefined;
 let modelsRequest: Promise<void> | undefined;
 const generationState = useNodeGeneration(outputs, () => generationController?.abort());
 const { generating } = generationState;
-const selectedModel = computed(() => models.value.find(item => JSON.stringify([item.providerId, item.modelId]) === data.value.model));
-const voiceLabel = computed(() => selectedModel.value?.voices?.find(item => item.voice === data.value.voice)?.title || data.value.voice || "渠道默认");
-const speechParameters = computed(() => ({ ...(data.value.voice.trim() ? { voice: data.value.voice.trim() } : {}), ...(selectedModel.value?.audioSpeedRange ? { speed: data.value.speed } : {}), ...(data.value.format ? { format: data.value.format } : {}) }));
+const legacyModel = computed({ get: () => data.value.model, set: (value: string) => { data.value.model = value; } });
+const model = useMediaModelSelection("audio", models, legacyModel, () => void loadModels().catch(error => showNodeError(error, "模型读取失败")));
+const selectedModel = computed(() => models.value.find(item => JSON.stringify([item.providerId, item.modelId]) === model.value));
+const voice = computed(() => {
+  const voices = selectedModel.value?.voices;
+  return voices?.find(item => item.voice === data.value.voice)?.voice ?? voices?.[0]?.voice ?? "";
+});
+const voiceLabel = computed(() => selectedModel.value?.voices?.find(item => item.voice === voice.value)?.title || "渠道默认");
+const speed = computed(() => {
+  const range = selectedModel.value?.audioSpeedRange;
+  if (!range || data.value.speed >= range.min && data.value.speed <= range.max) return data.value.speed;
+  return Math.min(range.max, Math.max(range.min, 1));
+});
+const format = computed(() => formats.value.includes(data.value.format) ? data.value.format : "");
+const speechParameters = computed(() => ({ voice: voice.value || undefined, speed: selectedModel.value?.audioSpeedRange ? speed.value : undefined, format: format.value || undefined }));
 const capabilityError = computed(() => selectedModel.value ? getMediaCapabilityError(selectedModel.value, "audio", speechParameters.value) : undefined);
-const modelGroups = computed(() => groupNodeModels(models.value));
 const generationPrompt = computed(() => [data.value.prompt.trim(), ...refList.value.flatMap(item =>
   item.dataType === "STRING" && item.value?.trim() ? [item.value.trim()] : [])].filter(Boolean).join("\n\n"));
 const outputFile = computed(() => outputs.value.audio?.dataType === "AUDIO" ? outputs.value.audio.value : undefined);
@@ -155,14 +155,6 @@ async function retryAudio() {
   try { await audio.value.play(); }
   catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) audioFailed.value = true; }
 }
-watch(selectedModel, choice => {
-  if (modelsLoading.value || !choice) return;
-  if (choice?.voices?.length && !choice.voices.some(item => item.voice === data.value.voice)) data.value.voice = choice.voices[0]!.voice;
-  if (!choice.voices?.length) data.value.voice = "";
-  if (!choice.audioFormats?.includes(data.value.format)) data.value.format = "";
-  if (choice.audioSpeedRange && (data.value.speed < choice.audioSpeedRange.min || data.value.speed > choice.audioSpeedRange.max)) data.value.speed = Math.min(choice.audioSpeedRange.max, Math.max(choice.audioSpeedRange.min, 1));
-}, { flush: "sync" });
-
 onMounted(() => loadModels().catch(error => showNodeError(error, "模型读取失败")));
 onScopeDispose(() => { disposed = true; generationController?.abort(); });
 function reportError(error: unknown) {
@@ -184,11 +176,8 @@ function loadModels() {
   }).finally(() => { modelsLoading.value = false; modelsRequest = undefined; });
   return modelsRequest;
 }
-async function replaceOutput(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file || generating.value || deleting.value || uploading.value || mediaProcessing.value || disposed) return;
+async function replaceOutput(file: File) {
+  if (outputFile.value || generating.value || deleting.value || uploading.value || mediaProcessing.value || disposed) return;
   if (!file.type.startsWith("audio/")) return void showNodeError("请选择音频文件", "音频替换失败");
   if (!file.size || file.size > 100 * 1024 * 1024) return void showNodeError("音频不能为空且不能超过 100 MB", "音频替换失败");
   uploading.value = true;
@@ -272,7 +261,7 @@ nodeTools.register({
 
 function getConfig() {
   return { config: { providerId: selectedModel.value?.providerId ?? "", modelId: selectedModel.value?.modelId ?? "",
-    voice: data.value.voice, speed: data.value.speed, format: data.value.format }, models: models.value, formats: formats.value };
+    voice: voice.value, speed: speed.value, format: format.value }, models: models.value, formats: formats.value };
 }
 nodeTools.register({
   name: "getConfig", description: "读取语音节点配置与可选音频模型、音色及格式，不含密钥",
@@ -280,7 +269,7 @@ nodeTools.register({
   async execute(_args, { signal }) { signal?.throwIfAborted(); await loadModels(); signal?.throwIfAborted(); return getConfig(); },
 });
 nodeTools.register({
-  name: "setConfig", description: "设置语音模型、音色、语速和格式；providerId 与 modelId 同时提供，不启动生成",
+  name: "setConfig", description: "切换音频节点共用的语音模型，或设置此节点的音色、语速和格式；providerId 与 modelId 同时提供，不启动生成",
   parameters: z.strictObject({ providerId: z.string().min(1).optional(), modelId: z.string().min(1).optional(),
     voice: z.string().trim().max(256).optional(), speed: z.number().finite().positive().optional(), format: z.string().max(64).optional(),
   }).refine(args => (args.providerId === undefined) === (args.modelId === undefined), "providerId 与 modelId 必须同时提供"),
@@ -294,7 +283,7 @@ nodeTools.register({
     if (args.voice && !choice.voices?.some(item => item.voice === args.voice)) throw new Error("当前模型未声明支持该音色");
     if (args.speed !== undefined && (!choice.audioSpeedRange || args.speed < choice.audioSpeedRange.min || args.speed > choice.audioSpeedRange.max)) throw new Error("当前模型未声明支持此语速");
     if (args.format && !choice.audioFormats?.includes(args.format)) throw new Error("当前模型未声明支持此音频格式");
-    data.value.model = JSON.stringify([choice.providerId, choice.modelId]);
+    if (args.modelId !== undefined) model.value = JSON.stringify([choice.providerId, choice.modelId]);
     if (args.voice !== undefined) data.value.voice = args.voice;
     if (args.speed !== undefined) data.value.speed = args.speed;
     if (args.format !== undefined) data.value.format = args.format;
@@ -322,15 +311,7 @@ nodeTools.register({
   gap: 4px;
   min-height: 0;
   height: 100%;
-  .uploadButton {
-    height: auto;
-    min-height: 76px;
-    padding: 12px 24px;
-    color: var(--el-text-color-regular);
-    &:hover { color: var(--el-color-primary); }
-    .uploadPrompt { display: grid; justify-items: center; gap: 10px; font-size: 13px; }
-  }
-  .emptyHint { color: var(--el-text-color-secondary); font-size: 12px; }
+  .emptyHint { color: var(--el-text-color-secondary); font-size: var(--ui-canvas-node-copy-size, 12px); }
 }
 
 .audioContent {

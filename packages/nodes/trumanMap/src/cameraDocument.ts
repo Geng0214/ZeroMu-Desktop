@@ -1,4 +1,5 @@
 import { z } from "@toonflow/nodes-scaffold/runtime";
+import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import { markMessages } from "./previsMessages";
 
 const coordinate = z.number().finite().min(-10000).max(10000);
@@ -10,6 +11,13 @@ type Vector = z.infer<typeof vector>;
 const pathPoint = vector;
 export type PathPoint = z.infer<typeof pathPoint>;
 export type PathTurn = { pan: number; tilt: number; roll: number };
+const legacyProjectionSchema = z.strictObject({
+  fov: z.number().finite().min(1).max(170), near: z.number().finite().min(0.01).max(10), far: z.number().finite().min(20).max(10000),
+});
+const legacyViewFrame = z.strictObject({
+  position: vector, target: vector, focalLength: z.number().finite().min(12).max(200),
+  projection: legacyProjectionSchema, easing: z.enum(["linear", "smooth", "cut"]), up: vector.optional(),
+});
 // ACT: 镜头关键点：在这段镜头的某一时刻（at为0–1的时间进度）定下焦段、转向、俯仰、翻滚，关键点之间平滑过渡；
 // 第一个关键点之前从这段镜头原本的画面过渡过去，最后一个之后保持不变。转向/俯仰/翻滚是相对原朝向的度数，可以超过一圈（整圈翻滚、翻跟头）。
 export const shotKeySchema = z.strictObject({
@@ -19,14 +27,15 @@ export const shotKeySchema = z.strictObject({
   pan: z.number().finite().min(-1440).max(1440),
   tilt: z.number().finite().min(-1440).max(1440),
   roll: z.number().finite().min(-1440).max(1440),
+  legacyView: legacyViewFrame.optional(),
 });
 export type ShotKey = z.infer<typeof shotKeySchema>;
-export type ShotKeyValues = Omit<ShotKey, "id" | "at">;
+export type ShotKeyValues = Pick<ShotKey, "focal" | "pan" | "tilt" | "roll">;
 
 /** ACT: 成片画幅（宽高比）：横屏16:9、电影宽银幕2.39:1和1.85:1、老电视4:3、竖屏短剧9:16。 */
-export const filmFormats = { "16:9": 16 / 9, "2.39:1": 2.39, "1.85:1": 1.85, "4:3": 4 / 3, "9:16": 9 / 16 } as const;
+export const filmFormats = { "16:9": 16 / 9, "2.39:1": 2.39, "1.85:1": 1.85, "4:3": 4 / 3, "9:16": 9 / 16, "1:1": 1 } as const;
 export type FilmFormat = keyof typeof filmFormats;
-export const filmFormatNames: Record<FilmFormat, string> = markMessages({ "16:9": "横屏 16:9", "2.39:1": "宽银幕 2.39", "1.85:1": "遮幅 1.85", "4:3": "4:3", "9:16": "竖屏 9:16" });
+export const filmFormatNames: Record<FilmFormat, string> = markMessages({ "16:9": "横屏 16:9", "2.39:1": "宽银幕 2.39", "1.85:1": "遮幅 1.85", "4:3": "4:3", "9:16": "竖屏 9:16", "1:1": "1:1" });
 /** 当前成片画幅：取景窗、机位视锥、全屏预演、截图、镜头表、预演小样统一使用；由场景文档的 film.format 设定（setFilmFormat）。 */
 export let filmAspect = 16 / 9;
 export function setFilmFormat(format: FilmFormat | undefined) { filmAspect = filmFormats[format ?? "16:9"] ?? 16 / 9; }
@@ -51,6 +60,7 @@ export const cameraFramingSchema = z.strictObject({
   target: vector,
   focalLength: z.number().finite().min(focalLimits.min).max(focalLimits.max),
   roll: z.number().finite().min(-180).max(180).optional(),
+  legacyProjection: legacyProjectionSchema.optional(),
 }).refine(framing => separation(framing.position, framing.target) > 0.000001, { path: ["target"], message: "摄像机位置与注视点不能重合" });
 
 // ACT: 点跟踪：point是点中的那一点——有objectId时记在物体自己的坐标里（物体走动、转身都跟着），没有时是场景里固定的一点。
@@ -78,7 +88,7 @@ const shotFields = {
   easing: z.enum(["smooth", "linear"]).optional(),
   // 这段镜头自己的跟踪：同一台机位不同镜头段可以盯不同的东西；没有时沿用机位的跟踪。
   track: cameraTrackingSchema.optional(),
-  keys: z.array(shotKeySchema).max(64).optional(),
+  keys: z.array(shotKeySchema).max(120).refine(keys => keys.length <= 64 || keys.some(key => key.legacyView), "一段镜头最多64个关键点").optional(),
   // 手持感：shake是晃动强度（0–1），shakeRate是晃动节奏倍数；按时间生成，拖播放头时画面稳定可复现。
   shake: z.number().finite().min(0).max(1).optional(),
   shakeRate: z.number().finite().min(0.25).max(4).optional(),
@@ -102,6 +112,9 @@ export const cameraTrackSchema = z.strictObject({
   id: identifier,
   name: z.string().trim().min(1).max(160),
   enabled: z.boolean().optional(),
+  legacyRole: z.enum(["anchor", "motion"]).optional(),
+  legacyAnchorId: z.string().min(1).max(256).optional(),
+  legacyFormat: z.enum(["16:9", "9:16", "4:3", "1:1"]).optional(),
   frame: cameraFramingSchema,
   shots: z.array(cameraShotSchema).max(64).optional(),
   track: cameraTrackingSchema.optional(),
@@ -122,7 +135,7 @@ export type CameraTake = Pick<CameraShot, "frame" | "path" | "aimEnd" | "easing"
 /** 取样出来的画面：有关键点时带up（画面上方向），整圈翻滚、翻跟头都能表示；存回文档前用toFraming去掉。 */
 export type CameraPose = CameraFraming & { up?: Vector };
 export function toFraming(pose: CameraPose): CameraFraming {
-  return { position: { ...pose.position }, target: { ...pose.target }, focalLength: pose.focalLength, ...(pose.roll ? { roll: pose.roll } : {}) };
+  return { position: { ...pose.position }, target: { ...pose.target }, focalLength: pose.focalLength, ...(pose.roll ? { roll: pose.roll } : {}), ...(pose.legacyProjection ? { legacyProjection: pose.legacyProjection } : {}) };
 }
 /** 跟踪用：给出跟踪点此刻的世界坐标；物体不存在时返回undefined，镜头退回到写下的画面。 */
 export type CameraSubjectResolver = (track: CameraTracking) => Vector | undefined;
@@ -138,9 +151,13 @@ function difference(a: Vector, b: Vector): Vector { return { x: a.x - b.x, y: a.
 function mixed(a: Vector, b: Vector, amount: number): Vector { return { x: a.x + (b.x - a.x) * amount, y: a.y + (b.y - a.y) * amount, z: a.z + (b.z - a.z) * amount }; }
 function normalized(value: Vector): Vector { const size = length(value); return size > 0.000001 ? scaled(value, 1 / size) : { x: 0, y: 0, z: -1 }; }
 function cross(a: Vector, b: Vector): Vector { return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }; }
-function copyFraming(framing: CameraFraming): CameraFraming { return { position: { ...framing.position }, target: { ...framing.target }, focalLength: framing.focalLength, ...(framing.roll ? { roll: framing.roll } : {}) }; }
+function copyFraming(framing: CameraFraming): CameraFraming { return toFraming(framing); }
+function zoomLegacyFov(fov: number, ratio: number) {
+  return Math.min(170, Math.max(1, 2 * Math.atan(Math.tan(fov * Math.PI / 360) / ratio) * 180 / Math.PI));
+}
 function withFraming(framing: CameraFraming, position: Vector, target: Vector, focalLength = framing.focalLength): CameraFraming {
-  return { ...copyFraming(framing), position, target, focalLength };
+  const projection = framing.legacyProjection;
+  return { ...copyFraming(framing), position, target, focalLength, ...(projection ? { legacyProjection: { ...projection, fov: zoomLegacyFov(projection.fov, focalLength / framing.focalLength) } } : {}) };
 }
 
 /** 画面的前、右、上方向和机位到注视点的距离。 */
@@ -229,9 +246,44 @@ export function sampleCameraPath(anchors: readonly Vector[], progress: number): 
 export function getPathLength(points: readonly Vector[]) { const curve = getPathCurve(points); return pathLengths(curve)[curve.length - 1]!; }
 function polylineLength(points: readonly Vector[]) { return pathLengths(points)[points.length - 1]!; }
 
+function sampleLegacyCamera(track: readonly ShotKey[], take: CameraTake, time: number): CameraPose {
+  const frames = track.flatMap(key => key.legacyView ? [{ key, view: key.legacyView }] : []).sort((a, b) => a.key.at - b.key.at);
+  const end = frames.findIndex(frame => frame.key.at >= time);
+  const last = end < 0 ? frames.length - 1 : end;
+  const next = frames[last]!, previous = frames[Math.max(0, last - 1)]!;
+  let amount = previous === next ? 1 : clampUnit((time - previous.key.at) / (next.key.at - previous.key.at));
+  const easing = next.view.easing === "cut" ? "cut" : take.easing ?? next.view.easing;
+  if (easing === "cut") amount = time >= next.key.at ? 1 : 0;
+  if (easing === "smooth") amount = amount * amount * (3 - 2 * amount);
+  const a = previous.view, b = next.view;
+  const toVector = (point: Vector) => new Vector3(point.x, point.y, point.z);
+  const orientation = (frame: typeof a) => new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(toVector(frame.position), toVector(frame.target), toVector(frame.up ?? { x: 0, y: 1, z: 0 })));
+  const rotation = orientation(a).slerp(orientation(b), amount);
+  const actualTime = previous.key.at + (next.key.at - previous.key.at) * amount;
+  const lens = getShotKeyValues(take, actualTime);
+  const storedFocal = getShotKeyValues({ ...take, keys: track.map(key => ({ ...key, focal: key.legacyView?.focalLength ?? key.focal })) }, actualTime).focal;
+  const rad = Math.PI / 180;
+  rotation.multiply(new Quaternion().setFromEuler(new Euler(lens.tilt * rad, -lens.pan * rad, -lens.roll * rad, "YXZ")));
+  const pathTime = take.easing === "linear" ? time : time * time * (3 - 2 * time);
+  const position = take.path ? sampleCameraPath(take.path, pathTime) : mixed(a.position, b.position, amount);
+  const offset = new Vector3(0, 0, -1).applyQuaternion(rotation);
+  const up = new Vector3(0, 1, 0).applyQuaternion(rotation);
+  const distance = Math.max(0.01, separation(a.position, a.target) * (1 - amount) + separation(b.position, b.target) * amount);
+  const first = a.projection, nextProjection = b.projection;
+  return {
+    position, target: added(position, scaled(offset, distance)), up: { x: up.x, y: up.y, z: up.z }, focalLength: lens.focal,
+    legacyProjection: {
+      fov: zoomLegacyFov(first.fov + (nextProjection.fov - first.fov) * amount, lens.focal / storedFocal),
+      near: first.near + (nextProjection.near - first.near) * amount,
+      far: first.far + (nextProjection.far - first.far) * amount,
+    },
+  };
+}
+
 /** 一段取景在进度progress（0–1）时的画面，不含跟踪。 */
 export function sampleCameraTake(take: CameraTake, progress: number): CameraPose {
   const t = clampUnit(progress);
+  if (take.keys?.some(key => key.legacyView)) return sampleLegacyCamera(take.keys, take, t);
   const amount = take.easing === "linear" ? t : t * t * (3 - 2 * t);
   const { frame } = take;
   const position = take.path ? sampleCameraPath(take.path, amount) : { ...frame.position };
@@ -239,10 +291,21 @@ export function sampleCameraTake(take: CameraTake, progress: number): CameraPose
   if (separation(position, target) <= 0.000001) target = added(position, getCameraBasis(frame).forward);
   const focalLength = frame.focalLength;
   const roll = frame.roll ?? 0;
-  if (!take.keys?.length) return { position, target, focalLength, ...(Math.abs(roll) > 0.0001 ? { roll } : {}) };
+  if (!take.keys?.length) return { position, target, focalLength, ...(Math.abs(roll) > 0.0001 ? { roll } : {}), ...(frame.legacyProjection ? { legacyProjection: frame.legacyProjection } : {}) };
   // 镜头关键点按时间（不是缓动后的位置）过渡焦段与朝向。
   const lens = getShotKeyValues(take, t);
-  return { ...orientCamera(position, target, roll, lens.pan, lens.tilt, lens.roll), focalLength: clampFocal(lens.focal) };
+  return { ...orientCamera(position, target, roll, lens.pan, lens.tilt, lens.roll), focalLength: clampFocal(lens.focal),
+    ...(frame.legacyProjection ? { legacyProjection: { ...frame.legacyProjection, fov: zoomLegacyFov(frame.legacyProjection.fov, lens.focal / focalLength) } } : {}) };
+}
+
+export function legacyViewKeyAt(take: CameraTake, progress: number): Pick<ShotKey, "legacyView" | "focal" | "pan" | "tilt" | "roll"> | undefined {
+  if (!take.keys?.some(key => key.legacyView)) return;
+  const at = clampUnit(progress);
+  const pose = sampleCameraTake(take, at);
+  if (!pose.legacyProjection) return;
+  const easing = take.keys.find(key => key.at >= at && key.legacyView)?.legacyView?.easing ?? "linear";
+  return { focal: pose.focalLength, pan: 0, tilt: 0, roll: 0,
+    legacyView: { position: pose.position, target: clampVector(pose.target), ...(pose.up ? { up: pose.up } : {}), focalLength: pose.focalLength, projection: pose.legacyProjection, easing } };
 }
 
 function wrapDegrees(value: number) { const wrapped = ((value + 180) % 360 + 360) % 360 - 180; return Math.abs(wrapped) < 0.0001 ? 0 : Math.round(wrapped * 100) / 100; }
@@ -449,7 +512,7 @@ export function splitCameraShot(camera: SceneCamera, shotId: string, time: numbe
   // 关键点按时间分到前后两段；切点两边各补一个关键点，切开后焦段、朝向接得上。
   let headKeys: ShotKey[] | undefined, tailKeys: ShotKey[] | undefined;
   if (shot.keys?.length) {
-    const values = getShotKeyValues(shot, progress);
+    const values = legacyViewKeyAt(shot, progress) ?? getShotKeyValues(shot, progress);
     headKeys = [...shot.keys.filter(key => key.at < progress - 0.0001).map(key => ({ ...key, at: Math.min(1, key.at / progress) })), { id: shot.id + "-cut", at: 1, ...values }];
     tailKeys = [{ id: newId + "-cut", at: 0, ...values }, ...shot.keys.filter(key => key.at > progress + 0.0001).map(key => ({ ...key, at: Math.max(0, (key.at - progress) / (1 - progress)) }))];
   }
@@ -457,7 +520,7 @@ export function splitCameraShot(camera: SceneCamera, shotId: string, time: numbe
   const { id: _id, start: _start, end: _end, path: _path, aimEnd: _aimEnd, keys: _keys, ...shared } = shot;
   const before: CameraShot = { ...shared, id: shot.id, start: shot.start, end: time, ...keep(head), ...(headKeys ? { keys: headKeys } : {}),
     ...(shot.aimEnd ? { aimEnd: baseTarget } : {}) };
-  const tailFrame: CameraFraming = { position: tail ? { x: tail[0]!.x, y: tail[0]!.y, z: tail[0]!.z } : { ...frame.position }, target: baseTarget, focalLength: clampFocal(baseFocal), ...(Math.abs(baseRoll) > 0.0001 ? { roll: baseRoll } : {}) };
+  const tailFrame: CameraFraming = { ...copyFraming(frame), position: tail ? { x: tail[0]!.x, y: tail[0]!.y, z: tail[0]!.z } : { ...frame.position }, target: baseTarget, focalLength: clampFocal(baseFocal), ...(Math.abs(baseRoll) > 0.0001 ? { roll: baseRoll } : {}) };
   const after: CameraShot = { ...shared, id: newId, start: time, end: shot.end, frame: separation(tailFrame.position, tailFrame.target) > 0.000001 ? tailFrame : toFraming(actual), ...keep(tail), ...(tailKeys ? { keys: tailKeys } : {}),
     ...(shot.aimEnd ? { aimEnd: shot.aimEnd } : {}) };
   return { ...camera, shots: (camera.shots ?? []).flatMap(item => item.id === shot.id ? [before, after] : [item]) };
@@ -495,14 +558,18 @@ export function reframeCameraTake(take: CameraTake, from: CameraFraming, to: Cam
   const move = difference(to.position, from.position), aim = difference(to.target, from.target);
   const zoom = to.focalLength / from.focalLength, turn = (to.roll ?? 0) - (from.roll ?? 0);
   const shift = <T extends Vector>(point: T): T => ({ ...point, ...clampVector(added(point, move)) });
-  const frame: CameraFraming = { position: clampVector(added(take.frame.position, move)), target: clampVector(added(take.frame.target, aim)), focalLength: clampFocal(take.frame.focalLength * zoom), ...(Math.abs((take.frame.roll ?? 0) + turn) > 0.05 ? { roll: Math.max(-180, Math.min(180, (take.frame.roll ?? 0) + turn)) } : {}) };
+  const projection = take.frame.legacyProjection;
+  const frame: CameraFraming = { position: clampVector(added(take.frame.position, move)), target: clampVector(added(take.frame.target, aim)), focalLength: clampFocal(take.frame.focalLength * zoom), ...(Math.abs((take.frame.roll ?? 0) + turn) > 0.05 ? { roll: Math.max(-180, Math.min(180, (take.frame.roll ?? 0) + turn)) } : {}), ...(projection ? { legacyProjection: { ...projection, fov: zoomLegacyFov(projection.fov, zoom) } } : {}) };
   if (separation(frame.position, frame.target) <= 0.000001) return take;
   return {
     ...take, frame,
     ...(take.path ? { path: take.path.map(shift) } : {}),
     ...(take.aimEnd ? { aimEnd: clampVector(added(take.aimEnd, aim)) } : {}),
     // 整体变焦时关键点的焦段一起按倍率变，推拉的节奏不变。
-    ...(take.keys?.length ? { keys: take.keys.map(key => ({ ...key, focal: clampFocal(key.focal * zoom) })) } : {}),
+    ...(take.keys?.length ? { keys: take.keys.map(key => ({ ...key, focal: clampFocal(key.focal * zoom), ...(key.legacyView ? {
+      roll: Math.min(1440, Math.max(-1440, key.roll + turn)),
+      legacyView: { ...key.legacyView, position: clampVector(added(key.legacyView.position, move)), target: clampVector(added(key.legacyView.target, aim)) },
+    } : {}) })) } : {}),
   };
 }
 

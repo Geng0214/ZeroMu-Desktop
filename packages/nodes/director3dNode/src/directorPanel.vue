@@ -33,14 +33,7 @@
     <footer class="chatFooter">
       <div class="inputContent"><slot name="input" /></div>
       <div class="inputActions">
-        <el-select v-model="model" class="modelSelect" size="small" :loading="modelsLoading" filterable placeholder="选择模型" aria-label="生成模型" @visibleChange="$event && emit('loadModels')">
-          <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
-          <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-            <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="JSON.stringify([item.providerId, item.modelId])">
-              <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
-            </el-option>
-          </el-option-group>
-        </el-select>
+        <modelPicker v-model="model" class="modelSelect" :models="models" :loading="modelsLoading" @open="emit('loadModels')" />
         <el-button class="sendButton" type="primary" round :disabled="generationEnabled === false || initializing || !prompt.trim() || !model" :title="generationEnabled === false ? '当前试运行已关闭生成' : undefined" aria-label="生成动画" @click="sendInstruction">
           <icon-sparkles :size="14" /><span>生成方案</span>
         </el-button>
@@ -50,11 +43,10 @@
 </template>
 
 <script setup lang="ts">
-import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
-import { computed } from "vue";
-import { ElButton, ElOption, ElOptionGroup, ElSelect } from "element-plus";
+import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
+import { ElButton } from "element-plus";
 import { IconLoader2, IconSparkles, IconMovie, IconCheck, IconAlertCircle, IconArrowBackUp } from "@tabler/icons-vue";
-import { groupNodeModels, type NodeAiModel } from "@toonflow/nodes-scaffold/runtime";
+import type { NodeAiModel } from "@toonflow/nodes-scaffold/runtime";
 
 import type { DirectorPlan, DirectorPlanItem, DirectorGeneration } from "./sceneAnimation";
 
@@ -62,8 +54,6 @@ const props = defineProps<{ result?: DirectorPlan; referenceCount: number; initi
 const emit = defineEmits<{ editInstruction: [value: string]; selectPlan: [id: string]; send: []; loadModels: [] }>();
 const prompt = defineModel<string>("prompt", { default: "" });
 const model = defineModel<string>("model", { default: "" });
-const modelGroups = computed(() => groupNodeModels(props.models));
-const selectedModel = computed(() => props.models.find(item => JSON.stringify([item.providerId, item.modelId]) === model.value));
 function sendInstruction() {
   if (props.initializing || !prompt.value.trim() || !model.value) return;
   emit("send");
@@ -153,17 +143,6 @@ function sendInstruction() {
         flex: 1;
         min-width: 0;
         max-width: calc(100% - 112px);
-
-        :deep(.el-select__wrapper) {
-          background: transparent;
-          box-shadow: none;
-          border-radius: var(--el-border-radius-base);
-
-          &:hover:not(.is-disabled) { background: var(--el-fill-color-light); }
-          &.is-focused { box-shadow: 0 0 0 1px var(--el-color-primary-light-5) inset; }
-        }
-
-        :deep(.el-select__selected-item) { color: var(--el-text-color-regular); }
       }
 
       .sendButton {

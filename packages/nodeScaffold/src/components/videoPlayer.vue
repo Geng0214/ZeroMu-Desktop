@@ -31,7 +31,7 @@
         <icon-player-play :size="28" aria-hidden="true" /><span v-if="loadFailed">重试播放</span>
       </button>
     </div>
-    <div v-show="!fullscreen" class="playerControls nodrag nopan nowheel" :class="{ controlsVisible: !playing }" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
+    <div v-show="!fullscreen" class="playerControls nodrag nopan nowheel" :class="{ controlsVisible: !playing, withoutFrameCapture: !frameCapture }" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
       <el-button class="playerButton playButton" text circle :icon="playing ? IconPlayerPause : IconPlayerPlay" :disabled="activated && !ready && !loadFailed" :aria-label="playing ? '暂停视频' : '播放视频'" :title="playing ? '暂停' : '播放'" @click="togglePlayback" />
       <span class="currentTime">{{ formatTime(currentTime) }}</span>
       <el-slider class="progressSlider" :modelValue="currentTime" :min="0" :max="duration || 1" :step="0.01" :disabled="!ready || !duration" :formatTooltip="formatTime" aria-label="视频播放进度" @input="seek" />
@@ -47,7 +47,7 @@
           </div>
         </el-popover>
       </div>
-      <el-dropdown class="captureMenu" trigger="click" placement="top-end" :persistent="false" :disabled="!ready || capturing" @visibleChange="captureMenuVisible = $event" @command="captureFrame">
+      <el-dropdown v-if="frameCapture" class="captureMenu" trigger="click" placement="top-end" :persistent="false" :disabled="!ready || capturing" @visibleChange="captureMenuVisible = $event" @command="captureFrame">
         <el-button class="playerButton" text circle :icon="IconPhotoScan" :loading="capturing" :disabled="!ready || capturing" :aria-expanded="captureMenuVisible" aria-label="截取视频帧" title="截取视频帧" />
         <template #dropdown>
           <el-dropdown-menu>
@@ -69,7 +69,9 @@ import { IconPlayerPlay, IconPlayerPause, IconVolume, IconVolumeOff, IconPhotoSc
 import { useNodeFiles } from "../workspaceFiles";
 import { useNodePreviewReady } from "../useNodePreviewReady";
 
-const { src, label = "节点视频", poster = "", initialDuration = 0, lazy = false } = defineProps<{ src: string; label?: string; poster?: string; initialDuration?: number; lazy?: boolean }>();
+const { src, label = "节点视频", poster = "", initialDuration = 0, lazy = false, frameCapture = true } = defineProps<{
+  src: string; label?: string; poster?: string; initialDuration?: number; lazy?: boolean; frameCapture?: boolean;
+}>();
 const emit = defineEmits<{ loadedmetadata: [event: Event] }>();
 const video = ref<HTMLVideoElement>();
 const activated = ref(!lazy);
@@ -115,7 +117,10 @@ watch([visible, canvasActive, () => poster, posterFailed], ([inViewport, active]
   resumeTime = video.value?.currentTime ?? currentTime.value;
   video.value?.pause(); activated.value = false; ready.value = false; playing.value = false;
 }, { immediate: true });
-onBeforeUnmount(() => captureController?.abort());
+onBeforeUnmount(() => {
+  pause();
+  captureController?.abort();
+});
 
 async function enterFullscreen() {
   if (!activated.value) { activated.value = true; await nextTick(); }
@@ -129,7 +134,9 @@ async function enterFullscreen() {
   }
 }
 
-defineExpose({ enterFullscreen });
+function pause() { video.value?.pause(); }
+
+defineExpose({ enterFullscreen, pause });
 
 function formatTime(value: number) {
   const seconds = Math.floor(Number.isFinite(value) ? Math.max(0, value) : 0);
@@ -334,6 +341,11 @@ async function captureFrame(command: "current" | "first" | "last") {
     pointer-events: none;
     transition: opacity 120ms ease;
 
+    &.withoutFrameCapture {
+      grid-template-columns: 28px auto minmax(0, 1fr) 28px;
+      grid-template-areas: "progress progress progress progress" "play current duration volume";
+    }
+
     .playerButton {
       width: 28px;
       height: 28px;
@@ -387,6 +399,10 @@ async function captureFrame(command: "current" | "first" | "last") {
       padding: 8px 8px 4px;
       .currentTime, .durationLabel { font-size: 11px; }
       .durationLabel .timeSeparator { display: none; }
+      &.withoutFrameCapture {
+        grid-template-columns: 28px auto minmax(32px, 1fr) auto 28px;
+        grid-template-areas: "play current progress duration volume";
+      }
     }
     @media (prefers-reduced-motion: reduce) { transition: none; }
   }

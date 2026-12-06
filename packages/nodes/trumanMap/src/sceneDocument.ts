@@ -2,11 +2,12 @@ import { markMessages } from "./previsMessages";
 import type { ModelDefinition } from "./modelGeometry";
 import type { SceneLife, SceneNavigation } from "./lifeDocument";
 import type { SceneCamera } from "./cameraDocument";
+import type { LegacyShape } from "./legacySceneObjectDocument";
 export type { SceneCamera } from "./cameraDocument";
 
 export type Vector3Value = { x: number; y: number; z: number };
 export type SceneAnchor = { kind: "point"; position: Vector3Value } | { kind: "object"; objectId: string; position: Vector3Value };
-export const primitiveShapes = ["box", "cuboid", "sphere", "cylinder", "cone", "frustum", "torus", "plane", "disc", "pyramid", "capsule", "person", "seatedPerson", "kneelingPerson", "riggedPerson", "backdrop"] as const;
+export const primitiveShapes = ["box", "cuboid", "sphere", "cylinder", "cone", "frustum", "torus", "plane", "disc", "pyramid", "capsule", "person", "seatedPerson", "kneelingPerson", "riggedPerson", "legacyMannequin", "backdrop"] as const;
 export type PrimitiveShape = typeof primitiveShapes[number];
 export type AssetCategory = "全部" | "自然" | "道具" | "建筑" | "基础" | "本地" | "生成";
 export const assetThemes = markMessages(["中式", "日式", "欧式", "异域", "现代", "奇幻", "科幻", "蒸汽朋克", "赛博朋克", "废土"] as const);
@@ -33,6 +34,7 @@ export type SceneAsset = {
   licenseUrl?: string;
   kind: "primitive" | "model";
   shape?: PrimitiveShape;
+  legacyShape?: LegacyShape;
   url?: string;
   path?: string;
   thumbnail?: string;
@@ -128,6 +130,8 @@ export type SceneWeather = {
 export type SceneObjectGroup = { id: string; name: string; objectIds: string[] };
 /** 时间轴分组：items是轨道的行key（camera:机位ID / track:动线ID）。 */
 export type TimelineFolder = { id: string; name: string; collapsed?: boolean; items: string[] };
+export type SceneFilm = { format?: "16:9" | "2.39:1" | "1.85:1" | "4:3" | "9:16" | "1:1" };
+export type LegacySceneVariant = { id: string; name: string; instruction?: string; cameras?: SceneCamera[]; life?: SceneLife; film?: SceneFilm };
 export type SceneDocument = {
   version: 1;
   objects: SceneObject[];
@@ -138,12 +142,13 @@ export type SceneDocument = {
   gridVisible: boolean;
   display?: { axesVisible?: boolean; shadowsEnabled?: boolean };
   /** 成片画幅，默认16:9。 */
-  film?: { format?: "16:9" | "2.39:1" | "1.85:1" | "4:3" | "9:16" };
+  film?: SceneFilm;
   atmosphere?: SceneAtmosphere;
   terrain?: SceneTerrain;
   time?: SceneTime;
   weather?: SceneWeather;
   life?: SceneLife;
+  legacyVariants?: { activeId: string; items: LegacySceneVariant[] };
 };
 export type EditorTool = "select" | "translate" | "rotate" | "scale";
 export function sharesSceneContent(a: SceneDocument, b: SceneDocument) {

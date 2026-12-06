@@ -1,5 +1,4 @@
 import axios from "axios";
-import { projectHistoryPath } from "./projectPaths";
 import useWorkspaceFiles from "./workspaceFiles";
 
 export function canvasDraftKey(directory: string, path: string, canvasId?: string) {
@@ -19,7 +18,7 @@ export function clearCanvasDraft(directory: string, path: string, expected?: str
   if (expected === undefined || localStorage.getItem(key) === expected) localStorage.removeItem(key);
 }
 export async function archiveCanvasDraft(directory: string, data: string, signal: AbortSignal) {
-  const path = await projectHistoryPath(directory, `canvasBackups/canvasConflict${Date.now()}${crypto.randomUUID().replaceAll("-", "")}.json`);
+  const path = `history/canvasBackups/canvasConflict${Date.now()}${crypto.randomUUID().replaceAll("-", "")}.json`;
   const files = useWorkspaceFiles(directory);
   let folder = "";
   for (const name of path.split("/").slice(0, -1)) {

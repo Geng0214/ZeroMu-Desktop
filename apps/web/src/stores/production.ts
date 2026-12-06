@@ -7,22 +7,15 @@ import { useWorkspaceStore } from "./workspace";
 export const productionError = (cause: unknown) => axios.isAxiosError<{ message?: string }>(cause)
   ? cause.response?.data?.message || cause.message : cause instanceof Error ? cause.message : "制作记录操作失败";
 
-type RecoverableVersion = { versionId: string; assetId?: string; status: "ready" | "incomplete" };
 const headers = { "x-toonflow-workspace": "1" };
 
 export const useProductionStore = defineStore("production", () => {
   const workspace = useWorkspaceStore();
-  const directory = computed(() => workspace.project?.directory || "");
+  const directory = computed(() => workspace.activeDirectory || "");
   const project = ref<ProjectRecord | null>(null);
-  const recoverableVersions = ref<RecoverableVersion[]>([]);
   const visible = ref(false);
-  const fullScreenEdit = ref(false);
-  const editDocked = ref(false);
   const editSequenceId = ref("");
-  const panel = ref<"edit" | "batches" | "references" | "snapshots">("edit");
-  const loading = ref(false);
   const error = ref("");
-  const batchDrafts = new Map<string, string>();
   const pendingDirectories = ref(new Set<string>());
   const projectionCounts = ref(new Map<string, number>());
   const projectionErrors = ref<Record<string, string>>({});
@@ -31,7 +24,7 @@ export const useProductionStore = defineStore("production", () => {
   let reader: AbortController | undefined;
 
   function requireDirectory(path = directory.value) {
-    if (!path || path !== directory.value) throw new Error("工作空间已切换，请重新打开制作面板");
+    if (!path || path !== directory.value) throw new Error("工作空间已切换，请返回当前工作空间后重试");
     return path;
   }
 
@@ -42,16 +35,14 @@ export const useProductionStore = defineStore("production", () => {
     if (!path) return;
     const current = reader = new AbortController();
     const requestEpoch = ++epoch;
-    loading.value = true;
     try {
-      const { data } = await axios.get<{ data: { project: ProjectRecord | null; recoverableVersions: RecoverableVersion[] } }>("/api/production/get", { params: { directory: path }, headers, signal: current.signal });
+      const { data } = await axios.get<{ data: { project: ProjectRecord | null } }>("/api/production/get", { params: { directory: path }, headers, signal: current.signal });
       if (current.signal.aborted || requestEpoch !== epoch || directory.value !== path) return;
       project.value = data.data.project;
-      recoverableVersions.value = data.data.recoverableVersions;
       error.value = "";
     } catch (cause) {
       if (!current.signal.aborted && requestEpoch === epoch) error.value = productionError(cause);
-    } finally { if (requestEpoch === epoch) loading.value = false; }
+    }
   }
 
   async function write(path: string, endpoint: "create" | "update", body: Record<string, unknown>) {
@@ -60,7 +51,6 @@ export const useProductionStore = defineStore("production", () => {
     pendingDirectories.value.add(path);
     reader?.abort();
     const requestEpoch = ++epoch;
-    loading.value = false;
     try {
       const { data } = await axios.post<{ data: ProjectRecord | { project: ProjectRecord; resultId?: string } }>(`/api/production/${endpoint}`, { directory: path, ...body }, { headers });
       const result = "project" in data.data ? data.data : { project: data.data };
@@ -72,15 +62,17 @@ export const useProductionStore = defineStore("production", () => {
     } finally { pendingDirectories.value.delete(path); }
   }
 
-  function create() { return write(requireDirectory(), "create", { name: workspace.project?.name }); }
+  function create() { return write(requireDirectory(), "create", { name: workspace.activeName }); }
   function update(operation: ProductionOperation, path = directory.value, expectedRevision = project.value?.revision) {
     requireDirectory(path);
     if (!project.value) throw new Error("请先建立制作记录");
     return write(path, "update", { expectedRevision, operation });
   }
-  function open(value: typeof panel.value) { editDocked.value = false; fullScreenEdit.value = false; panel.value = value; visible.value = true; void load(); }
-  // 节点打开剪辑器默认停靠在画布底部；docked=false 时退回全屏抽屉。sequenceId 为空沿用上次编辑的单元。
-  function openSmartEdit(sequenceId = "", docked = true) { if (sequenceId) editSequenceId.value = sequenceId; editDocked.value = docked; panel.value = "edit"; fullScreenEdit.value = !docked; visible.value = true; void load(); }
+  function openSmartEdit(sequenceId = "") {
+    if (sequenceId) editSequenceId.value = sequenceId;
+    visible.value = true;
+    void load();
+  }
   async function importEditSources(operation: Extract<ProductionOperation, { type: "importEditSources" }>) {
     const path = requireDirectory();
     if (busy.value) throw new Error("制作记录正在保存，请稍后重试");
@@ -100,7 +92,6 @@ export const useProductionStore = defineStore("production", () => {
     return () => { if (released) return; released = true; const count = (projectionCounts.value.get(path) || 1) - 1; if (count) projectionCounts.value.set(path, count); else projectionCounts.value.delete(path); };
   }
 
-  watch(visible, value => { if (!value) { fullScreenEdit.value = false; editDocked.value = false; } });
   onScopeDispose(() => reader?.abort());
 
   watch(directory, () => {
@@ -109,10 +100,8 @@ export const useProductionStore = defineStore("production", () => {
     project.value = null;
     editSequenceId.value = "";
     projectionErrors.value = {};
-    recoverableVersions.value = [];
     error.value = "";
-    loading.value = false;
     void load();
   }, { immediate: true });
-  return { directory, project, recoverableVersions, visible, fullScreenEdit, editDocked, editSequenceId, panel, loading, error, busy, projectionCounts, projectionErrors, startProjection, batchDrafts, load, create, update, open, openSmartEdit, importEditSources, requireDirectory };
+  return { directory, project, visible, editSequenceId, error, busy, projectionCounts, projectionErrors, startProjection, load, create, update, openSmartEdit, importEditSources, requireDirectory };
 });

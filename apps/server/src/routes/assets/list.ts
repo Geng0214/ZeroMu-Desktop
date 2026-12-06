@@ -27,8 +27,14 @@ async function listEntries(root: string, directory: string, metadata: Record<str
     }));
 }
 
-export default router.get("/", validateFields({ directory: z.string().min(1).max(4096).optional() }, "query"), async (req, res) => {
+export default router.get("/", validateFields({ directory: z.string().min(1).max(4096).optional(), includeCanvasText: z.literal("true").optional() }, "query"), async (req, res) => {
+  const includeCanvasText = req.query.includeCanvasText === "true";
+  if (includeCanvasText) u.mcpControl.assertAppRequest(req);
   const directory = await u.workspace.resolveWorkspace(req, req.query.directory as string || u.workspaceProjects.selectedWorkspace());
   const root = await u.assets.getAssetsDirectory(directory);
-  res.set("Cache-Control", "no-store").json(success({ directory, entries: await listEntries(root, root, await readMetadata(await metadataFile(directory))) }));
+  const [entries, canvasTexts] = await Promise.all([
+    readMetadata(await metadataFile(directory)).then(metadata => listEntries(root, root, metadata)),
+    includeCanvasText ? u.canvasTexts.listCanvasTexts(req, directory) : undefined,
+  ]);
+  res.set("Cache-Control", "no-store").json(success({ directory, entries, canvasTexts }));
 });

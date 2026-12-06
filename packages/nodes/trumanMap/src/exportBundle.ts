@@ -1,4 +1,8 @@
 import { markMessages, t, translate } from "./previsMessages";
+import { usesNativeScale, validateModel } from "./assetLibrary";
+import { createSceneAssetManifest, sceneAssetManifestName, sceneModelHash } from "./sceneAsset";
+import type { SceneAsset, SceneDocument } from "./sceneDocument";
+import { parseSceneDocument } from "./sceneValidation";
 // ACT: 勾选式导出：右上角导出面板、外部总Agent的 editorExport 共用一套导出项；画布里按镜分行建节点，独立打开时打成一个 ZIP 下载。
 
 /** 导出项：每镜三样（分镜图、场景四视图、白模视频），整场五样（场景微缩图、分镜脚本、预演小样、镜头表、剪辑表）。 */
@@ -34,6 +38,31 @@ export type CanvasExportBundle = {
   previs?: { file: File; label: string };
   shots: { frame?: { file: File; label: string }; views?: { file: File; label: string }; clip?: { file: File; label: string } }[];
 };
+
+export async function* exportSceneAssetEntries(scene: SceneDocument, loadModel: (asset: SceneAsset) => Promise<ArrayBuffer>, signal: AbortSignal) {
+  const document = parseSceneDocument(scene);
+  const models = new Map<string, { path: string; sha256: string; bytes: number }>();
+  for (const object of document.objects) {
+    const asset = object.asset;
+    if (asset.kind !== "model") continue;
+    signal.throwIfAborted();
+    const { path, url, kiln, ...properties } = asset;
+    const source = path ?? url ?? JSON.stringify([asset.id, asset.model, asset.recipe, asset.blueprint]);
+    let model = models.get(source);
+    if (!model) {
+      const content = await loadModel(asset);
+      signal.throwIfAborted();
+      validateModel(content);
+      model = { path: `assets/models/${models.size + 1}.glb`, sha256: await sceneModelHash(content), bytes: content.byteLength };
+      models.set(source, model);
+      yield { path: model.path, file: new Blob([content], { type: "model/gltf-binary" }) };
+    }
+    if ((asset.sha256 && asset.sha256 !== model.sha256) || (kiln && kiln.glbSha256 !== model.sha256)) throw new Error(`模型“${asset.name}”的内容与记录不一致`);
+    object.asset = { ...properties, ...model, normalize: !usesNativeScale(asset) };
+  }
+  signal.throwIfAborted();
+  yield { path: sceneAssetManifestName, file: new Blob([JSON.stringify(createSceneAssetManifest(document))], { type: "application/json" }) };
+}
 
 const crcTable = (() => {
   const table = new Uint32Array(256);

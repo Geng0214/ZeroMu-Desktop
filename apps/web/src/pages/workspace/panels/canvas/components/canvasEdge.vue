@@ -48,5 +48,21 @@ const highlighted = computed(() => props.focused || props.selected || props.sour
   &.focused :deep(.vue-flow__edge-path) {
     stroke-width: calc(1.6px * var(--edgeStrokeScale));
   }
+
+  html:not(.dark) & {
+    :deep(.vue-flow__edge-path) {
+      stroke: var(--canvasWireColor);
+      stroke-width: calc(1.8px * var(--edgeStrokeScale));
+    }
+
+    &.highlighted :deep(.vue-flow__edge-path) {
+      stroke: var(--canvasWireActive);
+      stroke-width: calc(2.2px * var(--edgeStrokeScale));
+    }
+
+    &.focused :deep(.vue-flow__edge-path) {
+      stroke-width: calc(2.6px * var(--edgeStrokeScale));
+    }
+  }
 }
 </style>

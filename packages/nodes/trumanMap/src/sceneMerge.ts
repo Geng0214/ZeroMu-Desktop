@@ -124,7 +124,9 @@ function dropDanglingReferences(document: SceneDocument, base: SceneDocument): S
 export function mergeSceneEdits(base: SceneDocument, ours: SceneDocument, theirs: SceneDocument): SceneDocument {
   if (sameValue(ours, base)) return theirs;
   const merged = mergeNested(base, ours, theirs) as SceneDocument;
-  const cameras = merged.cameras && merged.cameras.length > 24 ? merged.cameras.slice(0, 24) : merged.cameras;
+  let nativeCameras = 0;
+  const hasExtraCameras = (merged.cameras?.filter(camera => !camera.legacyRole).length ?? 0) > 24;
+  const cameras = hasExtraCameras ? merged.cameras?.filter(camera => camera.legacyRole || nativeCameras++ < 24) : merged.cameras;
   return dropDanglingReferences(cameras === merged.cameras ? merged : { ...merged, cameras }, base);
 }
 

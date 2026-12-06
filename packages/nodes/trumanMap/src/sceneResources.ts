@@ -1,4 +1,4 @@
-import { InstancedMesh, Line, Mesh, Texture } from "three";
+import { InstancedMesh, Line, Mesh, Points, Texture } from "three";
 import type { BufferGeometry, Material, Object3D } from "three";
 
 const geometryUsers = new WeakMap<BufferGeometry, number>();
@@ -15,7 +15,7 @@ export function disposeObject(object: Object3D) {
   const materials = new Set<Material>();
   const textures = new Set<Texture>();
   object.traverse(child => {
-    if (!(child instanceof Mesh || child instanceof Line)) return;
+    if (!(child instanceof Mesh || child instanceof Line || child instanceof Points)) return;
     if (child instanceof InstancedMesh) child.dispose();
     if (child instanceof Mesh && sharedMeshes.delete(child)) {
       const remaining = geometryUsers.get(child.geometry)! - 1;

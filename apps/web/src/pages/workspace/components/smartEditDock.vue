@@ -1,5 +1,5 @@
 <template>
-  <section v-if="store.visible && store.editDocked" class="smartEditDock" role="dialog" aria-label="剪辑器">
+  <section v-if="store.visible" class="smartEditDock" role="dialog" aria-label="剪辑器">
     <header class="dockHeader">
       <span class="dockChip"><icon-scissors :size="13" aria-hidden="true" />{{ dockTitle }}</span>
       <span class="dockHint">拖动片段可排序，拖动边缘可裁切，分割按钮在播放头处切开片段</span>

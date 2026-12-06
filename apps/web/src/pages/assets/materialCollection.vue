@@ -1,15 +1,13 @@
 <template>
-  <section class="materials" aria-label="素材管理">
+  <section class="materials" aria-labelledby="materialTitle">
     <header class="materialHeading indexPageHeader">
-      <div class="indexPageHeading"><h1>素材仓库</h1><span v-if="!loading">{{ files.length }} 项素材</span></div>
+      <div class="indexPageHeading"><h1 id="materialTitle">素材仓库</h1><span v-if="!loading">{{ files.length }} 项素材</span></div>
       <div class="materialActions indexPageActions">
         <form class="materialSearch indexPageSearch" role="search" @submit.prevent="page = 1">
           <icon-search :size="16" aria-hidden="true" />
           <input v-model="query" :disabled="saving" aria-label="搜索素材" placeholder="搜索素材" />
         </form>
-        <button type="button" :disabled="saving || !filtered.length" title="导出当前筛选结果，包含素材文件" @click="exportAssets"><icon-download :size="16" aria-hidden="true" />导出素材</button>
-        <button type="button" :class="{ active: managing }" :aria-pressed="managing" :disabled="saving" @click="toggleManagement"><icon-adjustments-horizontal :size="16" aria-hidden="true" />{{ managing ? '完成管理' : '资产管理' }}</button>
-        <button type="button" class="addMaterial" :disabled="saving" title="上传文件，支持批量选择和导入素材包" @click="importInput?.click()"><icon-plus :size="16" aria-hidden="true" />添加素材</button>
+        <button type="button" class="addMaterial" :disabled="saving || loading || !libraryDirectory" title="上传文件，支持批量选择和导入素材包" @click="beginImport"><icon-plus :size="16" aria-hidden="true" />添加素材</button>
       </div>
     </header>
     <div class="filterToolbar">
@@ -17,10 +15,6 @@
         <button v-for="item in kinds" :key="item.id" type="button" :disabled="saving" :aria-pressed="kind === item.id" @click="kind = item.id">{{ item.label }}</button>
       </div>
       <div class="filterOptions">
-        <select v-if="categories.length" v-model="category" :disabled="saving" aria-label="素材分类">
-          <option value="">全部分类</option>
-          <option v-for="value in categories" :key="value" :value="value">{{ value }}</option>
-        </select>
         <select v-if="tags.length" v-model="tag" :disabled="saving" aria-label="素材标签">
           <option value="">全部标签</option>
           <option v-for="value in tags" :key="value" :value="value">{{ value }}</option>
@@ -31,68 +25,47 @@
         </div>
       </div>
     </div>
-    <div v-if="managing" class="managementPanel" aria-label="资产管理">
-      <div class="selectionToolbar">
-        <el-checkbox :modelValue="allSelected" :indeterminate="selectedPaths.length > 0 && !allSelected" :disabled="saving || loading || !filtered.length" @change="toggleAll">全选当前结果</el-checkbox>
-        <span class="selectionCount" role="status">已选 {{ selectedPaths.length }} 项</span>
-        <div class="selectionActions">
-          <button :disabled="saving || !selectedPaths.length" :aria-expanded="organizing === 'category'" @click="openOrganizer('category')"><icon-folder :size="16" />设置分类</button>
-          <button :disabled="saving || !selectedPaths.length" :aria-expanded="organizing === 'tags'" @click="openOrganizer('tags')"><icon-tag :size="16" />管理标签</button>
-        </div>
-      </div>
-      <form v-if="organizing" class="organizeForm" :aria-label="organizing === 'category' ? '批量设置分类' : '批量管理标签'" @submit.prevent="saveOrganization">
-        <div class="organizeFields">
-          <template v-if="organizing === 'category'">
-            <label for="assetCategory">分类</label>
-            <el-autocomplete id="assetCategory" v-model="organizeCategory" :fetchSuggestions="suggestCategories" clearable :maxlength="100" :disabled="saving" :teleported="false" placeholder="选择或输入分类" aria-label="批量分类" />
-            <p>留空可清除所选素材的分类。</p>
-          </template>
-          <template v-else>
-            <label for="assetTags">标签</label>
-            <el-radio-group v-model="tagMode" :disabled="saving" aria-label="标签操作"><el-radio-button value="add">添加标签</el-radio-button><el-radio-button value="remove">移除标签</el-radio-button></el-radio-group>
-            <el-select id="assetTags" v-model="organizeTags" multiple filterable allowCreate defaultFirstOption :disabled="saving" :teleported="false" placeholder="选择或输入标签，按回车确认" aria-label="批量标签">
-              <el-option v-for="value in tags" :key="value" :label="value" :value="value" />
-            </el-select>
-            <p>仅{{ tagMode === 'add' ? '添加' : '移除' }}选定标签，其他标签保留。</p>
-          </template>
-        </div>
-        <div class="organizeActions"><el-button :disabled="saving" @click="organizing = ''">取消</el-button><el-button type="primary" nativeType="submit" :loading="saving" :disabled="!selectedPaths.length || organizing === 'tags' && !organizeTags.length">{{ organizing === 'category' && !organizeCategory.trim() ? `清除 ${selectedPaths.length} 项分类` : `应用到 ${selectedPaths.length} 项` }}</el-button></div>
-        <p v-if="organizeError" class="organizeError" role="alert">{{ organizeError }}</p>
-      </form>
-    </div>
     <p v-if="loading" class="materialState" role="status">正在读取素材…</p>
     <div v-else-if="loadError" class="materialState" role="alert"><p>{{ loadError }}</p><button @click="loadAssets">重新加载</button></div>
     <div v-else-if="!filtered.length" class="materialState" :class="{ uploadState: !files.length, dragging }" @dragover.prevent @dragenter.prevent="dragging = !files.length && !saving" @dragleave.self="dragging = false" @drop.prevent="dropAssets">
       <icon-photo v-if="files.length" :size="28" :strokeWidth="1.5" aria-hidden="true" />
       <icon-upload v-else :size="28" :strokeWidth="1.5" aria-hidden="true" />
       <h2>{{ files.length ? '没有找到匹配的素材' : '拖入文件，或添加素材' }}</h2>
-      <button v-if="files.length" type="button" @click="query = ''; kind = 'all'; category = ''; tag = ''">清除筛选</button>
-      <button v-else type="button" :disabled="saving" @click="importInput?.click()"><icon-plus :size="16" aria-hidden="true" />添加素材</button>
+      <button v-if="files.length" type="button" @click="query = ''; kind = 'all'; tag = ''">清除筛选</button>
+      <button v-else type="button" :disabled="saving || loading || !libraryDirectory" @click="beginImport"><icon-plus :size="16" aria-hidden="true" />添加素材</button>
     </div>
     <div v-else class="materialGrid" :class="{ listView: view === 'list' }">
-      <article v-for="entry in paged" :key="entry.path" class="materialCard" :class="{ selected: managing && selectedPaths.includes(entry.path) }">
-        <label v-if="managing" class="materialSelection"><input type="checkbox" :checked="selectedPaths.includes(entry.path)" :disabled="saving" :aria-label="`选择 ${titleOf(entry)}`" @change="toggleSelection(entry.path)" /></label>
-        <button type="button" class="materialPreview" :aria-label="`查看 ${titleOf(entry)}`" @click="openPreview(entry)">
-          <el-image v-if="mediaKind(entry) === 'image'" :src="assetUrl(entry.path)" fit="contain" loading="lazy" @load="readImageSize($event, entry.path)"><template #error><icon-photo :size="38" /></template></el-image>
-          <video v-else-if="mediaKind(entry) === 'video'" :src="assetUrl(entry.path)" muted playsinline preload="metadata" @loadedmetadata="readVideoSize($event, entry.path)" />
+      <article v-for="entry in paged" :key="entryKey(entry)" class="materialCard">
+        <button type="button" class="materialPreview" :aria-label="`预览 ${titleOf(entry)}`" :title="`预览 ${titleOf(entry)}`" @click="openPreview(entry)">
+          <el-image v-if="mediaKind(entry) === 'image'" :src="entryUrl(entry)" fit="contain" loading="lazy" @load="readImageSize($event, entryKey(entry))"><template #error><icon-photo :size="38" /></template></el-image>
+          <video v-else-if="mediaKind(entry) === 'video'" :src="entryUrl(entry)" muted playsinline preload="metadata" @loadedmetadata="readVideoSize($event, entryKey(entry))" />
           <pre v-else-if="mediaKind(entry) === 'text' && entry.content">{{ entry.content.slice(0, 600) }}</pre>
-          <icon-music v-else-if="mediaKind(entry) === 'audio'" :size="42" :strokeWidth="1.5" /><icon-file-text v-else :size="42" :strokeWidth="1.5" />
+          <icon-music v-else-if="mediaKind(entry) === 'audio'" :size="42" :strokeWidth="1.5" aria-hidden="true" />
+          <assetCover
+            v-else-if="entry.type !== 'canvasText' && (mediaKind(entry) === 'model' || mediaKind(entry) === 'scene')"
+            :directory="libraryDirectory" :path="entry.path" :kind="mediaKind(entry) === 'scene' ? 'scene' : 'model'" :revision="entry.revision">
+            <icon-map-2 v-if="mediaKind(entry) === 'scene'" :size="42" :strokeWidth="1.5" aria-hidden="true" />
+            <icon-cube v-else :size="42" :strokeWidth="1.5" aria-hidden="true" />
+          </assetCover>
+          <icon-file-text v-else-if="mediaKind(entry) === 'text'" :size="42" :strokeWidth="1.5" aria-hidden="true" />
+          <icon-file v-else :size="42" :strokeWidth="1.5" aria-hidden="true" />
         </button>
         <div class="materialInfo">
           <div class="materialDetails">
             <h2 :title="titleOf(entry)">{{ titleOf(entry) }}</h2>
-            <p class="materialFacts" :title="entry.metadata?.source || entry.path">{{ kindLabel(entry) }} · {{ extension(entry) }} · {{ formatSize(entry.size) }}<template v-if="view === 'list' && dimensions[entry.path]"> · {{ dimensions[entry.path] }}</template></p>
-            <p v-if="view === 'list' && (entry.metadata?.source || categoryOf(entry) || entry.metadata?.tags?.length)" class="materialFacts">{{ [entry.metadata?.source, categoryOf(entry), ...(entry.metadata?.tags ?? [])].filter(Boolean).join(' · ') }}</p>
+            <p class="materialFacts" :title="entry.type === 'canvasText' ? entry.canvasName : entry.metadata?.source || entry.path">{{ kindLabel(entry) }} · {{ extension(entry) }} · {{ formatSize(entry.size) }}<template v-if="view === 'list' && dimensions[entryKey(entry)]"> · {{ dimensions[entryKey(entry)] }}</template></p>
+            <p v-if="entry.type === 'canvasText'" class="materialFacts" :title="entry.canvasName">来自画布 {{ entry.canvasName }}</p>
+            <p v-else-if="view === 'list' && (entry.metadata?.source || categoryOf(entry) || entry.metadata?.tags?.length)" class="materialFacts">{{ [entry.metadata?.source, categoryOf(entry), ...(entry.metadata?.tags ?? [])].filter(Boolean).join(' · ') }}</p>
           </div>
           <el-dropdown trigger="click" placement="bottom-end">
             <button type="button" class="iconAction" :aria-label="'更多操作 ' + titleOf(entry)" title="更多操作"><icon-dots :size="17" aria-hidden="true" /></button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item @click="openPreview(entry)">查看素材</el-dropdown-item>
-                <el-dropdown-item :disabled="saving" @click="libraryPath = entry.path; libraryVisible = true">带入工作空间</el-dropdown-item>
-                <el-dropdown-item :disabled="saving" @click="openEditor(entry)">编辑</el-dropdown-item>
+                <el-dropdown-item @click="openPreview(entry)">预览素材</el-dropdown-item>
+                <el-dropdown-item v-if="entry.type !== 'canvasText'" :disabled="saving" @click="libraryPath = entry.path; libraryVisible = true">带入工作空间</el-dropdown-item>
+                <el-dropdown-item v-if="entry.type !== 'canvasText'" :disabled="saving" @click="openEditor(entry)">编辑</el-dropdown-item>
                 <el-dropdown-item :disabled="saving" @click="download(entry)">下载素材</el-dropdown-item>
-                <el-dropdown-item divided :disabled="saving" @click="removeAsset(entry)">删除素材</el-dropdown-item>
+                <el-dropdown-item v-if="entry.type !== 'canvasText'" divided :disabled="saving" @click="removeAsset(entry)">删除素材</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -113,125 +86,169 @@
       <template #footer><el-button :disabled="saving" @click="closeEditor(() => editorVisible = false)">取消</el-button><el-button type="primary" :loading="saving" @click="saveEditor">保存素材</el-button></template>
     </el-dialog>
     <el-dialog :modelValue="!!preview" :title="preview ? titleOf(preview) : ''" width="min(900px, 94vw)" appendToBody destroyOnClose @update:modelValue="preview = undefined">
-      <div v-if="preview" class="mediaDetail"><img v-if="mediaKind(preview) === 'image'" :src="assetUrl(preview.path)" :alt="titleOf(preview)" /><video v-else-if="mediaKind(preview) === 'video'" :src="assetUrl(preview.path)" controls playsinline /><audio v-else-if="mediaKind(preview) === 'audio'" :src="assetUrl(preview.path)" controls /><pre v-else-if="mediaKind(preview) === 'text'">{{ preview.content ?? '此文本较大，请下载查看。' }}</pre><p v-else>此文件可以下载后打开。</p><p v-if="preview.metadata?.description">{{ preview.metadata.description }}</p><el-button @click="download(preview)">下载素材</el-button></div>
+      <div v-if="preview" class="mediaDetail">
+        <img v-if="previewKind === 'image'" :src="entryUrl(preview, previewDirectory)" :alt="titleOf(preview)" />
+        <video v-else-if="previewKind === 'video'" :src="entryUrl(preview, previewDirectory)" controls playsinline />
+        <audio v-else-if="previewKind === 'audio'" :src="entryUrl(preview, previewDirectory)" controls />
+        <assetPreview v-else-if="preview.type !== 'canvasText' && (previewKind === 'model' || previewKind === 'scene')" :directory="previewDirectory" :path="preview.path" :kind="previewKind" />
+        <template v-else-if="previewKind === 'text'">
+          <p v-if="preview.type === 'canvasText'" class="previewSource">来自画布 {{ preview.canvasName }}</p>
+          <p v-if="!textPreview" role="status">正在读取文本…</p>
+          <p v-else-if="'error' in textPreview" role="alert">{{ textPreview.error }}</p>
+          <template v-else>
+            <pre>{{ textPreview.content }}</pre>
+            <p v-if="textPreview.truncated">预览前 256 KB，下载可查看完整文本。</p>
+          </template>
+        </template>
+        <p v-else>此文件可以下载后打开。</p>
+        <p v-if="preview.metadata?.description">{{ preview.metadata.description }}</p>
+        <el-button @click="download(preview, previewDirectory)">下载素材</el-button>
+      </div>
     </el-dialog>
     <libraryImportDialog v-model="libraryVisible" :sourcePath="libraryPath" :sourceDirectory="libraryDirectory" />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import axios from "axios";
-import assetClient from "@/lib/assetClient";
+import assetClient, { assetReadUrl } from "@/lib/assetClient";
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { IconSearch, IconPhoto, IconMusic, IconFileText, IconDownload, IconDots, IconPlus, IconAdjustmentsHorizontal, IconFolder, IconTag, IconUpload, IconLayoutGrid, IconList } from '@tabler/icons-vue';
+import { IconSearch, IconPhoto, IconMusic, IconCube, IconMap2, IconFile, IconFileText, IconDots, IconPlus, IconUpload, IconLayoutGrid, IconList } from '@tabler/icons-vue';
 import saveFile from '@/lib/saveFile';
 import { onBeforeRouteLeave } from "vue-router";
 import confirmDestructiveAction from "@/lib/confirmDestructiveAction";
 import libraryImportDialog from '@/components/libraryImportDialog.vue';
+import { useWorkspaceStore } from '@/stores/workspace';
+const assetCover = defineAsyncComponent(() => import('./assetCover.vue'));
+const assetPreview = defineAsyncComponent(() => import('./assetPreview.vue'));
 const libraryVisible = ref(false); const libraryPath = ref('');
 
 type Metadata = { title: string; category: string; tags: string[]; source: string; description: string };
-type AssetEntry = { name: string; path: string; type: 'file' | 'directory'; children?: AssetEntry[]; size?: number; metadata?: Metadata; content?: string; modifiedAt?: string; revision?: string };
+type AssetKind = 'image' | 'video' | 'audio' | 'model' | 'scene' | 'text' | 'file';
+type AssetEntry = { name: string; path: string; type: 'file' | 'directory'; kind?: 'scene'; children?: AssetEntry[]; size?: number; metadata?: Metadata; content?: string; modifiedAt?: string; revision?: string };
+type CanvasText = { canvasId: string; nodeId: string; canvasName: string; name: string; size: number; modifiedAt?: string; content?: string };
+type MaterialEntry = AssetEntry | (CanvasText & { type: 'canvasText'; metadata?: never });
+const workspace = useWorkspaceStore();
 const entries = ref<AssetEntry[]>([]);
+const canvasTexts = ref<CanvasText[]>([]);
 const libraryDirectory = ref("");
 let editingDirectory = "";
 let editorSnapshot = "";
-const query = ref(''); const kind = ref('all'); const category = ref(''); const tag = ref('');
+const query = ref(''); const kind = ref<AssetKind | 'all'>('all'); const tag = ref('');
 const page = ref(1); const pageSize = ref(12);
 const view = ref('grid'); const dragging = ref(false);
 const loading = ref(false); const saving = ref(false); const loadError = ref(''); const progress = ref('');
-const importInput = ref<HTMLInputElement>(); const preview = ref<AssetEntry>();
+const importInput = ref<HTMLInputElement>(); const preview = ref<MaterialEntry>();
+let importDirectory = '';
+const previewDirectory = ref('');
+const previewKind = computed(() => preview.value && mediaKind(preview.value));
+const textPreview = ref<{ content: string; truncated?: boolean } | { error: string }>();
 const editorVisible = ref(false); const editing = ref<AssetEntry>();
 const editingText = computed(() => editing.value && mediaKind(editing.value) === 'text' && editing.value.content !== undefined);
 const draft = reactive({ title: '', category: '', tags: '', source: '', description: '', content: '' });
-const managing = ref(false); const selectedPaths = ref<string[]>([]);
-const organizing = ref<'' | 'category' | 'tags'>('');
-const organizeCategory = ref(''); const organizeTags = ref<string[]>([]);
-const tagMode = ref<'add' | 'remove'>('add'); const organizeError = ref('');
-const dimensions = reactive<Record<string, string>>({});
+const dimensions = ref<Record<string, string>>({});
 let controller: AbortController | undefined;
-const kinds = [{ id: 'all', label: '全部' }, { id: 'text', label: '文本' }, { id: 'image', label: '图片' }, { id: 'video', label: '视频' }, { id: 'audio', label: '音频' }, { id: 'file', label: '其他' }];
+const kinds = [
+  { id: 'all', label: '全部' },
+  { id: 'text', label: '文本' },
+  { id: 'image', label: '图片' },
+  { id: 'video', label: '视频' },
+  { id: 'audio', label: '音频' },
+  { id: 'model', label: '3D 模型' },
+  { id: 'scene', label: '白模场景' },
+  { id: 'file', label: '其他' },
+] as const satisfies readonly { id: AssetKind | 'all'; label: string }[];
 function flatten(items: AssetEntry[]): AssetEntry[] { return items.flatMap(item => item.type === 'directory' ? flatten(item.children ?? []) : [item]); }
-const files = computed(() => flatten(entries.value));
-const titleOf = (entry: AssetEntry) => entry.metadata?.title || entry.name;
+const files = computed<MaterialEntry[]>(() => [...flatten(entries.value), ...canvasTexts.value.map(entry => ({ ...entry, type: 'canvasText' as const }))]);
+const titleOf = (entry: MaterialEntry) => entry.metadata?.title || entry.name;
 const categoryOf = (entry: AssetEntry) => entry.metadata?.category ?? entry.path.split('/').slice(0, -1).join('/');
-const categories = computed(() => [...new Set(files.value.map(categoryOf).filter(Boolean))].sort());
 const tags = computed(() => [...new Set(files.value.flatMap(entry => entry.metadata?.tags ?? []))].sort());
-const filtered = computed(() => files.value.filter(entry => (kind.value === 'all' || mediaKind(entry) === kind.value) && (!category.value || categoryOf(entry) === category.value) && (!tag.value || entry.metadata?.tags.includes(tag.value)) && [titleOf(entry), entry.content, entry.metadata?.description, categoryOf(entry), ...(entry.metadata?.tags ?? []), entry.metadata?.source, entry.name].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())));
+const filtered = computed(() => {
+  const search = query.value.trim().toLowerCase();
+  return files.value.filter(entry => (kind.value === 'all' || mediaKind(entry) === kind.value)
+    && (!tag.value || entry.metadata?.tags.includes(tag.value))
+    && (!search || [titleOf(entry), entry.content, entry.metadata?.description, entry.type === 'canvasText' ? entry.canvasName : categoryOf(entry), ...(entry.metadata?.tags ?? []), entry.metadata?.source, entry.name].join(' ').toLowerCase().includes(search)));
+});
 const paged = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
-const allSelected = computed(() => filtered.value.length > 0 && selectedPaths.value.length === filtered.value.length);
-watch([query, kind, category, tag], () => { selectedPaths.value = []; organizing.value = ''; });
-watch(filtered, items => { const visible = new Set(items.map(item => item.path)); selectedPaths.value = selectedPaths.value.filter(path => visible.has(path)); });
-watch([query, kind, category, tag, pageSize], () => { page.value = 1; });
+watch([query, kind, tag, pageSize], () => { page.value = 1; });
 watch(() => filtered.value.length, count => { page.value = Math.max(1, Math.min(page.value, Math.ceil(count / pageSize.value))); });
-function assetUrl(path: string, directory = libraryDirectory.value) { return "/api/assets/read?" + new URLSearchParams({ path, directory }); }
-function extension(entry: AssetEntry) { return entry.name.split('.').at(-1)?.toUpperCase() || '文件'; }
-function mediaKind(entry: AssetEntry) {
+function entryKey(entry: MaterialEntry) {
+  return entry.type === 'canvasText' ? JSON.stringify([entry.type, entry.canvasId, entry.nodeId]) : JSON.stringify(['asset', entry.path]);
+}
+function entryUrl(entry: MaterialEntry, directory = libraryDirectory.value, preview = false) {
+  if (entry.type !== 'canvasText') return assetReadUrl(directory, entry.path);
+  const { canvasId, nodeId } = entry;
+  const params = new URLSearchParams({ directory, canvasId, nodeId });
+  if (preview) params.set('preview', 'true');
+  return '/api/assets/readCanvasText?' + params;
+}
+function extension(entry: MaterialEntry) { return entry.type === 'canvasText' ? 'MD' : entry.name.split('.').at(-1)?.toUpperCase() || '文件'; }
+function mediaKind(entry: MaterialEntry): AssetKind {
+  if (entry.type === 'canvasText') return 'text';
+  if (entry.kind === 'scene') return 'scene';
   if (/\.(avif|apng|bmp|gif|ico|jpe?g|png|svg|webp)$/i.test(entry.name)) return 'image';
   if (/\.(mp4|m4v|webm|mov|mkv|avi|ogv)$/i.test(entry.name)) return 'video';
   if (/\.(mp3|wav|ogg|opus|flac|m4a|aac)$/i.test(entry.name)) return 'audio';
+  if (/\.glb$/i.test(entry.name)) return 'model';
   if (/\.(txt|md|markdown|csv|json)$/i.test(entry.name)) return 'text';
   return 'file';
 }
-function kindLabel(entry: AssetEntry) { return kinds.find(item => item.id === mediaKind(entry))!.label; }
+function kindLabel(entry: MaterialEntry) { return kinds.find(item => item.id === mediaKind(entry))!.label; }
 function formatSize(size?: number) { return size === undefined ? '大小未知' : size < 1024 ? `${size} B` : size < 1048576 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1048576).toFixed(1)} MB`; }
-function readImageSize(event: Event, path: string) { const image = event.target as HTMLImageElement; if (image.naturalWidth) dimensions[path] = `${image.naturalWidth} × ${image.naturalHeight}`; }
-function readVideoSize(event: Event, path: string) { const video = event.target as HTMLVideoElement; if (video.videoWidth) dimensions[path] = `${video.videoWidth} × ${video.videoHeight}`; }
+function readImageSize(event: Event, key: string) { const image = event.target as HTMLImageElement; if (image.naturalWidth) dimensions.value[key] = `${image.naturalWidth} × ${image.naturalHeight}`; }
+function readVideoSize(event: Event, key: string) { const video = event.target as HTMLVideoElement; if (video.videoWidth) dimensions.value[key] = `${video.videoWidth} × ${video.videoHeight}`; }
 function errorText(error: unknown) { return axios.isAxiosError(error) ? error.response?.data?.message || error.message : error instanceof Error ? error.message : '操作失败，请重试'; }
 async function loadAssets() {
   controller?.abort(); const current = controller = new AbortController(); loading.value = true; loadError.value = '';
-  try { const { data } = await assetClient.get<{ data: { directory: string; entries: AssetEntry[] } }>('/api/assets/list', { signal: current.signal }); if (!current.signal.aborted) { libraryDirectory.value = data.data.directory; entries.value = data.data.entries; } }
+  try {
+    const { data } = await assetClient.get<{ data: { directory: string; entries: AssetEntry[]; canvasTexts?: CanvasText[] } }>('/api/assets/list', {
+      params: { directory: workspace.workspaceRoot?.directory, includeCanvasText: true },
+      signal: current.signal,
+    });
+    if (!current.signal.aborted) {
+      libraryDirectory.value = data.data.directory;
+      entries.value = data.data.entries;
+      canvasTexts.value = data.data.canvasTexts ?? [];
+    }
+  }
   catch (error) { if (!current.signal.aborted) loadError.value = errorText(error); }
   finally { if (!current.signal.aborted) loading.value = false; }
 }
-function openPreview(entry: AssetEntry) { preview.value = entry; }
+function openPreview(entry: MaterialEntry) {
+  previewDirectory.value = libraryDirectory.value;
+  preview.value = entry;
+}
+watch(preview, async (entry, _previous, onCleanup) => {
+  textPreview.value = undefined;
+  if (!entry || mediaKind(entry) !== 'text') return;
+  if (entry.type !== 'canvasText' && entry.content !== undefined) {
+    textPreview.value = { content: entry.content };
+    return;
+  }
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  const maxBytes = 256 * 1024;
+  try {
+    const { data, headers } = await assetClient.get<string>(entryUrl(entry, previewDirectory.value, true), {
+      responseType: 'text',
+      transformResponse: [],
+      signal: controller.signal,
+      headers: entry.type === 'canvasText' ? undefined : { Range: `bytes=0-${maxBytes - 1}` },
+    });
+    const size = Number(headers['content-range']?.split('/').at(-1) ?? entry.size);
+    const truncated = String(headers['x-toonflow-text-truncated'] ?? '').toLowerCase();
+    if (!controller.signal.aborted) textPreview.value = { content: data, truncated: truncated ? truncated === 'true' || truncated === '1' : size > maxBytes };
+  } catch (error) {
+    if (!controller.signal.aborted) textPreview.value = { error: errorText(error) };
+  }
+});
 function openEditor(entry: AssetEntry) {
   editing.value = entry;
   editingDirectory = libraryDirectory.value;
   Object.assign(draft, { title: titleOf(entry), category: categoryOf(entry), tags: entry.metadata?.tags?.join(', ') ?? '', source: entry.metadata?.source ?? '', description: entry.metadata?.description ?? '', content: entry.content ?? '' });
   editorSnapshot = JSON.stringify(draft);
   editorVisible.value = true;
-}
-function toggleManagement() {
-  managing.value = !managing.value; selectedPaths.value = []; organizing.value = '';
-}
-function toggleSelection(path: string) {
-  if (selectedPaths.value.includes(path)) selectedPaths.value = selectedPaths.value.filter(value => value !== path);
-  else if (selectedPaths.value.length < 500) selectedPaths.value.push(path);
-  else ElMessage.warning('单次最多管理 500 项，请分批选择');
-}
-function toggleAll() {
-  if (allSelected.value) selectedPaths.value = [];
-  else if (filtered.value.length <= 500) selectedPaths.value = filtered.value.map(entry => entry.path);
-  else ElMessage.warning('单次最多管理 500 项，请先筛选素材或分批选择');
-}
-function openOrganizer(mode: 'category' | 'tags') {
-  organizing.value = organizing.value === mode ? '' : mode;
-  const currentCategories = [...new Set(files.value.filter(entry => selectedPaths.value.includes(entry.path)).map(categoryOf))];
-  organizeCategory.value = currentCategories.length === 1 ? currentCategories[0]! : '';
-  organizeTags.value = []; tagMode.value = 'add'; organizeError.value = '';
-}
-function suggestCategories(query: string, callback: (items: { value: string }[]) => void) {
-  callback(categories.value.filter(value => value.toLowerCase().includes(query.trim().toLowerCase())).map(value => ({ value })));
-}
-async function saveOrganization() {
-  if (saving.value || !selectedPaths.value.length || !organizing.value) return;
-  organizeError.value = '';
-  const paths = [...selectedPaths.value];
-  const directory = libraryDirectory.value;
-  const mode = organizing.value;
-  try {
-    const categoryValue = organizeCategory.value.trim();
-    const tagValues = [...new Set(organizeTags.value.map(value => value.trim()).filter(Boolean))];
-    if (mode === 'category' && categoryValue.length > 100) throw new Error('分类名称不能超过 100 字');
-    if (mode === 'tags' && (!tagValues.length || tagValues.length > 30 || tagValues.some(value => value.length > 50))) throw new Error('请选择 1–30 个标签，每个标签不超过 50 字');
-    saving.value = true;
-    await assetClient.post('/api/assets/organize', { directory, paths, ...(mode === 'category' ? { category: categoryValue } : { tags: tagValues, tagMode: tagMode.value }) });
-    organizing.value = ''; ElMessage.success(`已更新 ${paths.length} 项素材的${mode === 'category' ? '分类' : '标签'}`);
-    await loadAssets();
-  } catch (error) { organizeError.value = errorText(error); }
-  finally { saving.value = false; }
 }
 function normalizedTags(value: string) { const result = [...new Set(value.split(/[,，]/).map(value => value.trim()).filter(Boolean))]; if (result.length > 30 || result.some(value => value.length > 50)) throw new Error('最多添加 30 个标签，每个标签不超过 50 字'); return result; }
 async function upload(directory: string, blob: Blob, name: string, metadata: Metadata) {
@@ -253,13 +270,12 @@ async function saveEditor() {
   } catch (error) { ElMessage.error(errorText(error)); }
   finally { saving.value = false; await loadAssets(); }
 }
-async function download(entry: AssetEntry) {
-  const directory = libraryDirectory.value;
+async function download(entry: MaterialEntry, directory = libraryDirectory.value) {
   try {
-    const suffix = entry.name.match(/\.[a-z0-9]{1,12}$/i)?.[0] ?? '';
+    const suffix = entry.type === 'canvasText' ? '.md' : entry.name.match(/\.[a-z0-9]{1,12}$/i)?.[0] ?? '';
     let name = titleOf(entry).replace(/[<>:"/\\|?*]/g, '_');
     if (suffix && !name.toLowerCase().endsWith(suffix.toLowerCase())) name += suffix;
-    await saveFile(() => assetClient.get<Blob>(assetUrl(entry.path, directory), { responseType: 'blob' }).then(result => result.data), name);
+    await saveFile(() => assetClient.get<Blob>(entryUrl(entry, directory), { responseType: 'blob' }).then(result => result.data), name);
   } catch (error) { ElMessage.error(errorText(error)); }
 }
 async function removeAsset(entry: AssetEntry) {
@@ -272,24 +288,6 @@ async function removeAsset(entry: AssetEntry) {
   catch (error) { ElMessage.error(errorText(error)); }
   finally { saving.value = false; }
 }
-async function exportAssets() {
-  if (saving.value) return;
-  saving.value = true;
-  const selected = [...filtered.value];
-  const directory = libraryDirectory.value;
-  try {
-    const items = [];
-    for (const [index, entry] of selected.entries()) {
-      progress.value = `正在导出 ${index + 1} / ${selected.length}`;
-      const { data } = await assetClient.get<ArrayBuffer>(assetUrl(entry.path, directory), { responseType: 'arraybuffer' });
-      const bytes = new Uint8Array(data); let binary = '';
-      for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
-      items.push({ name: entry.name, metadata: { title: titleOf(entry), category: categoryOf(entry), tags: [], source: '', description: '', ...entry.metadata }, base64: btoa(binary) });
-    }
-    await saveFile(new Blob([JSON.stringify({ zeromuAssets: 1, items })], { type: 'application/json' }), '零幕素材库.json');
-  } catch (error) { ElMessage.error(errorText(error)); }
-  finally { saving.value = false; progress.value = ''; }
-}
 function validMetadata(value: unknown): value is Metadata {
   if (!value || typeof value !== 'object') return false;
   const data = value as Metadata;
@@ -299,18 +297,26 @@ function validMetadata(value: unknown): value is Metadata {
     && typeof data.source === 'string' && data.source.length <= 1000
     && Array.isArray(data.tags) && data.tags.length <= 30 && data.tags.every(tag => typeof tag === 'string' && tag.length > 0 && tag.length <= 50);
 }
+function beginImport() {
+  if (saving.value || loading.value || !libraryDirectory.value) return;
+  importDirectory = libraryDirectory.value;
+  importInput.value?.click();
+}
 async function importAssets(event: Event) {
   const input = event.target as HTMLInputElement; const selected = Array.from(input.files ?? []); input.value = '';
-  await importSelected(selected);
+  const directory = importDirectory;
+  importDirectory = '';
+  if (!selected.length || !directory) return;
+  if (directory !== libraryDirectory.value) return ElMessage.warning('工作空间已切换，请重新选择素材');
+  await importSelected(selected, directory);
 }
 async function dropAssets(event: DragEvent) {
   dragging.value = false;
-  if (files.value.length) return;
-  await importSelected(Array.from(event.dataTransfer?.files ?? []));
+  if (loading.value || files.value.length || !libraryDirectory.value) return;
+  await importSelected(Array.from(event.dataTransfer?.files ?? []), libraryDirectory.value);
 }
-async function importSelected(selected: File[]) {
+async function importSelected(selected: File[], directory: string) {
   if (!selected.length || saving.value) return;
-  const directory = libraryDirectory.value;
   saving.value = true; let imported = 0; const failures: string[] = [];
   for (const file of selected) {
     try {
@@ -339,6 +345,15 @@ async function canLeave() {
 async function closeEditor(done: () => void) { if (await canLeave()) done(); }
 function protectEditor(event: BeforeUnloadEvent) { if (editorDirty.value || saving.value) { event.preventDefault(); event.returnValue = ""; } }
 onBeforeRouteLeave(canLeave);
+watch(() => workspace.workspaceRoot?.directory, () => {
+  libraryDirectory.value = '';
+  entries.value = [];
+  canvasTexts.value = [];
+  preview.value = undefined;
+  tag.value = '';
+  dimensions.value = {};
+  void loadAssets();
+});
 onMounted(() => { void loadAssets(); window.addEventListener("beforeunload", protectEditor); });
 onBeforeUnmount(() => { controller?.abort(); window.removeEventListener("beforeunload", protectEditor); });
 </script>
@@ -394,7 +409,6 @@ onBeforeUnmount(() => { controller?.abort(); window.removeEventListener("beforeu
     }
 
     button { white-space: nowrap; }
-    button.active { color: var(--homeAccent); border-color: var(--homeAccent); background: var(--homeRaised); }
     .addMaterial {
       font-weight: 600;
       color: #fff;
@@ -450,25 +464,6 @@ onBeforeUnmount(() => { controller?.abort(); window.removeEventListener("beforeu
   }
 }
 
-.managementPanel {
-  margin-bottom: 16px;
-  .selectionToolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    min-height: 38px;
-    :deep(.el-checkbox) { margin-right: 0; color: var(--homeText); }
-  }
-  .selectionCount { color: var(--homeMuted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .selectionActions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-  .organizeForm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; padding: 16px; margin-top: 10px; border: 1px solid var(--homeLine); border-radius: 8px; background: var(--homeSurface);
-    .organizeFields { flex: 1 1 280px; min-width: 0; display: grid; gap: 10px; label { font-size: 13px; font-weight: 550; } p { margin: 0; color: var(--homeMuted); font-size: 12px; } :deep(.el-select), :deep(.el-autocomplete) { width: 100%; } }
-    .organizeActions { display: flex; flex-wrap: wrap; gap: 8px; :deep(.el-button) { margin-left: 0; } }
-    .organizeError { flex-basis: 100%; margin: 0; color: var(--el-color-danger); font-size: 13px; overflow-wrap: anywhere; }
-  }
-}
-
 .materialGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(var(--indexCardMin), 100%), 1fr));
@@ -476,30 +471,11 @@ onBeforeUnmount(() => { controller?.abort(); window.removeEventListener("beforeu
   align-items: start;
 
   .materialCard {
-    position: relative;
     min-width: 0;
     border: 1px solid var(--homeLine);
     border-radius: var(--indexCardRadius);
     background: var(--homeSurface);
     &:hover, &:focus-within { border-color: color-mix(in srgb, var(--homeMuted) 52%, var(--homeLine)); }
-    &.selected { border-color: var(--homeAccent); }
-
-    .materialSelection {
-      position: absolute;
-      inset: 7px auto auto 7px;
-      z-index: 1;
-      display: grid;
-      place-items: center;
-      width: 34px;
-      height: 34px;
-      background: var(--homeSurface);
-      border: 1px solid var(--homeLine);
-      border-radius: 6px;
-      cursor: pointer;
-
-      input { width: 16px; height: 16px; margin: 0; accent-color: var(--homeAccent); }
-    }
-
     .materialPreview {
       position: relative;
       overflow: hidden;
@@ -551,8 +527,6 @@ onBeforeUnmount(() => { controller?.abort(); window.removeEventListener("beforeu
       background: transparent;
 
       &:hover, &:focus-within { background: var(--homeSurface); }
-      &.selected { background: var(--homeRaised); }
-      .materialSelection { inset: 11px auto auto 11px; }
       .materialPreview { border-radius: 5px; }
       .materialInfo { padding: 0; }
     }
@@ -576,13 +550,20 @@ onBeforeUnmount(() => { controller?.abort(); window.removeEventListener("beforeu
 .operationStatus { font-size: 12px; color: var(--homeMuted); text-align: center; }
 .hiddenInput { display: none; }
 .assetEditor .editorColumns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.mediaDetail { display: grid; gap: 20px; img, video { width: 100%; max-height: 60dvh; object-fit: contain; } audio { width: 100%; } pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60dvh; overflow: auto; font: inherit; line-height: 1.8; } .el-button { justify-self: start; } }
+.mediaDetail {
+  display: grid;
+  gap: 20px;
+  img, video { width: 100%; max-height: 60dvh; object-fit: contain; }
+  audio { width: 100%; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60dvh; overflow: auto; font: inherit; line-height: 1.8; }
+  .previewSource { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; }
+  .el-button { justify-self: start; }
+}
 
 @media (max-width: 590px) {
   .materialGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .materialGrid.listView .materialCard { grid-template-columns: 76px minmax(0, 1fr); }
   .assetEditor .editorColumns { grid-template-columns: 1fr; gap: 0; }
-  .managementPanel .selectionActions { margin-left: 0; }
 }
 
 @media (max-width: 330px) {

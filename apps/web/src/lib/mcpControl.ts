@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import type { NodeToolInfo } from "@toonflow/tools-scaffold/runtime";
 import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCache";
 import { saveSettings, settings } from "@/stores/settings";
+import { canvasContentName } from "@/pages/workspace/canvasFile";
 import { useWorkspaceStore } from "@/stores/workspace";
 
 type ControlCall = { type: "call"; callId: string; name: string; args: Record<string, unknown>; directory?: string };
@@ -52,10 +53,10 @@ export function useMcpControl() {
   const getState = () => ({
     directory: null, canvasId: null, panel: router.currentRoute.value.path.slice(1), tools: [] as NodeToolInfo[],
     ...workspaceControl.value?.getState(),
-    projectList: workspaceStore.projectList,
+    workspace: workspaceStore.workspaceRoot,
     ui: { route: router.currentRoute.value.path, language: locale.value, languages: supportedLocales.map(item => item.code), settings: settingsDialogState.value },
   });
-  watch(() => workspaceStore.project?.directory, () => {
+  watch(() => workspaceStore.activeDirectory, () => {
     for (const controller of calls.values()) controller.abort(new Error("工作区已切换，本次调用已停止"));
   }, { flush: "sync" });
 
@@ -138,21 +139,28 @@ export function useMcpControl() {
               if (router.currentRoute.value.path !== `/${panel}`) throw new Error("页面切换已取消");
               result = getState();
             }
-          } else if (request.name === "openProject") {
-            const directory = request.args.directory;
-            if (typeof directory !== "string" || !directory.trim()) throw new Error("缺少工作目录");
+          } else if (request.name === "openWorkspace" || request.name === "openCanvas" || request.name === "switchCanvas") {
             await workspaceControl.value?.flushSave();
             callSignal.throwIfAborted();
-            // ACT: 切换项目会取消旧画布调用；当前打开项目命令属于应用层。
+            // 当前导航命令会主动切换目录，旧画布的其他调用仍会取消。
             calls.delete(request.callId);
-            await workspaceStore.openProject(directory, directory, callSignal);
-            const openedDirectory = workspaceStore.project?.directory;
-            calls.set(request.callId, controller);
+            if (request.name === "openWorkspace") {
+              const directory = request.args.directory;
+              if (typeof directory !== "string" || !directory.trim()) throw new Error("缺少工作空间目录");
+              await router.push("/canvas");
+              if (router.currentRoute.value.path !== "/canvas") throw new Error("页面切换已取消");
+              callSignal.throwIfAborted();
+              await workspaceStore.selectWorkspace(directory);
+            } else {
+              const requestedId = request.args.canvasId;
+              if (typeof requestedId !== "string" || !requestedId) throw new Error("缺少画布编号");
+              const canvasId = requestedId === canvasContentName ? workspaceStore.independentCanvas?.canvasId : requestedId;
+              if (!canvasId) throw new Error("请先打开画布");
+              await router.push({ path: "/workspace", query: { canvasId } });
+              if (workspaceStore.independentCanvas?.canvasId !== canvasId) throw new Error("画布切换已取消");
+              await waitForControlValue(() => workspaceControl.value?.getState().canvasId === canvasId ? workspaceControl.value : undefined, callSignal);
+            }
             callSignal.throwIfAborted();
-            await router.push("/workspace");
-            await waitForControlValue(() => workspaceControl.value, callSignal);
-            callSignal.throwIfAborted();
-            if (router.currentRoute.value.path !== "/workspace" || workspaceStore.project?.directory !== openedDirectory) throw new Error("工作区打开已取消");
             result = getState();
           } else {
             const control = workspaceControl.value;

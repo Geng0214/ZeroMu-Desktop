@@ -1,39 +1,27 @@
 <template>
-  <main class="workspacePage" :class="{ hasDirectorReferences }" :style="{ '--agentWidth': `${agentVisible ? agentWidth : 0}px` }">
+  <main class="workspacePage" :style="{ '--agentWidth': `${agentVisible ? agentWidth : 0}px` }">
     <canvasPanel
-      :key="JSON.stringify([workspaceStore.project?.directory, workspaceStore.independentCanvas?.canvasId])"
+      :key="JSON.stringify([workspaceStore.activeDirectory, workspaceStore.independentCanvas?.canvasId])"
       ref="canvasPanelRef"
       class="canvasPanel"
       :settingsVisible="settingsVisible" />
     <div class="workspaceActions" role="group" aria-label="工作区操作">
-      <el-button class="workspaceAction" text :aria-label="exitLabel" :title="exitLabel" aria-haspopup="dialog" @click="exitVisible = true">
+      <el-button class="workspaceAction" text aria-label="返回无限画布" title="返回无限画布" :disabled="leaving" @click="closeCanvas">
         <icon-logout :size="18" aria-hidden="true" />
       </el-button>
       <el-button class="workspaceAction" text :aria-label="hasDesktopUpdate ? '设置，有新版本可用' : '设置'" title="设置" aria-haspopup="dialog" @click="openSettings()">
         <el-badge isDot :hidden="!hasDesktopUpdate"><icon-settings :size="18" aria-hidden="true" /></el-badge>
       </el-button>
-      <el-button v-if="hasDirectorReferences" class="workspaceAction" text aria-label="机位参考" title="机位参考" aria-haspopup="dialog" @click="production.open('references')">
-        <icon-camera :size="18" aria-hidden="true" />
-      </el-button>
     </div>
-    <el-dialog v-model="exitVisible" :title="exitLabel" width="min(360px, calc(100vw - 24px))" alignCenter appendToBody
-      :closeOnClickModal="!leaving" :closeOnPressEscape="!leaving" :showClose="!leaving">
-      <span>{{ workspaceStore.independentCanvas ? '是否退出当前画布并返回画布仓库？' : '是否退出当前项目并返回首页？' }}</span>
-      <template #footer>
-        <el-button :disabled="leaving" @click="exitVisible = false">取消</el-button>
-        <el-button type="primary" :loading="leaving" @click="exitProject">{{ exitLabel }}</el-button>
-      </template>
-    </el-dialog>
     <component :is="floatingAgent" v-if="floatingAgent" :key="agentScope" v-model="agentVisible" :homeDraft="pendingHomeDraft" @resize="agentWidth = $event" />
     <settings v-model="settingsVisible" :initialPanel="settingsPanel" />
-    <productionPanel />
     <smartEditDock />
   </main>
 </template>
 
 <script setup lang="ts">
 import { homeAgentDraft } from "@/components/agent/homeAgentDraft";
-import { IconCamera, IconLogout, IconSettings } from "@tabler/icons-vue";
+import { IconLogout, IconSettings } from "@tabler/icons-vue";
 import { computed, markRaw, onMounted, onScopeDispose, provide, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import axios from "axios";
@@ -45,32 +33,25 @@ import { registerWorkspaceControl, waitForControlValue, settingsOpenRequest } fr
 import canvasPanel from "./panels/canvas/canvasHost.vue";
 import { useTaskCenterStore } from "@/stores/taskCenter";
 import { useProductionStore, productionError } from "@/stores/production";
-import productionPanel from "./components/productionPanel.vue";
 import smartEditDock from "./components/smartEditDock.vue";
 
 const workspaceStore = useWorkspaceStore();
 const taskCenter = useTaskCenterStore();
 const production = useProductionStore();
-const hasDirectorReferences = computed(() => !!production.project?.directorShots.some(item => item.status === "completed"));
 const route = useRoute();
 const router = useRouter();
-const exitVisible = ref(false);
 const leaving = ref(false);
-const exitLabel = computed(() => workspaceStore.independentCanvas ? "退出画布" : "退出项目");
 
-async function exitProject() {
+async function closeCanvas() {
   if (leaving.value) return;
   leaving.value = true;
   try {
-    await router.push(workspaceStore.independentCanvas ? "/canvas" : "/home");
-    exitVisible.value = false;
+    await router.push("/canvas");
   } finally {
     leaving.value = false;
   }
 }
 
-provide("openProductionProject", async (path: string) => { await flushSave(); await workspaceStore.openProject(path); await router.replace({ path: "/workspace", query: {} }); });
-provide("flushProductionProject", flushSave);
 const agentVisible = ref(false);
 const agentLoading = ref(false);
 const floatingAgent = shallowRef<typeof import("./components/floatingAgent.vue")["default"]>();
@@ -81,7 +62,7 @@ const agentScope = computed(() => {
 });
 const pendingHomeDraft = computed(() => {
   const draft = homeAgentDraft.value;
-  if (draft && route.query.homeAgent === draft.id && workspaceStore.project?.directory === draft.directory) return draft;
+  if (draft && route.query.homeAgent === draft.id && workspaceStore.activeDirectory === draft.directory) return draft;
 });
 const settingsVisible = ref(false);
 const settingsPanel = ref<string>();
@@ -102,13 +83,6 @@ provide("waitForHomeAgentCanvas", async () => {
 });
 const projectionJobs = new Map<string, Promise<void>>();
 const projectionAttempts = new Set<string>();
-provide("applyProductionSelection", applyProductionSelection);
-provide("openDirectorSource", async (captureId: string, editCurrent?: boolean) => {
-  const panel = canvasPanelRef.value;
-  if (!panel) throw new Error("画布尚未就绪，请重新打开机位参考");
-  await panel.openDirectorSource(captureId, editCurrent);
-  production.visible = false;
-});
 function applyProductionSelection(shotId: string, path: string) {
   const key = JSON.stringify([path, shotId]);
   const prior = projectionJobs.get(key); if (prior) return prior;
@@ -145,7 +119,7 @@ onScopeDispose(() => {
   controlLifetime.abort(new Error("工作区已关闭")); production.visible = false;
 });
 watch(() => taskCenter.location, async location => {
-  if (!location || location.directory !== workspaceStore.project?.directory) return;
+  if (!location || location.directory !== workspaceStore.activeDirectory) return;
   try {
     const panel = await waitForControlValue(() => canvasPanelRef.value, controlLifetime.signal);
     await panel.locateTask(location.canvasId, location.nodeId);
@@ -169,20 +143,21 @@ async function openAgent() {
 watch(pendingHomeDraft, draft => { if (draft) void openAgent(); }, { immediate: true });
 registerWorkspaceControl({
   getState: () => ({
-    directory: workspaceStore.project?.directory ?? null,
+    directory: workspaceStore.activeDirectory ?? null,
     canvasId: canvasPanelRef.value?.canvasId ? workspaceStore.independentCanvas?.canvasId ?? canvasPanelRef.value.canvasId : null,
+    canvasPath: canvasPanelRef.value?.canvasId || undefined,
     panel: "canvas",
     tools: canvasPanelRef.value?.canvasReady ? canvasPanelRef.value.getCanvasContext()?.tools ?? [] : [],
   }),
   flushSave,
-  openOverview: canvasId => canvasPanelRef.value!.openOverview(canvasId === workspaceStore.independentCanvas?.canvasId ? undefined : canvasId),
+  openOverview: canvasId => canvasPanelRef.value!.openOverview(canvasId === canvasPanelRef.value?.canvasId ? undefined : canvasId),
   async call(request, signal) {
-    const directory = workspaceStore.project?.directory;
+    const directory = workspaceStore.activeDirectory;
     if (!directory) throw new Error("请先打开工作区");
     const callSignal = AbortSignal.any([signal, controlLifetime.signal]);
     const checkDirectory = () => {
       callSignal.throwIfAborted();
-      if (directory !== workspaceStore.project?.directory) throw new Error("工作区已切换，本次调用已停止");
+      if (directory !== workspaceStore.activeDirectory) throw new Error("工作区已切换，本次调用已停止");
     };
     checkDirectory();
     const context = await waitForControlValue(
@@ -243,7 +218,6 @@ async function confirmCanvasLeave() {
   --canvasHeaderSurface: color-mix(in srgb, var(--el-bg-color-overlay) 70%, transparent);
   --canvasHeaderBorder: var(--el-border-color-light);
   --canvasMenuLeft: calc(2 * var(--canvasHeaderButtonSize) + 32px);
-  &.hasDirectorReferences { --canvasMenuLeft: calc(3 * var(--canvasHeaderButtonSize) + 32px); }
   position: relative;
   width: 100%;
   height: 100vh;

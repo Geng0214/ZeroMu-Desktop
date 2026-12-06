@@ -107,11 +107,9 @@ const expandedTarget = ref<HTMLElement>();
     gap: 6px 8px;
     margin-top: 20px;
     :deep(.modelSelect) {
-      width: 190px;
+      width: fit-content;
       max-width: calc(100% - 56px);
       min-width: 0;
-      .el-select__wrapper { gap: 6px; padding: 4px 6px; box-shadow: none; background: transparent; }
-      .is-focused { box-shadow: 0 0 0 1px var(--el-color-primary) inset; }
     }
     // 底部每个参数入口都是同一种「文字 + 图标 + 下拉箭头」的轻量按钮，悬停才浮出底色。
     :deep(.settingsButton),

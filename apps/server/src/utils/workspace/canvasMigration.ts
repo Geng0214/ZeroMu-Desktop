@@ -4,10 +4,10 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Request } from "express";
 import { z } from "zod";
 import { resolveWorkspace } from "@/utils/workspace";
-import { canvasNameSchema, publishCanvasMigration } from "./canvases";
+import { canvasNameSchema, importCanvasBundle, isNativeCanvasDirectory, publishCanvasMigration } from "./canvases";
 import { lockWorkspaceFiles, resolveWorkspacePath } from "./files";
 import { canvasContentName, projectPath } from "./projectLayout";
-import { listCanvasFiles } from "./projects";
+import { listCanvasFiles, selectedWorkspace } from "./projects";
 
 const sourceSchema = z.object({
   toonflowCanvas: z.literal(true),
@@ -75,9 +75,13 @@ function targetAsset(path: string, ownedMedia: string, nodeIds: Set<string>) {
 }
 
 export async function migrateCanvas(req: Request, selected: string, requestedPath: string) {
+  const expectedRoot = selectedWorkspace();
   const directory = await resolveWorkspace(req, selected);
   const normalized = normalizedPath(requestedPath);
   if (!validPath(normalized)) fail("旧画布路径无效", 400);
+  if (normalized === canvasContentName && await isNativeCanvasDirectory(directory)) {
+    return importCanvasBundle(req, expectedRoot, directory);
+  }
   const release = lockWorkspaceFiles([directory]);
   try {
     const legacy = (await listCanvasFiles(directory)).find(item => pathKey(item.canvasId) === pathKey(normalized));
@@ -101,8 +105,11 @@ export async function migrateCanvas(req: Request, selected: string, requestedPat
     if (sessions?.info.isDirectory() && (await readdir(sessions.actual)).some(file => file.endsWith(".jsonl"))) {
       warnings.push("旧工作区会话未记录可靠的画布归属，仍保留在原工作区");
     }
+    if ((await existingFile(directory, "zeromuProject.json"))?.info.isFile()) {
+      warnings.push("旧目录的共享制作记录和快照仍保留在原目录");
+    }
 
-    const result = await publishCanvasMigration(req, canvasId, name, Math.max(0, Math.trunc(source.info.birthtimeMs)), { directory, canvasPath: legacy.canvasId }, async staging => {
+    const result = await publishCanvasMigration(req, expectedRoot, canvasId, name, Math.max(0, Math.trunc(source.info.birthtimeMs)), { directory, canvasPath: legacy.canvasId }, async staging => {
       const copies = new Map<string, { source: string; actual: string; target: string }>();
       const folders = new Set<string>();
       const replacements = new Map<string, string>();

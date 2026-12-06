@@ -11,11 +11,12 @@ import axios from "axios";
 import { markRaw, onBeforeUnmount, onMounted, provide, shallowRef, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { VueFlow, useVueFlow, type Node, type NodeTypesObject } from "@vue-flow/core";
-import type { NodePersistenceContext, NodeProjectContext } from "@toonflow/nodes-scaffold/nodeDocument";
+import type { AssetExportEntries, NodePersistenceContext, NodeProjectContext } from "@toonflow/nodes-scaffold/nodeDocument";
 import { useNodeToolsContext } from "@toonflow/nodes-scaffold/nodeTools";
 import { uploadNodeFile } from "@toonflow/nodes-scaffold/workspaceFiles";
 import assetClient from "@/lib/assetClient";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
+import { readCanvasLibraryModel } from "@/pages/workspace/panels/canvas/canvasDrop";
 import { loadNodeComponent } from "@/pages/workspace/panels/canvas/loadNodeComponent";
 import assetLibrary from "@/pages/workspace/panels/canvas/components/assetLibrary.vue";
 import "@vue-flow/core/dist/style.css";
@@ -101,6 +102,13 @@ provide("nodePersistence", (): NodePersistenceContext | undefined => files && ({
   canvasPath: projectPath,
   save: saveProject,
 }));
+provide("chooseSceneLibraryModel", async (signal: AbortSignal) => {
+  const combined = AbortSignal.any([signal, lifetime.signal]);
+  if (combined.aborted) return;
+  const choice = await assetLibraryRef.value?.chooseModel(combined);
+  if (!choice || combined.aborted) return;
+  return readCanvasLibraryModel(choice.directory, choice.path, combined);
+});
 provide("nodeProject", {
   close(error?: unknown) {
     if (error) showError(error);
@@ -115,7 +123,7 @@ provide("nodeProject", {
   saveAssets,
 } satisfies NodeProjectContext);
 
-async function saveAssets(folder: string, entries: { path: string; file: Blob }[], signal?: AbortSignal) {
+async function saveAssets(folder: string, entries: AssetExportEntries, signal?: AbortSignal) {
   const choice = assetTarget;
   assetTarget = undefined;
   if (!choice || choice.path !== folder) throw new Error("请选择素材库导出位置");
@@ -133,7 +141,7 @@ async function saveAssets(folder: string, entries: { path: string; file: Blob }[
   // ACT: 逐个写入临时目录，文件全部成功后再改名，避免半个导出包占用正式名称。
   try {
     await mkdir(staging);
-    for (const entry of entries) {
+    for await (const entry of entries) {
       const parts = entry.path.split("/");
       for (let index = 1; index < parts.length; index++) {
         const path = `${staging}/${parts.slice(0, index).join("/")}`;

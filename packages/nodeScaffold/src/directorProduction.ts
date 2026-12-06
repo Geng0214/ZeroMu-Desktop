@@ -23,16 +23,19 @@ export type DirectorCapture = DirectorReference & {
   file?: { path: string; mimeType: string; hash: string };
   referenceNodeId: string; imageNodeId: string; videoNodeId: string; previewNodeId: string;
 };
+export type DirectorCaptureMedia = Pick<DirectorCapture, "canvasId" | "file" | "mediaType" | "status">;
 export type DirectorCaptureJob = {
   captureId: string; createdAt: number; anchorId: string; shotId: string; stateHash: string; mediaType: "image" | "video";
   mediaPath?: string; mediaHash?: string; interval?: Pick<PrevisDirectorInterval, "start" | "end">;
 };
 export type DirectorProductionBridge = {
+  readonly ready?: boolean;
   context(nodeId: string): Promise<DirectorProductionContext>;
   createShot?(nodeId: string, input: { title: string; expectedDuration: number }): Promise<string>;
   bind(nodeId: string, anchorId: string, shotId?: string): Promise<void>;
   reserve(nodeId: string, job: DirectorCaptureJob): Promise<DirectorCapture>;
   capture(captureId: string): Promise<DirectorCapture>;
+  captureMedia?(captureId: string): Promise<DirectorCaptureMedia>;
   finish(captureId: string, mediaPath: string, mediaHash: string): Promise<DirectorCapture>;
   prepare(captureId: string, mediaType: "image" | "video"): Promise<void>;
   view?(captureId: string): Promise<void>;

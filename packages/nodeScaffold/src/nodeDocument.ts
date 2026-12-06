@@ -6,10 +6,12 @@ export type NodePersistenceContext = {
   save(signal?: AbortSignal): Promise<void>;
 };
 
+export type AssetExportEntries = Iterable<{ path: string; file: Blob }> | AsyncIterable<{ path: string; file: Blob }>;
+
 export type NodeProjectContext = {
   close(error?: unknown): void;
   chooseAssetFolder?(defaultName: string): Promise<string | undefined>;
-  saveAssets?(folder: string, files: { path: string; file: Blob }[], signal?: AbortSignal): Promise<string>;
+  saveAssets?(folder: string, files: AssetExportEntries, signal?: AbortSignal): Promise<string>;
 };
 
 export function useNodePersistence() {

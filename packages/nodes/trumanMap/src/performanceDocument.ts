@@ -128,6 +128,7 @@ export function validatePerformanceReferences(tracks: readonly StoredPerformance
   const riggedIds = new Set(objects.filter(object => object.asset.shape === "riggedPerson").map(object => object.id));
   // 胶囊人有头、身子、腿三段关节：能播自编骨骼动作（motion），不能播骨骼人物的动作库动画（animation）。
   const capsuleIds = new Set(objects.filter(object => object.asset.shape === "person").map(object => object.id));
+  const legacyMannequinIds = new Set(objects.filter(object => object.asset.legacyShape?.type === "mannequin").map(object => object.id));
   const posable = (id: string) => riggedIds.has(id) || capsuleIds.has(id);
   for (const track of tracks) {
     if (!track.objectId) continue;
@@ -145,6 +146,7 @@ export function validatePerformanceReferences(tracks: readonly StoredPerformance
     if (track.clips?.some(clip => clip.kind === "pose" && clip.motion) && !getPerformanceObjectIds(track.objectId, groups).some(posable)) throw new Error("骨骼动作片段须绑定场景中的骨骼人物或胶囊人：" + track.objectId);
     for (const clip of track.clips ?? []) {
       if (clip.enabled === false) continue;
+      if (clip.kind === "pose" && clip.legacyJoints && (track.controller !== "object" || !legacyMannequinIds.has(track.objectId))) throw new Error("兼容关节动画须绑定原人偶：" + track.objectId);
       if (clip.kind === "attach" && (!ids.has(clip.targetId) || clip.targetId === track.objectId)) throw new Error("附着目标不存在或指向自身：" + clip.id);
       if (clip.kind === "pose" && clip.target && !ids.has(clip.target)) throw new Error("动作面向的物体不存在：" + clip.target);
       if (clip.kind === "pose" && clip.animation) {

@@ -9,7 +9,7 @@
         <li v-for="item in entries" :key="item.key" class="trashRow">
           <div class="trashDetails">
             <strong :title="item.name">{{ item.name }}</strong>
-            <span>{{ item.projectName }} · <time :datetime="new Date(item.deletedAt).toISOString()">{{ dateFormat.format(item.deletedAt) }}</time></span>
+            <span><time :datetime="new Date(item.deletedAt).toISOString()">{{ dateFormat.format(item.deletedAt) }}</time></span>
           </div>
           <div class="trashActions">
             <el-button v-if="canRestore(item)" size="small" :loading="operation?.kind === 'restore' && operation.key === item.key"
@@ -34,12 +34,11 @@ import { computed, ref, watch } from "vue";
 import axios from "axios";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { t, translate } from "@toonflow/i18n/vue";
-import { canvasProjects } from "@/lib/canvasStorage";
-import { listIndependentCanvases, purgeIndependentCanvas, restoreIndependentCanvas, type TrashedIndependentCanvas } from "@/lib/independentCanvas";
+import { listIndependentCanvases, migrateIndependentCanvas, purgeIndependentCanvas, restoreIndependentCanvas, type TrashedIndependentCanvas } from "@/lib/independentCanvas";
 import { listTrashedCanvases, purgeTrashedCanvas, restoreTrashedCanvas, type TrashedCanvas } from "./canvasTrash";
 import { canvasNameKey } from "./canvasTransfer";
 
-type TrashRow = (TrashedCanvas | TrashedIndependentCanvas) & { key: string; projectName: string };
+type TrashRow = (TrashedCanvas | TrashedIndependentCanvas) & { key: string };
 const visible = defineModel<boolean>({ required: true });
 const props = defineProps<{ activeNames: string[] }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -61,21 +60,23 @@ function canRestore(item: TrashRow) {
 async function loadTrash(signal?: AbortSignal) {
   loadError.value = "";
   loading.value = true;
-  const independentLabel = translate("独立画布");
-  const sources: { name: string; load: () => Promise<TrashRow[]> }[] = [
-    { name: independentLabel, load: async () => {
-      const { trash } = await listIndependentCanvases(signal);
-      return (trash ?? []).map(item => ({ ...item, projectName: independentLabel, key: item.canvasId }));
-    } },
-    ...canvasProjects().map(({ directory, name }) => ({ name, load: async () =>
-      (await listTrashedCanvases(directory, signal)).map(item => ({ ...item, projectName: name, key: JSON.stringify([directory, item.path]) }))
-    })),
-  ];
-  const result = await Promise.allSettled(sources.map(source => source.load()));
-  if (signal?.aborted) return;
-  entries.value = result.flatMap(project => project.status === "fulfilled" ? project.value : []).sort((left, right) => right.deletedAt - left.deletedAt);
-  loadError.value = result.flatMap((project, index) => project.status === "rejected" ? [`${sources[index]!.name}：${errorText(project.reason)}`] : []).join(" · ");
-  loading.value = false;
+  try {
+    const { trash, legacyDirectories } = await listIndependentCanvases(signal);
+    const results = await Promise.allSettled(legacyDirectories.map(directory => listTrashedCanvases(directory, signal)));
+    if (signal?.aborted) return;
+    const rows: TrashRow[] = (trash ?? []).map(item => ({ ...item, key: item.canvasId }));
+    const failures: string[] = [];
+    for (const result of results) {
+      if (result.status === "rejected") failures.push(errorText(result.reason));
+      else for (const item of result.value) rows.push({ ...item, key: JSON.stringify([item.directory, item.path]) });
+    }
+    entries.value = rows.sort((left, right) => right.deletedAt - left.deletedAt);
+    loadError.value = failures.join(" · ");
+  } catch (error) {
+    if (!signal?.aborted) loadError.value = errorText(error);
+  } finally {
+    if (!signal?.aborted) loading.value = false;
+  }
 }
 
 watch(visible, async (open, _previous, onCleanup) => {
@@ -102,22 +103,40 @@ async function restore(item?: TrashRow) {
     const failures: string[] = [];
     const occupiedNames = new Set(props.activeNames.map(canvasNameKey));
     let restored = 0;
+    let changed = false;
     for (const entry of items) {
       try {
-        const name = "canvasId" in entry ? (await restoreIndependentCanvas(entry.canvasId)).name : await restoreTrashedCanvas(entry, occupiedNames);
+        let name: string;
+        if ("canvasId" in entry) {
+          name = (await restoreIndependentCanvas(entry.canvasId)).name;
+        } else {
+          const source = await restoreTrashedCanvas(entry, occupiedNames);
+          changed = true;
+          entries.value = entries.value.filter(row => row.key !== entry.key);
+          occupiedNames.add(canvasNameKey(source.name));
+          try {
+            const { canvas, warnings } = await migrateIndependentCanvas({ directory: entry.directory, canvasPath: source.canvasPath });
+            name = canvas.name;
+            if (warnings.length) ElMessage.warning(warnings.join("；"));
+          } catch (error) {
+            throw new Error(t`已在原位置恢复“${source.name}”。迁入工作空间失败：${errorText(error)}`);
+          }
+        }
         occupiedNames.add(canvasNameKey(name));
         entries.value = entries.value.filter(row => row.key !== entry.key);
+        changed = true;
         restored++;
         if (item) ElMessage.success(t`已恢复“${name}”`);
       } catch (error) {
         if (item) {
+          if (changed) emit("changed");
           ElMessage.error(errorText(error));
           return;
         }
         failures.push(`${entry.name}：${errorText(error)}`);
       }
     }
-    if (restored) emit("changed");
+    if (changed) emit("changed");
     if (failures.length) ElMessage.error(t`已恢复 ${restored} 张画布，${failures.length} 张未能恢复。${failures[0]}`);
     else if (!item) ElMessage.success(t`已恢复 ${restored} 张画布`);
   } finally {

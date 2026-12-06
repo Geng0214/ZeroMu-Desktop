@@ -3,6 +3,8 @@ import type { NodeMediaValue } from "./values";
 import { useNodePreviewReady } from "./useNodePreviewReady";
 
 export type NodeMediaPreview = { originalUrl: string; thumbnailUrl: string; width: number; height: number; bytes: number; duration: number; mimeType: string; message: string };
+export type NodeAssetKind = "image" | "video" | "audio";
+export type SelectNodeAsset = (kind: NodeAssetKind, signal?: AbortSignal) => Promise<File | undefined>;
 
 export interface WorkspaceFiles {
   independentCanvasId?: string;

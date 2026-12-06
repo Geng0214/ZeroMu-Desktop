@@ -17,7 +17,7 @@ async function readMentionText(directory: string, relativePath: string) {
   return text;
 }
 
-async function readCanvas(directory: string, canvasId: string) {
+export async function readCanvas(directory: string, canvasId: string) {
   const { path } = await u.workspaceFile.resolveWorkspacePath(directory, canvasId);
   const info = await stat(path);
   if (!info.isFile() || info.size > 256 * 1024 * 1024) throw Object.assign(new Error("画布文件无效或超过 256 MB 的读取上限"), { status: 400 });

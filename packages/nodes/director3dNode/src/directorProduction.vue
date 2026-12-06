@@ -1,7 +1,7 @@
 <template>
   <section class="directorProduction" aria-label="机位与制作镜头">
     <header><h3>镜头制作</h3><el-button size="small" :loading="loading" :disabled="busy" @click="load">重新读取</el-button></header>
-    <p v-if="context && !context.projectId">先在工作区分镜面板建立制作记录和镜头，再选择对应机位。</p>
+    <p v-if="context && !context.shots.length">先在白模预演的「镜头制作」中新建制作镜头，再选择对应机位。</p>
     <template v-else-if="context">
       <label>机位<select v-model="anchorId" aria-label="制作机位" :disabled="busy"><option value="">选择已保存机位</option><option v-for="anchor in anchors" :key="anchor.id" :value="anchor.id">{{ anchor.name || '机位' }}</option></select></label>
       <label>对应镜头<select v-model="shotId" aria-label="机位对应镜头" :disabled="busy || !anchorId"><option value="">未绑定</option><option v-for="shot in context.shots" :key="shot.shotId" :value="shot.shotId">{{ shot.title }}</option></select></label>

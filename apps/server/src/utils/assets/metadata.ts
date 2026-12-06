@@ -1,13 +1,29 @@
-import { lstat, readFile, realpath, unlink, writeAtomic } from '@toonflow/file';
+import { lstat, open, readFile, realpath, unlink, writeAtomic } from '@toonflow/file';
 import { createHash } from "node:crypto";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 
 export type AssetMetadata = { title: string; description: string; category: string; tags: string[]; source: string };
+
+async function isSceneAsset(path: string, content: string | undefined) {
+  if (!/\.json$/i.test(path)) return false;
+  if (content === undefined) {
+    // 场景包清单的格式标记写在文件开头，列表只读取文件头，打开预览时再完整校验。
+    const file = await open(path, "r");
+    try {
+      const header = Buffer.alloc(4096);
+      const { bytesRead } = await file.read(header, 0, header.length, 0);
+      content = header.toString("utf8", 0, bytesRead);
+    } finally { await file.close(); }
+  }
+  return /^\s*\{\s*"toonflowPrevisScene"\s*:\s*true\s*,\s*"version"\s*:\s*1\s*,\s*"scene"\s*:\s*\{/.test(content);
+}
+
 export async function assetDetails(path: string, metadata?: AssetMetadata) {
   const info = await lstat(path);
   const content = /\.(txt|md|markdown|csv|json)$/i.test(path) && info.size <= 262144 ? await readFile(path, "utf8") : undefined;
   const revision = createHash("sha256").update(JSON.stringify([info.size, info.mtimeMs, content, metadata])).digest("hex");
-  return { size: info.size, modifiedAt: info.mtime.toISOString(), content, revision };
+  const scene = await isSceneAsset(path, content);
+  return { size: info.size, modifiedAt: info.mtime.toISOString(), revision, ...(scene ? { kind: "scene" as const } : { content }) };
 }
 export async function metadataFile(workspace: string) {
   return (await resolveWorkspacePath(await realpath(workspace), "library/metadata.json")).path;

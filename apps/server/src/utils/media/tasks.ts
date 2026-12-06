@@ -1,5 +1,6 @@
-import { mkdir, readdir, readFile, writeAtomic, lstat, unlink, watch, withFileAccess, type Stats } from "@toonflow/file";
-import { dirname, join } from "node:path";
+import { createReadStream, mkdir, readdir, readFile, writeAtomic, lstat, unlink, watch, withFileAccess, type Stats } from "@toonflow/file";
+import { createHash } from "node:crypto";
+import { basename, dirname, extname, join, posix, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import type { GeneratedMedia, MediaGenerationRequest, MediaTaskRecord, MediaTask
 import { canvasContentName, hasProjectLayout, projectPath } from "@/utils/workspace/projectLayout";
 import { assertNativeCanvasIdentity, getNativeCanvasLocation } from "@/utils/workspace/canvases";
 import conf from "@/utils/conf";
-import { currentProviderRevision, effectiveMediaRequest, generateMedia, isGeneratingMedia } from "@/utils/media/generation";
+import { currentProviderRevision, effectiveMediaRequest, generateMedia, isGeneratingMedia, maxMediaSize, mediaExtensions } from "@/utils/media/generation";
 import { lockWorkspaceFiles, resolveWorkspacePath } from "@/utils/workspace/files";
 import { redactCredentialText } from "@/utils/media/credentialText";
 import { getMediaProviderApiKey } from "@/utils/media/provider";
@@ -598,6 +599,105 @@ export async function listTasks(directory: string, mediaType?: MediaTask["mediaT
   }
   return { tasks, total: filtered.length, runningCount: filtered.filter(task => activeStatuses.has(task.status)).length,
     attentionCount: filtered.filter(task => !!task.collectionError || ["unknown", "interrupted", "partial", "failed"].includes(task.status)).length, warnings: listing.warnings };
+}
+
+type HistoryCanvas = { canvasId: string; name: string; directory: string };
+const historyCursorSchema = z.tuple([z.number().finite(), z.uuid(), z.uuid(), z.string().min(1).max(4096)]);
+type HistoryPosition = z.infer<typeof historyCursorSchema>;
+const historyFileHashes = new Map<string, { revision: string; hash: string }>();
+
+function historyFileRevision(stats: Stats) {
+  return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
+}
+
+async function historyFileHash(path: string, stats: Stats) {
+  const revision = historyFileRevision(stats);
+  const cached = historyFileHashes.get(path);
+  if (cached?.revision === revision) return cached.hash;
+  const digest = createHash("sha256");
+  for await (const chunk of createReadStream(path, { end: stats.size - 1 })) digest.update(chunk);
+  const after = await lstat(path);
+  if (!after.isFile() || historyFileRevision(after) !== revision) return;
+  const hash = digest.digest("hex");
+  if (historyFileHashes.size >= 512) historyFileHashes.delete(historyFileHashes.keys().next().value!);
+  historyFileHashes.set(path, { revision, hash });
+  return hash;
+}
+
+async function historyResult(canvas: HistoryCanvas, task: MediaTaskRecord, result: GeneratedMedia, path: string) {
+  const recordedPath = result.path.replaceAll("\\", "/");
+  const mimeType = result.mimeType.toLowerCase();
+  const extension = extname(recordedPath).toLowerCase();
+  if (recordedPath.length > 4096 || result.mediaType !== task.mediaType || !mimeType.startsWith(`${task.mediaType}/`) || !Object.hasOwn(mediaExtensions, mimeType)
+    || (extension !== `.${mediaExtensions[mimeType]}` && !(mimeType === "image/jpeg" && extension === ".jpeg"))) return;
+  if (result.contentHash !== undefined && (typeof result.contentHash !== "string" || !/^[a-f0-9]{64}$/i.test(result.contentHash))) return;
+
+  try {
+    const file = await resolveWorkspacePath(canvas.directory, recordedPath);
+    if (relative(join(canvas.directory, recordedPath), file.path)) return;
+    const stats = await lstat(file.path);
+    if (!stats.isFile() || !stats.size || stats.size > maxMediaSize) return;
+    const contentHash = result.contentHash?.toLowerCase();
+    if (contentHash && await historyFileHash(file.path, stats) !== contentHash) return;
+    return {
+      id: JSON.stringify([canvas.canvasId, task.id, path]), canvasId: canvas.canvasId, canvasName: canvas.name,
+      taskId: task.id, createdAt: task.createdAt, mediaType: task.mediaType, name: basename(path), mimeType, path,
+      size: stats.size, contentHash,
+    };
+  } catch { return; }
+}
+
+function historyPosition(entry: { createdAt: number; taskId: string; canvasId: string; path: string }): HistoryPosition {
+  return [entry.createdAt, entry.taskId, entry.canvasId, entry.path];
+}
+
+function compareHistoryPaths(left: string, right: string) {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+function compareHistoryPosition(left: HistoryPosition, right: HistoryPosition) {
+  return right[0] - left[0] || left[1].localeCompare(right[1]) || left[2].localeCompare(right[2]) || compareHistoryPaths(left[3], right[3]);
+}
+
+export async function listWorkspaceMediaHistory(canvases: readonly HistoryCanvas[], mediaType?: MediaTaskRecord["mediaType"], cursor?: string, limit = 50) {
+  let after: HistoryPosition | undefined;
+  if (cursor) {
+    try { after = historyCursorSchema.parse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"))); }
+    catch { throw Object.assign(new Error("生成历史分页游标无效"), { status: 400 }); }
+  }
+  const candidates: { canvas: HistoryCanvas; listing: Awaited<ReturnType<typeof taskListing>>; summary: TaskSummary }[] = [];
+  for (const canvas of canvases) {
+    const listing = await taskListing(canvas.directory).catch(() => undefined);
+    if (listing?.owner.canvasId !== canvas.canvasId.toLowerCase()) continue;
+    for (const summary of listing.tasks) {
+      if (summary.resultCount && (summary.status === "completed" || summary.status === "partial") && (!mediaType || summary.mediaType === mediaType)) {
+        candidates.push({ canvas, listing, summary });
+      }
+    }
+  }
+  candidates.sort((left, right) => taskOrder(left.summary, right.summary) || left.canvas.canvasId.localeCompare(right.canvas.canvasId));
+
+  // ACT: 候选按任务与路径排序。游标仅定位排序位置，仍检查前面的真实成果，避免后续页重复；哈希按文件版本缓存。
+  const entries: NonNullable<Awaited<ReturnType<typeof historyResult>>>[] = [];
+  const seen = new Set<string>();
+  for (const { canvas, listing, summary } of candidates) {
+    const task = listing.current.get(summary.id) ?? await archivedTask(summary.id, canvas.directory, listing.owner).catch(() => null);
+    if (!task || (task.status !== "completed" && task.status !== "partial")) continue;
+    const orderedResults = task.results.map(result => ({ result, path: posix.normalize(result.path.replaceAll("\\", "/")) }))
+      .sort((left, right) => compareHistoryPaths(left.path, right.path));
+    for (const { result, path } of orderedResults) {
+      const entry = await historyResult(canvas, task, result, path);
+      if (!entry) continue;
+      const key = JSON.stringify([entry.canvasId, process.platform === "win32" ? entry.path.toLowerCase() : entry.path]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (after && compareHistoryPosition(historyPosition(entry), after) <= 0) continue;
+      if (entries.length === limit) return { entries, nextCursor: Buffer.from(JSON.stringify(historyPosition(entries.at(-1)!))).toString("base64url") };
+      entries.push(entry);
+    }
+  }
+  return { entries, nextCursor: null };
 }
 
 export async function providerGenerationChecks(providerId: string, revision: string) {

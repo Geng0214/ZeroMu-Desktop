@@ -54,7 +54,7 @@ function describeTask(task: MediaTaskRecord): Activity {
   return { task, state, label };
 }
 
-watch(() => workspace.project?.directory, (directory, _, onCleanup) => {
+watch(() => workspace.activeDirectory, (directory, _, onCleanup) => {
   activities.value = [];
   if (!directory) return;
   const lifetime = new AbortController();

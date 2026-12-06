@@ -67,28 +67,18 @@
       <div class="fieldGrid">
         <el-form v-for="field in defaultSelections" :key="field.kind" class="gridItem" labelPosition="top" @submit.prevent>
           <el-form-item :label="field.label">
-            <el-select
+            <modelPicker
               :modelValue="defaultValue(field.kind)"
               class="defaultSelect"
-              popperClass="channelSettingsPopper"
+              :models="field.models"
               placeholder="未设置"
-              :aria-label="field.label"
-              :title="field.unavailable?.label"
+              :ariaLabel="field.label"
+              :active="visible"
               :disabled="busy"
-              noDataText="暂无模型，请先拉取渠道模型"
               clearable
-              filterable
-              @update:modelValue="value => setDefault(field.kind, typeof value === 'string' ? value : '')">
-              <template v-if="field.selection" #prefix><modelIcon :model="field.selection.modelId" :label="field.selection.label" aria-hidden="true" /></template>
-              <el-option v-if="field.unavailable" :value="field.unavailable.value" :label="field.unavailable.label" disabled>
-                <modelIcon class="optionIcon" :model="field.unavailable.modelId" :label="field.unavailable.label" aria-hidden="true" /><span>{{ field.unavailable.label }}</span>
-              </el-option>
-              <el-option-group v-for="group in optionsFor(field.kind)" :key="group.id" :label="group.label">
-                <el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value">
-                  <modelIcon class="optionIcon" :model="option.modelId" :label="option.label" aria-hidden="true" /><span>{{ option.label }}</span>
-                </el-option>
-              </el-option-group>
-            </el-select>
+              @update:modelValue="value => setDefault(field.kind, value)">
+              <template #empty>暂无模型，请先拉取渠道模型</template>
+            </modelPicker>
           </el-form-item>
         </el-form>
       </div>
@@ -120,13 +110,13 @@
       </div>
     </details>
 
-    <modelPicker v-if="pickingRow" v-model="pickerVisible" :channel="pickingRow" :saving="!!savingId" :initialCandidates="candidatesFor(pickingRow)" :catalogOnly="localOnly" @picked="onPicked" @fetched="onFetched" />
+    <channelModelPicker v-if="pickingRow" v-model="pickerVisible" :channel="pickingRow" :saving="!!savingId" :initialCandidates="candidatesFor(pickingRow)" :catalogOnly="localOnly" @picked="onPicked" @fetched="onFetched" />
   </div>
   <el-skeleton v-else :rows="6" animated aria-label="正在读取模型配置" />
 </template>
 
 <script setup lang="ts">
-import { modelIcon } from "@toonflow/model-icons";
+import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
 import axios from "axios";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
@@ -156,7 +146,7 @@ const props = withDefaults(defineProps<{ visible?: boolean; localOnly?: boolean 
 const scopedDefaultFields = computed(() => props.localOnly ? defaultFields.filter(({ kind }) => kind === "image" || kind === "video") : defaultFields);
 function matchesScope(id: unknown) { return (id === localProviderId) === props.localOnly; }
 defineExpose({ loadProviders });
-const modelPicker = defineAsyncComponent(() => import("./modelPickerDialog.vue"));
+const channelModelPicker = defineAsyncComponent(() => import("./modelPickerDialog.vue"));
 const providers = ref<MediaProvider[]>([]);
 const rows = ref<MediaChannelRow[]>([]);
 const loaded = ref(false);
@@ -244,8 +234,8 @@ const textGroups = computed<ModelGroup[]>(() => {
 });
 const defaultSelections = computed(() => scopedDefaultFields.value.map(field => {
   const value = defaultValue(field.kind);
-  const selection = value ? optionsFor(field.kind).flatMap(group => group.options).find(option => option.value === value) : undefined;
-  if (!value || selection) return { ...field, selection, unavailable: undefined };
+  const models = optionsFor(field.kind).flatMap(group => group.options.map(option => ({ ...option, providerId: group.id, providerLabel: group.label })));
+  if (!value || models.some(option => option.value === value)) return { ...field, models };
   const saved = record(record(settings.value.mediaChannelDefaults)[field.kind]);
   const provider = field.kind === "text" ? customProviders.value.find(item => item.id === saved.providerId) : providers.value.find(item => item.id === saved.providerId);
   const model = provider?.models.find(item => item.id === saved.modelId);
@@ -253,8 +243,10 @@ const defaultSelections = computed(() => scopedDefaultFields.value.map(field => 
   const requiresKey = field.kind === "text" || record(provider).requiresApiKey !== false;
   const reason = config.apiKeyUnavailable ? "密钥无法解密" : requiresKey && !config.hasApiKey ? "未配置密钥" : "当前不可用";
   const label = model ? `${model.label || model.id}（${reason}）` : "原默认模型不可用，请重新选择";
-  const unavailable = { value, label, modelId: stringOf(saved.modelId) };
-  return { ...field, selection: unavailable, unavailable };
+  const providerId = stringOf(saved.providerId);
+  const modelId = stringOf(saved.modelId);
+  const unavailable = { value, label, modelId, iconLabel: model?.label || modelId, providerId, providerLabel: provider?.label ?? providerId, disabled: true };
+  return { ...field, models: [unavailable, ...models] };
 }));
 
 function record(value: unknown): Record<string, unknown> {

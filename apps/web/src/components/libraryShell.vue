@@ -23,7 +23,7 @@
           <span v-if="!sidebarCollapsed">更新记录</span>
           <span v-if="hasUnreadUpdateNotes" class="unreadDot" aria-hidden="true"></span>
         </button>
-        <button class="sidebarItem workspaceSwitch" type="button" :disabled="openingWorkspace" :aria-label="workspaceAction" :title="workspaceRoot?.directory || workspaceAction" @click="chooseWorkspace">
+        <button class="sidebarItem workspaceSwitch" type="button" :disabled="openingWorkspace || workspaceSwitchDisabled" :aria-label="workspaceAction" :title="workspaceRoot?.directory || workspaceAction" @click="chooseWorkspace">
           <icon-folders :size="18" :strokeWidth="1.7" aria-hidden="true" />
           <span v-if="!sidebarCollapsed" class="workspaceIdentity"><span>工作空间</span><strong>{{ workspaceRoot?.name || translate('选择工作空间') }}</strong></span>
           <icon-chevron-down v-if="!sidebarCollapsed" :size="14" aria-hidden="true" />
@@ -46,6 +46,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
+import axios from "axios";
 import { IconBell, IconBuildingStore, IconChevronDown, IconCube, IconFolders, IconHome, IconLayoutGrid, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLibraryPhoto, IconPuzzle } from "@tabler/icons-vue";
 import { translate } from "@toonflow/i18n/vue";
 import logoUrl from "@toonflow/assets/zeromuIcon.png";
@@ -58,7 +59,7 @@ import { hasUnreadUpdateNotes, openUpdateNotes } from "@/stores/updateNotes";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { settingsOpenRequest } from "@/lib/mcpControl";
 
-const props = defineProps<{ settingsHandler?: (panel: string) => void }>();
+const props = defineProps<{ settingsHandler?: (panel: string) => void; workspaceSwitchDisabled?: boolean }>();
 const lightLibrary = computed(() => appSettings.value.homeTheme === "light");
 const sidebarCollapsed = computed(() => appSettings.value.librarySidebarCollapsed === true);
 const sidebarAction = computed(() => sidebarCollapsed.value ? translate("展开侧边栏") : translate("收起侧边栏"));
@@ -82,13 +83,16 @@ const navigation = [
 ];
 async function chooseWorkspace() {
   const picker = workspaceDirectoryPicker.value;
-  if (!picker || openingWorkspace.value) return;
+  if (!picker || openingWorkspace.value || props.workspaceSwitchDisabled) return;
   openingWorkspace.value = true;
   try {
     const directory = await picker.chooseDirectory();
-    if (directory && workspaceDirectoryPicker.value === picker && directory !== workspaceRoot.value?.directory) await workspace.selectWorkspace(directory);
+    if (directory && workspaceDirectoryPicker.value === picker && !props.workspaceSwitchDisabled && directory !== workspaceRoot.value?.directory) {
+      await workspace.selectWorkspace(directory);
+    }
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "无法切换到该工作空间，请重试");
+    const message = axios.isAxiosError(error) ? error.response?.data?.message : error instanceof Error ? error.message : undefined;
+    ElMessage.error(message || "无法切换到该工作空间，请重试");
   } finally { openingWorkspace.value = false; }
 }
 

@@ -58,7 +58,7 @@ export async function run(
     cwd,
     providerId,
     modelId,
-    thinkingLevel = "off",
+    thinkingLevel,
     sessionFile,
     resendFrom,
     canvas,
@@ -190,7 +190,7 @@ export async function run(
         tools.push(createReportTool(cwd, parentFile, file, child.name, send));
       }
       if (!scheduled) tools.push(await createSubAgentTool({
-        cwd, tools, canvas, modelRuntime: runtime, model: runtime.getModel(providerId, modelId), thinkingLevel,
+        cwd, tools, canvas, modelRuntime: runtime, model: runtime.getModel(providerId, modelId), thinkingLevel: effectiveThinkingLevel,
         runTask: (name, task, taskSignal, onProgress) => runDelegatedAgent({
           cwd, parentFile: file, name, task, providerId, modelId, thinkingLevel, canvas, signal: taskSignal, send, onProgress,
         }),
@@ -223,8 +223,9 @@ export async function run(
       tools: availableTools.map(tool => tool.name),
       customTools: availableTools,
     });
-    // SDK 新会话会写入实际请求档位。历史保留用户在零幕中选择的档位，换模型后仍可重新判定能力。
-    if (history.buildSessionContext().thinkingLevel !== thinkingLevel) history.appendThinkingLevelChange(thinkingLevel);
+    // SDK 按 effectiveThinkingLevel 运行，历史单独保留用户的选择，包括采用模型默认值。
+    const recordedThinkingLevel = thinkingLevel ?? "default";
+    if (history.buildSessionContext().thinkingLevel !== recordedThinkingLevel) history.appendThinkingLevelChange(recordedThinkingLevel);
     active.session = session;
     configureAgentDelivery(session, queue => send({ type: "queue", queue }));
 
@@ -417,7 +418,7 @@ export async function run(
         if (resendEntry.parentId) history.branch(resendEntry.parentId);
         else history.resetLeaf();
         history.appendModelChange(providerId, modelId);
-        history.appendThinkingLevelChange(thinkingLevel);
+        history.appendThinkingLevelChange(recordedThinkingLevel);
         session.agent.state.messages = history.buildSessionContext().messages;
         userMessageId = history.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user")?.id;
       }

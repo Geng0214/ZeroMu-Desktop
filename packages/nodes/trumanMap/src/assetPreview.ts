@@ -11,7 +11,7 @@ import { getAssetPlacementScale } from "./assetMetadata";
 import { disposeObject } from "./sceneResources";
 import type { SceneAsset } from "./sceneDocument";
 
-type ModelLoader = (asset: SceneAsset) => Promise<ArrayBuffer>;
+type ModelLoader = (asset: SceneAsset, signal: AbortSignal) => Promise<ArrayBuffer>;
 type PreparedModel = { model: Group; roots: Group[] };
 type PreviewJob = {
   key: string;
@@ -255,7 +255,7 @@ async function prepareFile(job: PreviewJob) {
   try {
     await acquireDownload(signal);
     try {
-      const content = loadModel ? await loadModel(asset) : await downloadAsset(asset, signal);
+      const content = loadModel ? await loadModel(asset, signal) : await downloadAsset(asset, signal);
       signal.throwIfAborted();
       validateModel(content);
       const gltf = await parseGltfModel(content, undefined, signal);

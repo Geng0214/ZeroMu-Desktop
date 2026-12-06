@@ -28,14 +28,10 @@
       <form @submit.prevent="savePrice">
         <fieldset :disabled="saving" class="costFormFields">
         <div class="costFields">
-          <label class="wideField">渠道与模型
-            <el-select v-model="price.modelKey" :disabled="!!price.id" placeholder="选择模型" aria-label="单价模型" aria-required="true">
-              <template v-if="chosenModel" #prefix><modelIcon :model="chosenModel.modelId" :label="chosenModel.modelLabel" aria-hidden="true" /></template>
-              <el-option v-for="model in priceModels" :key="model.key" :value="model.key" :label="model.label">
-                <modelIcon class="optionIcon" :model="model.modelId" :label="model.modelLabel" aria-hidden="true" /><span>{{ model.label }}</span>
-              </el-option>
-            </el-select>
-          </label>
+          <div class="wideField priceModelField">
+            <span>渠道与模型</span>
+            <modelPicker v-model="price.modelKey" :models="priceModels" :active="active" :loading="loading" :disabled="saving || !!price.id" ariaLabel="单价模型" />
+          </div>
           <label>币种<input v-model="price.currency" required pattern="[A-Z]{3}" maxlength="3" aria-label="单价币种" /></label>
           <label>计费单位<select v-model="price.unit" aria-label="计费单位"><option value="request">每项任务（整个范围）</option><option v-if="chosenModel?.type === 'image'" value="image">每张图片</option><option v-if="chosenModel?.type === 'video'" value="second">每秒视频</option><option v-if="chosenModel?.type === 'audio'" value="thousandCharacters">每千字符</option></select></label>
           <label>单价<input id="costPriceAmount" v-model="price.unitPrice" inputmode="decimal" required :pattern="decimalPattern" aria-label="模型单价" /></label>
@@ -52,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { modelIcon } from "@toonflow/model-icons";
+import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
 import { computed, nextTick, onScopeDispose, reactive, ref, watch } from "vue";
 import axios from "axios";
 import confirmDestructiveAction from "@/lib/confirmDestructiveAction";
@@ -77,11 +73,14 @@ const headers = { "x-toonflow-workspace": "1" };
 let reader: AbortController | undefined;
 const keyFor = (value: { providerId: string; modelId: string; type: string }) => JSON.stringify([value.providerId, value.modelId, value.type]);
 const priceModels = computed(() => {
-  const entries = models.value.map(model => ({ key: keyFor(model), label: `${model.providerLabel} / ${model.label}`, modelLabel: model.label, providerId: model.providerId, modelId: model.modelId, type: model.type }));
-  for (const rule of policy.value.prices) { const key = keyFor({ ...rule, type: rule.mediaType }); if (!entries.some(item => item.key === key)) entries.push({ key, label: `${rule.providerId} / ${rule.modelId}（已有单价）`, modelLabel: rule.modelId, providerId: rule.providerId, modelId: rule.modelId, type: rule.mediaType }); }
+  const entries = models.value.map(model => ({ value: keyFor(model), label: `${model.providerLabel} / ${model.label}`, iconLabel: model.label, providerId: model.providerId, providerLabel: model.providerLabel, modelId: model.modelId, type: model.type }));
+  for (const rule of policy.value.prices) {
+    const value = keyFor({ ...rule, type: rule.mediaType });
+    if (!entries.some(item => item.value === value)) entries.push({ value, label: `${rule.providerId} / ${rule.modelId}（已有单价）`, iconLabel: rule.modelId, providerId: rule.providerId, providerLabel: rule.providerId, modelId: rule.modelId, type: rule.mediaType });
+  }
   return entries;
 });
-const chosenModel = computed(() => priceModels.value.find(model => model.key === price.modelKey));
+const chosenModel = computed(() => priceModels.value.find(model => model.value === price.modelKey));
 const visiblePrices = computed(() => policy.value.prices.filter(rule => keyFor({ ...rule, type: rule.mediaType }) === price.modelKey));
 function localDate(timestamp: number) { const date = new Date(timestamp); return Number.isFinite(timestamp) ? new Date(timestamp - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19) : ""; }
 function message(cause: unknown) { return axios.isAxiosError<{ message?: string }>(cause) ? cause.response?.data?.message || cause.message : cause instanceof Error ? cause.message : "费用配置保存失败"; }
@@ -94,7 +93,7 @@ async function load() {
     const [book, available, costs] = await Promise.all([axios.get<{ data: MediaCostPolicy }>("/api/ai/media/costs/policy", { headers, signal: current.signal }), axios.get<{ data: MediaModel[] }>("/api/ai/media/models", { headers, signal: current.signal }), directory ? axios.get<{ data: { summary: MediaCostSummary; warnings: string[] } }>("/api/ai/media/costs/summary", { params: { directory }, headers, signal: current.signal }) : undefined]);
     if (current.signal.aborted || props.directory !== directory) return;
     policy.value = book.data.data; models.value = available.data.data; summary.value = costs?.data.data.summary; warnings.value = costs?.data.data.warnings ?? [];
-    if (!price.modelKey) price.modelKey = priceModels.value[0]?.key ?? "";
+    if (!price.modelKey) price.modelKey = priceModels.value[0]?.value ?? "";
     if (!budgetDirty.value) { const stored = policy.value.budgets.find(item => item.directory === directory); Object.assign(budget, { enabled: !!stored, currency: stored?.currency ?? "CNY", limit: stored?.limit ?? "", startsAt: stored?.startsAt ?? Date.now() }); }
   } catch (cause) { if (!current.signal.aborted) await showError(cause); }
   finally { if (reader === current) loading.value = false; }
@@ -161,7 +160,7 @@ defineExpose({ load });
   .costSection { border-top: 1px solid var(--el-border-color-lighter); padding: 12px 0; summary { cursor: pointer; font-size: 13px; } form { margin-top: 14px; } }
   .costFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; .wideField { grid-column: 1 / -1; } }
   .costFormFields { border: 0; padding: 0; margin: 0; min-width: 0; }
-  label { display: grid; gap: 6px; font-size: 12px; color: var(--el-text-color-regular); min-width: 0; }
+  label, .priceModelField { display: grid; gap: 6px; font-size: 12px; color: var(--el-text-color-regular); min-width: 0; }
   input:not([type="checkbox"]), select, textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: 34px; padding: 7px 9px; border: 1px solid var(--el-border-color); border-radius: 6px; background: var(--el-fill-color-blank); color: var(--el-text-color-primary); font: inherit; }
   .checkField { display: flex; align-items: center; margin-bottom: 14px; input { accent-color: var(--el-color-primary); } }
   .priceConditions { margin: 14px 0; summary { margin-bottom: 10px; } textarea { resize: vertical; font-family: monospace; } }

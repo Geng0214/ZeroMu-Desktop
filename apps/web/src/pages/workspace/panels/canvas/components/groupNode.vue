@@ -155,12 +155,12 @@ watch(
   box-sizing: border-box;
   width: 100%;
   height: 100%;
-  border: 1px solid var(--el-border-color);
+  border: 1px solid var(--ui-canvas-node-border, var(--el-border-color));
   border-radius: var(--el-border-radius-base);
   background: color-mix(in srgb, var(--el-fill-color-light) 25%, transparent);
 
   &.selected {
-    border-color: color-mix(in srgb, var(--el-color-primary) 50%, var(--el-border-color));
+    border-color: var(--ui-canvas-node-active, color-mix(in srgb, var(--el-color-primary) 50%, var(--el-border-color)));
   }
 
   &:hover,
@@ -180,8 +180,9 @@ watch(
   }
 
   .groupLabel {
-    color: var(--el-text-color-secondary);
+    color: var(--ui-canvas-node-heading, var(--el-text-color-secondary));
     font-size: 12px;
+    font-weight: var(--ui-canvas-node-title-weight, inherit);
     user-select: none;
     display: inline-block;
     overflow: hidden;

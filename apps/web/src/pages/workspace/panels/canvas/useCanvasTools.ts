@@ -1,4 +1,5 @@
 import { nextTick, watch, type Ref } from "vue";
+import { createIndependentCanvas } from "@/lib/independentCanvas";
 import { newGenerationData } from "@/lib/creationPreferences";
 import { useVueFlow, type XYPosition } from "@vue-flow/core";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
@@ -16,12 +17,10 @@ export function useCanvasTools(options: {
   flushSave(): Promise<void>;
   menu(): {
     getCanvases(): { id: string; name: string }[];
-    addCanvas(name?: string, signal?: AbortSignal): Promise<string>;
     switchCanvas(canvasId: string, signal?: AbortSignal): Promise<void>;
     renameCanvas(canvasId: string, name: string, signal?: AbortSignal): Promise<void>;
   };
   getCanvasBinding(): { id: string; signal: AbortSignal };
-  resolveCanvasContext?(id: string): CanvasContext | undefined;
 }) {
   const flow = useVueFlow();
   const getNodeTools = useNodeToolsContext();
@@ -62,44 +61,31 @@ export function useCanvasTools(options: {
   }
 
   return (id: string, canvasSignal: AbortSignal, workspaceSignal: AbortSignal): CanvasContext => {
-    let redirected: CanvasContext | undefined;
     return {
-      get id() { return redirected?.id ?? options.getCanvasBinding().id; },
+      get id() { return options.getCanvasBinding().id; },
       // 函数定义通过 getNodeTools 按需发现，初始化消息不携带节点清单。
       tools: [],
       getNodeLabel(nodeId) {
-        if (redirected) return redirected.getNodeLabel?.(nodeId);
         const node = flow.findNode(nodeId);
         const label = node?.data.label ?? node?.label;
         return typeof label === "string" && label.trim() ? label : undefined;
       },
       async call(request, signal) {
-        if (redirected) return redirected.call(request, signal);
         canvasSignal.throwIfAborted();
         id = options.getCanvasBinding().id;
-        const changesCanvas = request.name === "addCanvas" || request.name === "switchCanvas" || request.name === "renameCanvas";
-        const callSignal = AbortSignal.any([workspaceSignal, ...(changesCanvas ? [] : [canvasSignal]), AbortSignal.timeout(120000), ...(signal ? [signal] : [])]);
+        if (request.name === "switchCanvas") {
+          const { canvasId } = canvasSchemas.switchCanvas.parse(request.args);
+          await options.menu().switchCanvas(canvasId, AbortSignal.any([workspaceSignal, canvasSignal, ...(signal ? [signal] : [])]));
+          return { canvasId };
+        }
+        const callSignal = AbortSignal.any([workspaceSignal, canvasSignal, AbortSignal.timeout(120000), ...(signal ? [signal] : [])]);
         callSignal.throwIfAborted();
         let cancel = () => {};
         try {
           return await Promise.race([
             Promise.resolve().then(async () => {
               canvasSignal.throwIfAborted();
-              let result = await execute(request, callSignal, id);
-              callSignal.throwIfAborted();
-              if (changesCanvas) {
-                const nextContext = options.resolveCanvasContext?.(String(result));
-                if (nextContext) {
-                  redirected = nextContext;
-                  return nextContext.call({ name: "getCanvas", args: {} }, callSignal);
-                }
-                const binding = options.getCanvasBinding();
-                if (binding.id !== result) throw new Error("画布已再次切换，请重新发送消息");
-                binding.signal.throwIfAborted();
-                id = binding.id;
-                canvasSignal = binding.signal;
-                result = await execute({ name: "getCanvas", args: {} }, callSignal, id);
-              }
+              const result = await execute(request, callSignal, id);
               if (!isCanvasRead(request.name) && request.name !== "selectNodes") await options.flushSave();
               callSignal.throwIfAborted();
               canvasSignal.throwIfAborted();
@@ -130,22 +116,17 @@ export function useCanvasTools(options: {
     switch (request.name) {
       case "addCanvas": {
         const { name } = canvasSchemas.addCanvas.parse(request.args);
-        return options.menu().addCanvas(name, signal);
-      }
-      case "switchCanvas": {
-        const { canvasId: targetId } = canvasSchemas.switchCanvas.parse(request.args);
-        await options.menu().switchCanvas(targetId, signal);
-        return targetId;
+        const canvas = await createIndependentCanvas(name, signal);
+        return { canvasId: canvas.canvasId, name: canvas.name };
       }
       case "renameCanvas": {
         const { canvasId: targetId = canvasId, name } = canvasSchemas.renameCanvas.parse(request.args);
-        const renamedId = options.menu().getCanvases().find(canvas => canvas.id === targetId)?.name === name ? targetId : name + ".json";
         await options.menu().renameCanvas(targetId, name, signal);
-        return targetId === canvasId ? renamedId : canvasId;
+        return { canvasId: targetId, name: name.trim() };
       }
       case "addNode": {
         const args = canvasSchemas.addNode.parse(request.args);
-        if (args.type === "remote-director3dNode") throw new Error("3D 导演台的新建入口已合并，请添加白模预演节点");
+        if (args.type === "remote-director3dNode") throw new Error("请使用白模预演节点（remote-trumanMap）");
         const type = args.type === "smartEdit" ? { type: "smartEdit", label: "剪辑器" } : options.availableNodes.value.find(node => node.type === args.type);
         if (!type) throw new Error("节点类型未启用或加载失败，请先查询 getCanvas");
         if (type.type.startsWith("remote-")) await options.loadNodes([type.type]);

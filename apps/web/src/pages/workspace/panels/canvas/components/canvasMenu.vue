@@ -1,10 +1,6 @@
 <template>
   <panel class="canvasMenuPanel" position="top-left">
     <div class="canvasMenu">
-      <template v-if="!independentCanvas">
-        <span class="workspaceName" :title="workspaceName">{{ workspaceName }}</span>
-        <span class="nameDivider" aria-hidden="true"></span>
-      </template>
       <el-popover v-model:visible="canvasListVisible" trigger="click" placement="bottom-start" :width="overviewVisible ? 'min(520px, calc(100vw - 24px))' : 232" :showArrow="false" :disabled="!directory" popperClass="canvasPickerPopover"
         :popperOptions="{ strategy: 'fixed', modifiers: [{ name: 'preventOverflow', options: { rootBoundary: 'viewport', tether: false, altAxis: true, padding: 12 } }] }">
         <template #reference>
@@ -17,23 +13,23 @@
           <template v-if="!overviewVisible">
             <div class="pickerHeader">
               <span>画布</span>
-              <el-button v-if="!independentCanvas" class="addCanvasButton" text :icon="IconPlus" aria-label="新建画布" title="新建画布" :disabled="busy || editingId !== null || !directory" @click="handleAddCanvas" />
+              <el-button class="addCanvasButton" text :icon="IconPlus" aria-label="新建画布" title="新建画布" :disabled="busy || editingId !== null || !directory" @click="handleAddCanvas" />
             </div>
             <el-scrollbar maxHeight="min(320px, 50dvh)">
-              <div v-for="canvas in canvases" :key="canvas.id" class="canvasItem" :class="{ selected: activeCanvasId === canvas.id }">
-                <el-input v-if="editingId === canvas.id" ref="nameInputs" v-model="canvasName" class="nameEditor" size="small" :disabled="busy" :maxlength="120" :aria-label="newCanvasId === canvas.id ? '新画布名称' : '画布名称'" @keydown.stop @keydown.enter="saveCanvas" @blur="saveCanvas" />
+              <div v-for="canvas in canvases" :key="canvas.canvasId" class="canvasItem" :class="{ selected: currentCanvasId === canvas.canvasId }">
+                <el-input v-if="editingId === canvas.canvasId" ref="nameInputs" v-model="canvasName" class="nameEditor" size="small" :disabled="busy" :maxlength="120" aria-label="画布名称" @keydown.stop @keydown.enter="saveCanvas" @blur="saveCanvas" />
                 <template v-else>
-                  <button class="canvasChoice" type="button" :disabled="busy || editingId !== null" :aria-pressed="activeCanvasId === canvas.id" :title="canvas.name" @click="handleSwitchCanvas(canvas.id)">
+                  <button class="canvasChoice" type="button" :disabled="busy || editingId !== null" :aria-pressed="currentCanvasId === canvas.canvasId" :title="canvas.name" @click="handleSwitchCanvas(canvas.canvasId)">
                     <span class="canvasChoiceName">{{ canvas.name }}</span>
-                    <icon-check v-if="activeCanvasId === canvas.id" class="selectedIcon" :size="15" aria-hidden="true" />
+                    <icon-check v-if="currentCanvasId === canvas.canvasId" class="selectedIcon" :size="15" aria-hidden="true" />
                   </button>
                   <div class="itemAction">
                     <el-button class="iconButton renameButton" text :icon="IconEdit" :disabled="busy || editingId !== null" :aria-label="`编辑 ${canvas.name}`" title="编辑" @click="editCanvas(canvas)" />
-                    <el-button v-if="!independentCanvas" class="iconButton deleteButton" text :icon="IconTrash" :disabled="busy || editingId !== null || canvases.length <= 1" :aria-label="`删除 ${canvas.name}`" :title="canvases.length <= 1 ? '至少保留一个画布' : '删除画布'" @click="removeCanvas(canvas)" />
                   </div>
                 </template>
               </div>
             </el-scrollbar>
+            <el-text v-if="libraryError" type="danger" role="alert">{{ libraryError }}</el-text>
             <el-text v-if="renameError" type="danger" role="alert">{{ renameError }}</el-text>
             <div v-if="activeCanvasId" class="pickerSummary">
               <slot name="elements" />
@@ -44,10 +40,10 @@
             <button ref="pickerBack" class="pickerBack" type="button" @click="goBackInPicker"><icon-chevron-left :size="16" aria-hidden="true" />返回画布列表</button>
             <section class="canvasOverview" aria-label="画布预览">
               <strong>画布管理</strong>
-              <nav aria-label="选择预览画布"><button v-for="canvas in canvases" :key="canvas.id" type="button" :aria-pressed="previewId === canvas.id" @click="previewCanvas(canvas.id)">{{ canvas.name }}</button></nav>
+              <nav aria-label="选择预览画布"><button v-for="canvas in canvases" :key="canvas.canvasId" type="button" :aria-pressed="previewId === canvas.canvasId" @click="previewCanvas(canvas.canvasId)">{{ canvas.name }}</button></nav>
               <p v-if="previewError" role="alert">{{ previewError }}</p>
               <canvasPreview v-else-if="previewDocument" :key="previewId" class="overviewFlow" :canvasDocument="previewDocument" />
-              <footer><span>{{ previewDocument?.nodes.length ?? 0 }} 个节点 · {{ previewDocument?.edges.length ?? 0 }} 条连线</span><el-button :loading="previewLoading" :disabled="busy || previewLoading || !previewDocument" @click="handleSwitchCanvas(previewId)">{{ previewId === activeCanvasId ? '返回当前画布' : '打开此画布' }}</el-button></footer>
+              <footer><span>{{ previewDocument?.nodes.length ?? 0 }} 个节点 · {{ previewDocument?.edges.length ?? 0 }} 条连线</span><el-button :loading="previewLoading" :disabled="busy || previewLoading || !previewDocument" @click="handleSwitchCanvas(previewId)">{{ previewId === currentCanvasId ? '返回当前画布' : '打开此画布' }}</el-button></footer>
             </section>
           </template>
         </div>
@@ -63,48 +59,56 @@
 
 <script setup lang="ts">
 import axios from "axios";
-import { useRoute } from "vue-router";
+import { useRouter } from "vue-router";
 import { translate } from "@toonflow/i18n/vue";
-import { computed, inject, nextTick, ref, shallowRef, watch, type ShallowRef } from "vue";
+import { computed, inject, nextTick, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { Panel, useVueFlow, type FlowExportObject } from "@vue-flow/core";
 import { ElMessage, ElMessageBox, type InputInstance } from "element-plus";
-import { IconAlertCircle, IconCheck, IconChevronDown, IconChevronLeft, IconChevronUp, IconEdit, IconPlus, IconTrash } from "@tabler/icons-vue";
+import { IconAlertCircle, IconCheck, IconChevronDown, IconChevronLeft, IconChevronUp, IconEdit, IconPlus } from "@tabler/icons-vue";
 import { canvasDraftKey, clearCanvasDraft } from "@/lib/canvasDraft";
-import { canvasTrashFolder, trashCanvasFile, validateCanvas, validCanvasName } from "@/pages/canvasLibrary/canvasTransfer";
+import { validateCanvas } from "@/pages/canvasLibrary/canvasTransfer";
 import useWorkspaceFiles, { workspaceContentHash } from "@/lib/workspaceFiles";
-import { renameIndependentCanvas, type IndependentCanvas } from "@/lib/independentCanvas";
+import { createIndependentCanvas, listIndependentCanvases, renameIndependentCanvas, type IndependentCanvas } from "@/lib/independentCanvas";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { isCanvasFile, canvasContentName, canvasInfoName, isFolderCanvasId, canvasFolderOf, readCanvasInfo, writeCanvasInfo } from "@/pages/workspace/canvasFile";
-import { canvasLayout, listCanvasEntries } from "@/lib/canvasStorage";
-import { projectLayoutVersion } from "@/lib/projectPaths";
-import createNumberedCanvas from "@/pages/workspace/createCanvas";
+import { canvasContentName } from "@/pages/workspace/canvasFile";
 import canvasPreview from "@/pages/canvasLibrary/canvasPreview.vue";
 import type { CanvasDocument } from "@/pages/canvasLibrary/canvasTransfer";
 
 const props = defineProps<{
   directory?: string;
-  projectName?: string;
   independentCanvas?: IndependentCanvas;
-  initialCanvasId?: string;
   saveStatus: string;
-  activateCanvas?: (id: string, signal?: AbortSignal) => Promise<void>;
   flushSave: (action?: () => Promise<void>) => Promise<void>;
 }>();
 const emit = defineEmits<{ retrySave: []; loaded: [text: string] }>();
-const route = useRoute();
+const router = useRouter();
 const workspaceStore = useWorkspaceStore();
 type Canvas = { id: string; name: string; diskText?: string; flow?: Pick<FlowExportObject, "nodes" | "edges" | "viewport"> };
-const canvases = inject<ShallowRef<Canvas[]>>("canvasList", shallowRef<Canvas[]>([]));
+const canvases = shallowRef<IndependentCanvas[]>(props.independentCanvas ? [props.independentCanvas] : []);
+const currentCanvasId = computed(() => props.independentCanvas?.canvasId);
 const boundCanvas = shallowRef<Canvas>();
 const activeCanvasId = defineModel<string>("canvasId", { default: "" });
-watch(canvases, () => {
-  if (boundCanvas.value) activeCanvasId.value = canvases.value.includes(boundCanvas.value) ? boundCanvas.value.id : "";
-}, { flush: "sync" });
+const libraryError = ref("");
+const lifetime = new AbortController();
+onScopeDispose(() => lifetime.abort());
+let libraryRequest = 0;
+
+async function refreshCanvases() {
+  const request = ++libraryRequest;
+  try {
+    const { canvases: entries } = await listIndependentCanvases();
+    if (request === libraryRequest) {
+      canvases.value = entries;
+      libraryError.value = "";
+    }
+  } catch (cause) {
+    if (request === libraryRequest) libraryError.value = errorMessage(cause, "读取工作空间画布列表失败");
+  }
+}
 const canvasListVisible = ref(false);
 const overviewVisible = ref(false);
 const canvasPicker = ref<HTMLElement>();
 const pickerBack = ref<HTMLButtonElement>();
-const workspaceName = computed(() => props.projectName?.trim() || translate("未命名工作区"));
 const saveFailed = computed(() => props.saveStatus.includes("失败"));
 const previewId = ref("");
 const previewDocument = shallowRef<CanvasDocument>();
@@ -113,7 +117,7 @@ const previewError = ref("");
 let previewRequest = 0;
 
 watch(canvasListVisible, visible => {
-  if (visible) return;
+  if (visible) { void refreshCanvases(); return; }
   overviewVisible.value = false;
   previewRequest++;
   previewLoading.value = false;
@@ -141,7 +145,9 @@ async function previewCanvas(id: string) {
   previewLoading.value = true;
   try {
     await props.flushSave();
-    const document = id === activeCanvasId.value ? { toonflowCanvas: true, ...toObject() } : await useWorkspaceFiles(directory).readJson(id);
+    const canvas = canvases.value.find(item => item.canvasId === id);
+    if (!canvas) throw new Error("画布不存在，请重新获取画布列表");
+    const document = id === currentCanvasId.value ? { toonflowCanvas: true, ...toObject() } : await useWorkspaceFiles(canvas.directory).readJson(canvasContentName);
     validateCanvas(document);
     if (request === previewRequest && directory === props.directory) previewDocument.value = document;
   } catch (cause) {
@@ -152,11 +158,10 @@ const canvasActive = inject("nodeCanvasActive", ref(true));
 watch(canvasActive, active => {
   if (!active) canvasListVisible.value = false;
 }, { flush: "sync" });
-const activeCanvasName = computed(() => canvases.value.find(canvas => canvas.id === activeCanvasId.value)?.name || translate("选择画布"));
+const activeCanvasName = computed(() => props.independentCanvas?.name || translate("选择画布"));
 const busy = ref(false);
 const loadError = ref("");
 const editingId = ref<string | null>(null);
-const newCanvasId = ref<string | null>(null);
 const nameInputs = ref<InputInstance[]>([]);
 const canvasName = ref("");
 const renameError = ref("");
@@ -170,32 +175,15 @@ watch(() => props.directory, async (directory, _previous, onCleanup) => {
   boundCanvas.value = undefined;
   activeCanvasId.value = "";
   try {
-    if (!props.initialCanvasId) canvases.value = [];
-    newCanvasId.value = null;
     editingId.value = null;
     renameError.value = "";
-    if (!directory) return;
-    if (props.independentCanvas) {
-      canvases.value = [{ id: canvasContentName, name: props.independentCanvas.name }];
-      await applyCanvas(canvasContentName, directory);
-      return;
-    }
-    if (props.initialCanvasId) {
-      await applyCanvas(props.initialCanvasId, directory);
-      return;
-    }
-    let loaded = await listCanvases(directory);
-    if (cancelled) return;
-    if (!loaded.length) loaded = [await createCanvasFile(directory)];
-    if (cancelled) return;
-    canvases.value = loaded;
-    const requested = typeof route.query.canvas === "string" ? canvases.value.find(canvas => canvas.id === route.query.canvas) : undefined;
-    const first = requested ?? canvases.value[0];
-    if (first) await applyCanvas(first.id, directory);
+    if (!directory || !props.independentCanvas) return;
+    void refreshCanvases();
+    await applyCanvas(directory);
   } catch (err) {
     if (!cancelled) {
       loadError.value = errorMessage(err, "读取画布失败");
-      if (!props.initialCanvasId) ElMessage.error(loadError.value);
+      ElMessage.error(loadError.value);
     }
   } finally {
     if (!cancelled) busy.value = false;
@@ -207,7 +195,7 @@ function errorMessage(err: unknown, fallback: string) {
 }
 
 function getCanvases() {
-  return canvases.value.map(({ id, name }) => ({ id, name }));
+  return canvases.value.map(({ canvasId, name }) => ({ id: canvasId, name }));
 }
 
 function getCanvasDirectory(signal?: AbortSignal) {
@@ -222,63 +210,51 @@ function checkCanvasDirectory(directory: string, signal?: AbortSignal) {
   if (props.directory !== directory) throw new Error("工作目录已切换，本次画布操作已停止");
 }
 
-async function applyCanvas(canvasId: string, directory: string, signal?: AbortSignal) {
+async function applyCanvas(directory: string) {
+  const signal = lifetime.signal;
   checkCanvasDirectory(directory, signal);
-  const nextCanvas = canvases.value.find(canvas => canvas.id === canvasId);
-  const currentCanvas = canvases.value.find(canvas => canvas.id === activeCanvasId.value);
-  if (!nextCanvas) throw new Error("画布不存在，请重新获取画布列表");
-  if (nextCanvas === currentCanvas) return;
-  if (currentCanvas && props.activateCanvas) {
-    await props.activateCanvas(canvasId, signal);
-    checkCanvasDirectory(directory, signal);
-    return;
-  }
-  if (!nextCanvas.flow || nextCanvas.diskText === undefined) {
-    const files = useWorkspaceFiles(directory);
-    // 读取内容与版本基线，确认恢复和后续保存均用同一份快照校验。
-    const disk = await files.readJsonInfo<Partial<NonNullable<Canvas["flow"]>> & { toonflowCanvas?: boolean } | null>(nextCanvas.id);
-    let data = disk.data;
-    nextCanvas.diskText = disk.text;
-    checkCanvasDirectory(directory, signal);
-    if (data?.toonflowCanvas !== true || !Array.isArray(data.nodes) || !Array.isArray(data.edges) || !data.viewport
-      || ![data.viewport.x, data.viewport.y, data.viewport.zoom].every(Number.isFinite) || data.viewport.zoom <= 0) throw new Error("画布文件格式无效");
-    let backup: string | null = null;
-    const independentId = props.independentCanvas?.canvasId;
-    try { backup = localStorage.getItem(canvasDraftKey(directory, nextCanvas.id, independentId)); } catch { /* 浏览器存储不可用时继续读取磁盘。 */ }
-    if (backup) {
-      let draft: { savedAt: number; data: unknown; baseHash?: string } | undefined;
-      try { draft = JSON.parse(backup); validateCanvas(draft?.data); }
-      catch { draft = undefined; ElMessage.warning("本地画布备份无法读取，已打开磁盘版本"); }
-      if (draft) {
-        const restore = await ElMessageBox.confirm(`发现 ${new Date(draft.savedAt).toLocaleString()} 的未保存修改，是否恢复？`, "恢复画布", { confirmButtonText: "恢复修改", cancelButtonText: "使用磁盘版本", type: "warning", showClose: false, closeOnClickModal: false, closeOnPressEscape: false }).then(() => true, () => false);
-        checkCanvasDirectory(directory, signal);
-        // 比较完整内容，恢复写入再校验摘要，避免确认期间或读取后的并发覆盖。
-        const latest = await files.readJsonInfo<Partial<NonNullable<Canvas["flow"]>> & { toonflowCanvas?: boolean }>(nextCanvas.id);
-        checkCanvasDirectory(directory, signal);
-        const changed = latest.text !== disk.text;
-        const baseChanged = independentId && draft.baseHash !== await workspaceContentHash(latest.text);
-        if (restore && (changed || baseChanged)) {
-          // 此时写入会覆盖其他窗口刚保存的结果，因此保留本地备份，改用最新磁盘版本打开。
-          ElMessage.warning("该画布已被其他窗口保存，本地备份未恢复，已改用磁盘版本");
-        } else {
-          if (restore) {
-            validateCanvas(draft.data);
-            await files.writeJson(nextCanvas.id, draft.data, false, signal, latest.text, independentId);
-            nextCanvas.diskText = `${JSON.stringify(draft.data, null, 2)}\n`;
-            data = draft.data;
-          }
-          clearCanvasDraft(directory, nextCanvas.id, backup, independentId);
+  const canvas: Canvas = { id: canvasContentName, name: activeCanvasName.value };
+  const files = useWorkspaceFiles(directory);
+  // 读取内容与版本基线，确认恢复和后续保存均用同一份快照校验。
+  const disk = await files.readJsonInfo<Partial<NonNullable<Canvas["flow"]>> & { toonflowCanvas?: boolean } | null>(canvas.id);
+  let data = disk.data;
+  canvas.diskText = disk.text;
+  checkCanvasDirectory(directory, signal);
+  if (data?.toonflowCanvas !== true || !Array.isArray(data.nodes) || !Array.isArray(data.edges) || !data.viewport
+    || ![data.viewport.x, data.viewport.y, data.viewport.zoom].every(Number.isFinite) || data.viewport.zoom <= 0) throw new Error("画布文件格式无效");
+  let backup: string | null = null;
+  const independentId = props.independentCanvas?.canvasId;
+  try { backup = localStorage.getItem(canvasDraftKey(directory, canvas.id, independentId)); } catch { /* 浏览器存储不可用时继续读取磁盘。 */ }
+  if (backup) {
+    let draft: { savedAt: number; data: unknown; baseHash?: string } | undefined;
+    try { draft = JSON.parse(backup); validateCanvas(draft?.data); }
+    catch { draft = undefined; ElMessage.warning("本地画布备份无法读取，已打开磁盘版本"); }
+    if (draft) {
+      const restore = await ElMessageBox.confirm(`发现 ${new Date(draft.savedAt).toLocaleString()} 的未保存修改，是否恢复？`, "恢复画布", { confirmButtonText: "恢复修改", cancelButtonText: "使用磁盘版本", type: "warning", showClose: false, closeOnClickModal: false, closeOnPressEscape: false }).then(() => true, () => false);
+      checkCanvasDirectory(directory, signal);
+      // 比较完整内容，恢复写入再校验摘要，避免确认期间或读取后的并发覆盖。
+      const latest = await files.readJsonInfo<Partial<NonNullable<Canvas["flow"]>> & { toonflowCanvas?: boolean }>(canvas.id);
+      checkCanvasDirectory(directory, signal);
+      const changed = latest.text !== disk.text;
+      const baseChanged = independentId && draft.baseHash !== await workspaceContentHash(latest.text);
+      if (restore && (changed || baseChanged)) {
+        // 此时写入会覆盖其他窗口刚保存的结果，因此保留本地备份，改用最新磁盘版本打开。
+        ElMessage.warning("该画布已被其他窗口保存，本地备份未恢复，已改用磁盘版本");
+      } else {
+        if (restore) {
+          validateCanvas(draft.data);
+          await files.writeJson(canvas.id, draft.data, false, signal, latest.text, independentId);
+          canvas.diskText = `${JSON.stringify(draft.data, null, 2)}\n`;
+          data = draft.data;
         }
-        if (changed) { data = latest.data; nextCanvas.diskText = latest.text; }
+        clearCanvasDraft(directory, canvas.id, backup, independentId);
       }
+      if (changed) { data = latest.data; canvas.diskText = latest.text; }
     }
-    validateCanvas(data);
-    nextCanvas.flow = loadedCanvasFlow(data);
   }
-  await props.flushSave();
-  checkCanvasDirectory(directory, signal);
-  if (currentCanvas) currentCanvas.flow = toObject();
-  await applyLoadedCanvas(nextCanvas, directory, signal);
+  validateCanvas(data);
+  canvas.flow = loadedCanvasFlow(data);
+  await applyLoadedCanvas(canvas, directory, signal);
 }
 
 function loadedCanvasFlow(data: CanvasDocument) {
@@ -321,11 +297,14 @@ async function reloadSavedCanvas(directory: string, id: string, data: CanvasDocu
 async function switchCanvas(canvasId: string, signal?: AbortSignal) {
   const directory = getCanvasDirectory(signal);
   canvasListVisible.value = false;
+  if (canvasId === currentCanvasId.value || canvasId === canvasContentName) return;
+  if (!canvases.value.some(canvas => canvas.canvasId === canvasId)) throw new Error("画布不存在，请重新获取画布列表");
   busy.value = true;
   try {
-    if (props.activateCanvas) await props.activateCanvas(canvasId, signal);
-    else await applyCanvas(canvasId, directory, signal);
+    await props.flushSave();
     checkCanvasDirectory(directory, signal);
+    await router.push({ path: "/workspace", query: { canvasId } });
+    if (workspaceStore.independentCanvas?.canvasId !== canvasId) throw new Error("画布切换已取消");
   } finally {
     if (props.directory === directory) busy.value = false;
   }
@@ -340,107 +319,16 @@ async function handleSwitchCanvas(canvasId: string) {
   }
 }
 
-async function removeCanvas(canvas: Canvas) {
-  const directory = props.directory;
-  if (!directory || busy.value || editingId.value !== null || canvases.value.length <= 1) return;
-  const id = canvas.id;
-  busy.value = true;
-  canvasListVisible.value = false;
-  try {
-    const folder = canvasTrashFolder(await projectLayoutVersion(directory));
-    checkCanvasDirectory(directory);
-    const confirmed = await ElMessageBox.confirm(`将删除“${canvas.name}”的画布文件，并移入工作空间内的 ${folder}。素材文件会保留。`, "删除画布", {
-      type: "warning", confirmButtonText: "删除", cancelButtonText: "取消", closeOnClickModal: false,
-    }).then(() => true, () => false);
-    if (!confirmed) return;
-
-    checkCanvasDirectory(directory);
-    const nextCanvas = canvases.value.find(item => item.id !== id);
-    if (!nextCanvas) throw new Error("至少保留一个画布");
-    if (activeCanvasId.value === id) await applyCanvas(nextCanvas.id, directory);
-    await props.flushSave(async () => {
-      checkCanvasDirectory(directory);
-      const storedCanvases = await listCanvases(directory);
-      if (canvas.id !== id || !storedCanvases.some(item => item.id === id)) throw new Error("画布已变更，请重新选择");
-      if (storedCanvases.length <= 1) throw new Error("至少保留一个画布");
-      checkCanvasDirectory(directory);
-      await trashCanvasFile(useWorkspaceFiles(directory), id);
-      checkCanvasDirectory(directory);
-      canvases.value = canvases.value.filter(item => item.id !== id);
-      await nextTick();
-    });
-    if (props.directory === directory) ElMessage.success("画布已移入回收站，可在无限画布页面恢复");
-  } catch (error) {
-    if (props.directory === directory) ElMessage.error(errorMessage(error, "删除画布失败"));
-  } finally {
-    if (props.directory === directory) busy.value = false;
-  }
-}
-
-async function createCanvasFile(directory: string, name?: string, signal?: AbortSignal) {
-  if (name === undefined) return createNumberedCanvas(directory, signal);
-  name = normalizeCanvasName(name);
-  const files = useWorkspaceFiles(directory);
-  const flow = { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } };
-  checkCanvasDirectory(directory, signal);
-  const { folder, folderCanvas } = await canvasLayout(directory);
-  const diskText = `${JSON.stringify({ toonflowCanvas: true, ...flow }, null, 2)}\n`;
-  if (folderCanvas) {
-    const id = `${folder}/${name}/${canvasContentName}`;
-    await files.mkdir(`${folder}/${name}`, signal);
-    try {
-      await files.write(id, diskText, true, signal);
-      await writeCanvasInfo(files, id, { nodeCount: 0, edgeCount: 0 });
-    } catch (error) {
-      await files.remove(`${folder}/${name}`, true).catch(() => {});
-      throw error;
-    }
-    return { id, name, flow, diskText };
-  }
-  const id = `${folder ? folder + "/" : ""}${name}.json`;
-  await files.write(id, diskText, true, signal);
-  return { id, name, flow, diskText };
-}
-
-async function listCanvases(directory: string): Promise<Canvas[]> {
-  const files = useWorkspaceFiles(directory);
-  const { folder, folderCanvas, recursive } = await canvasLayout(directory);
-  const entries = await listCanvasEntries(files, folder, recursive);
-  const loaded = await Promise.all(entries.map(async entry => {
-    if (folderCanvas && entry.type === "directory") {
-      const id = `${folder}/${entry.name}/${canvasContentName}`;
-      if (!await isCanvasFile(files, id)) return null;
-      return { id, name: entry.name };
-    }
-    if (entry.type !== "file" || !/\.json$/i.test(entry.name)) return null;
-    if (!await isCanvasFile(files, entry.path)) return null;
-    return { id: entry.path, name: entry.name.slice(0, -5) };
-  }));
-  return loaded.filter((canvas): canvas is Canvas => canvas !== null).sort((left, right) => left.name.localeCompare(right.name, "zh-CN", { numeric: true }));
-}
-
-async function addCanvas(name?: string, signal?: AbortSignal): Promise<string> {
-  if (props.independentCanvas) throw new Error("请从首页或画布仓库新建独立画布");
-  const directory = getCanvasDirectory(signal);
-  busy.value = true;
-  try {
-    const canvas = await createCanvasFile(directory, name, signal);
-    checkCanvasDirectory(directory);
-    canvases.value = [...canvases.value, canvas];
-    signal?.throwIfAborted();
-    await applyCanvas(canvas.id, directory, signal);
-    canvasListVisible.value = false;
-    return canvas.id;
-  } finally {
-    if (props.directory === directory) busy.value = false;
-  }
-}
-
 async function handleAddCanvas() {
   if (busy.value || editingId.value !== null || !props.directory) return;
   const directory = props.directory;
+  busy.value = true;
   try {
-    await addCanvas();
+    await props.flushSave();
+    checkCanvasDirectory(directory);
+    const canvas = await createIndependentCanvas();
+    checkCanvasDirectory(directory);
+    await router.push({ path: "/workspace", query: { canvasId: canvas.canvasId } });
   } catch (err) {
     if (props.directory === directory) ElMessage.error(errorMessage(err, "新增画布失败"));
   } finally {
@@ -448,9 +336,9 @@ async function handleAddCanvas() {
   }
 }
 
-async function editCanvas(canvas: { id: string; name: string }) {
+async function editCanvas(canvas: IndependentCanvas) {
   if (busy.value || editingId.value !== null) return;
-  editingId.value = canvas.id;
+  editingId.value = canvas.canvasId;
   canvasName.value = canvas.name;
   renameError.value = "";
   await nextTick();
@@ -458,72 +346,29 @@ async function editCanvas(canvas: { id: string; name: string }) {
   nameInputs.value[0]?.select();
 }
 
-async function finishEdit() {
-  if (busy.value) return;
+function finishEdit() {
   editingId.value = null;
   renameError.value = "";
-  const createdId = newCanvasId.value;
-  newCanvasId.value = null;
-  if (createdId) await handleSwitchCanvas(createdId);
-}
-
-function normalizeCanvasName(name: string) {
-  name = name.trim();
-  if (!validCanvasName(name)) {
-    throw new Error("画布名称不是有效文件名");
-  }
-  return name;
 }
 
 async function renameCanvasFile(id: string, name: string, directory: string, signal?: AbortSignal) {
   checkCanvasDirectory(directory, signal);
-  const canvas = canvases.value.find(item => item.id === id);
+  const canvas = canvases.value.find(item => item.canvasId === id);
   if (!canvas) throw new Error("画布不存在，请重新获取画布列表");
-  const independent = props.independentCanvas;
-  if (independent) {
-    await props.flushSave(async () => {
-      checkCanvasDirectory(directory, signal);
-      const updated = await renameIndependentCanvas(independent, name.trim());
-      checkCanvasDirectory(directory, signal);
-      if (workspaceStore.independentCanvas?.canvasId === updated.canvasId) workspaceStore.setIndependentCanvas(updated);
-      canvas.name = updated.name;
-      canvases.value = [...canvases.value];
-    });
-    return;
-  }
-  name = normalizeCanvasName(name);
-  if (name === canvas.name) return;
+  if (name.trim() === canvas.name) return;
   await props.flushSave(async () => {
     checkCanvasDirectory(directory, signal);
-    // v4 文件夹画布重命名整个文件夹并同步信息文件；平铺画布改名 JSON 文件。
-    const folderRename = isFolderCanvasId(id) && (await canvasLayout(directory)).folderCanvas;
-    checkCanvasDirectory(directory, signal);
-    const target = folderRename
-      ? `${canvasFolderOf(id).replace(/[^/]+$/, name)}/${canvasContentName}`
-      : id.replace(/[^/]+$/, `${name}.json`);
-    const files = useWorkspaceFiles(directory);
-    await files.rename(folderRename ? canvasFolderOf(id) : id, folderRename ? canvasFolderOf(target) : target);
-    checkCanvasDirectory(directory);
-    // 文件已改名时先更新保存路径，再响应取消，避免自动保存重新创建旧文件。
-    if (activeCanvasId.value === id) activeCanvasId.value = target;
-    if (newCanvasId.value === id) newCanvasId.value = target;
-    if (editingId.value === id) editingId.value = target;
-    if (folderRename) {
-      const info = await readCanvasInfo(files, target).catch(() => null);
-      if (info) await files.writeJson(`${canvasFolderOf(target)}/${canvasInfoName}`, { ...info, canvasId: target, name, updatedAt: Date.now() });
-    }
-    Object.assign(canvas, { id: target, name });
-    canvases.value = [...canvases.value];
-    signal?.throwIfAborted();
+    const updated = await renameIndependentCanvas(canvas, name.trim());
+    if (workspaceStore.independentCanvas?.canvasId === updated.canvasId) workspaceStore.setIndependentCanvas(updated);
+    canvases.value = canvases.value.map(item => item.canvasId === id ? updated : item);
   });
-  checkCanvasDirectory(directory, signal);
 }
 
 async function renameCanvas(canvasId: string, name: string, signal?: AbortSignal) {
   const directory = getCanvasDirectory(signal);
   busy.value = true;
   try {
-    await renameCanvasFile(canvasId, name, directory, signal);
+    await renameCanvasFile(canvasId === canvasContentName ? currentCanvasId.value ?? "" : canvasId, name, directory, signal);
   } finally {
     if (props.directory === directory) busy.value = false;
   }
@@ -534,9 +379,9 @@ async function saveCanvas(event?: Event) {
   const id = editingId.value;
   if (busy.value || !props.directory || id === null) return;
   const directory = props.directory;
-  const canvas = canvases.value.find(item => item.id === id);
+  const canvas = canvases.value.find(item => item.canvasId === id);
   if (!canvasName.value.trim() || canvasName.value.trim() === canvas?.name) {
-    await finishEdit();
+    finishEdit();
     return;
   }
   busy.value = true;
@@ -544,7 +389,7 @@ async function saveCanvas(event?: Event) {
   try {
     await renameCanvasFile(id, canvasName.value, directory);
     busy.value = false;
-    await finishEdit();
+    finishEdit();
   } catch (err) {
     if (props.directory === directory) {
       renameError.value = errorMessage(err, "重命名画布失败");
@@ -555,19 +400,19 @@ async function saveCanvas(event?: Event) {
   }
 }
 
-defineExpose({ getCanvases, addCanvas, switchCanvas, renameCanvas, reloadSavedCanvas, loadError,
+defineExpose({ getCanvases, switchCanvas, renameCanvas, reloadSavedCanvas, loadError,
   rememberSavedText(id: string, text: string) {
-    const canvas = canvases.value.find(item => item.id === id);
-    if (canvas) canvas.diskText = text;
+    if (boundCanvas.value?.id === id) boundCanvas.value.diskText = text;
   },
-  async openOverview(id = activeCanvasId.value) {
-    if (!canvases.value.some(canvas => canvas.id === id)) throw new Error("画布不存在");
+  async openOverview(id = currentCanvasId.value) {
+    await refreshCanvases();
+    if (!id || !canvases.value.some(canvas => canvas.canvasId === id)) throw new Error("画布不存在");
     overviewVisible.value = true;
     canvasListVisible.value = true;
     void nextTick(() => pickerBack.value?.focus());
     await previewCanvas(id);
     if (previewError.value) throw new Error(previewError.value);
-    return { visible: canvasListVisible.value && overviewVisible.value, canvasId: activeCanvasId.value, previewId: previewId.value, nodes: previewDocument.value?.nodes.length, edges: previewDocument.value?.edges.length };
+    return { visible: canvasListVisible.value && overviewVisible.value, canvasId: currentCanvasId.value, previewId: previewId.value, nodes: previewDocument.value?.nodes.length, edges: previewDocument.value?.edges.length };
   },
 });
 </script>
@@ -684,9 +529,6 @@ defineExpose({ getCanvases, addCanvas, switchCanvas, renameCanvas, reloadSavedCa
       margin-right: 4px;
 
       .iconButton:not(:disabled) { color: var(--el-text-color-secondary); }
-      .deleteButton:not(:disabled) {
-        &:hover, &:focus-visible { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }
-      }
     }
   }
 
@@ -734,19 +576,6 @@ defineExpose({ getCanvases, addCanvas, switchCanvas, renameCanvas, reloadSavedCa
   border-radius: var(--canvasHeaderRadius, 14px);
   background: var(--canvasHeaderSurface, var(--el-bg-color-overlay));
   color: var(--el-text-color-regular);
-
-  .workspaceName {
-    min-width: 0;
-    max-width: 180px;
-    padding: 0 9px 0 2px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: 13px;
-    font-weight: 500;
-  }
-
-  .nameDivider { flex: 0 0 1px; height: 16px; margin: 0 3px; background: var(--el-border-color); }
 
   .canvasTrigger {
     display: flex;

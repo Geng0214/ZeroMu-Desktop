@@ -9,7 +9,8 @@ export const controlStateSchema = z.object({
   directory: z.string().max(4096).nullable(),
   canvasId: z.string().max(256).nullable(),
   panel: z.string().max(32),
-  projectList: z.array(z.object({ directory: z.string().max(4096), name: z.string().max(256), lastOpenedAt: z.number() })).max(1000),
+  workspace: z.object({ directory: z.string().max(4096), name: z.string().max(256), workspaceId: z.string().max(256) }).nullable(),
+  canvasPath: z.string().max(256).optional(),
   tools: z.array(z.object({
     nodeId: z.string().max(256), name: z.templateLiteral(["node:", z.string()]), nodeLabel: z.string().max(200).optional(),
     description: z.string().max(4000), parameters: z.record(z.string(), z.json()),
@@ -79,7 +80,7 @@ export async function assertFileNotOpen(directory: string, path: string) {
   const target = (await resolveWorkspacePath(directory, relative(directory, resolve(directory, path)), true)).path;
   for (const { state } of listConnections()) {
     if (state.directory !== directory) continue;
-    const openPaths = [state.canvasId];
+    const openPaths = [state.canvasPath ?? state.canvasId];
     for (const file of openPaths) {
       if (!file) continue;
       const opened = (await resolveWorkspacePath(directory, relative(directory, resolve(directory, file)), true)).path;
@@ -101,7 +102,7 @@ export function getConnection(id?: string, directory?: string) {
 
 export function connectControl(id: string, response: Response) {
   if (connections.has(id)) throw Object.assign(new Error("控制连接已存在"), { status: 409 });
-  const connection: Connection = { id, response, revision: 0, state: { directory: null, canvasId: null, panel: "home", projectList: [], tools: [] } };
+  const connection: Connection = { id, response, revision: 0, state: { directory: null, canvasId: null, panel: "home", workspace: null, tools: [] } };
   response.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
   response.flushHeaders();
   connections.set(id, connection);

@@ -77,7 +77,7 @@ const name = computed(() => {
 });
 const sessionFile = computed(() => selectedConversation.value?.file);
 const workspaceStore = useWorkspaceStore();
-const directory = computed(() => workspaceStore.project?.directory);
+const directory = computed(() => workspaceStore.activeDirectory);
 const nodeToolsVisible = ref(false);
 const automationVisible = ref(false);
 const automationTimer = ref(false);
@@ -268,7 +268,7 @@ async function showAutomationResult(file: string) {
 }
 
 async function loadHistory(openLatest = false) {
-  const directory = workspaceStore.project?.directory;
+  const directory = workspaceStore.activeDirectory;
   if (!directory || loading.value || historyLoading.value) return;
   const currentRequest = ++requestId;
   historyLoading.value = true;
@@ -299,7 +299,7 @@ async function loadHistory(openLatest = false) {
 }
 
 async function selectConversation(file: string) {
-  const directory = workspaceStore.project?.directory;
+  const directory = workspaceStore.activeDirectory;
   if (!directory || loading.value || historyLoading.value || file === sessionFile.value) return;
   const existing = conversations.value.find(item => item.file === file);
   if (existing) {
@@ -321,7 +321,7 @@ async function selectConversation(file: string) {
 }
 
 async function renameConversation(file: string, value: string) {
-  const directory = workspaceStore.project?.directory;
+  const directory = workspaceStore.activeDirectory;
   const item = history.value.find(item => item.file === file);
   const nextName = value.trim();
   if (!directory || loading.value || historyLoading.value || (!item && file !== sessionFile.value)) return;
@@ -348,7 +348,7 @@ async function renameConversation(file: string, value: string) {
 }
 
 async function removeConversation(file: string) {
-  const directory = workspaceStore.project?.directory;
+  const directory = workspaceStore.activeDirectory;
   if (!directory || loading.value || historyLoading.value || history.value.length <= 1 || !history.value.some(item => item.file === file)) return;
   if (!/^[\w-]+\.jsonl$/.test(file)) return ElMessage.error("对话文件名无效");
   // 按钮写的是“移除”，实际会连对话文件一起删掉；单次点击就永久删除提示词与整理结果，先要一次确认。
@@ -357,7 +357,7 @@ async function removeConversation(file: string) {
   const confirmed = await confirmDestructiveAction("删除历史对话", `将删除“${name}”及对话文件 ${file}，其中的提示词与整理结果无法找回。`, "删除对话");
   if (!confirmed) return;
   // 确认框可以挂起任意久：期间可能切换工作空间或刷新列表，动手前重新核对目标还在原处。
-  if (requestId !== confirmationRequest || workspaceStore.project?.directory !== directory || !history.value.some(entry => entry.file === file)) return;
+  if (requestId !== confirmationRequest || workspaceStore.activeDirectory !== directory || !history.value.some(entry => entry.file === file)) return;
   const currentRequest = ++requestId;
   loading.value = true;
   try {

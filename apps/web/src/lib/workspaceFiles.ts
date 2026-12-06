@@ -31,7 +31,7 @@ function invalidateUrls(directory: string, path: string) {
 export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | undefined>, independentCanvasId?: string) {
   const workspace = directory === undefined ? useWorkspaceStore() : undefined;
   function getDirectory() {
-    const path = directory === undefined ? workspace?.project?.directory : toValue(directory);
+    const path = directory === undefined ? workspace?.activeDirectory : toValue(directory);
     if (!path) throw new Error("请先选择工作目录");
     return path;
   }

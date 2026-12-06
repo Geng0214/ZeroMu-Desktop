@@ -1,5 +1,5 @@
 <template>
-  <div class="canvasPreview">
+  <div class="canvasPreview" :style="{ '--previewWireScale': wireScale }">
     <vue-flow
       :id="previewId"
       :nodes="previewNodes"
@@ -32,13 +32,18 @@
 
 <script setup lang="ts">
 import { computed, useId } from "vue";
-import { Handle, Position, VueFlow } from "@vue-flow/core";
+import { Handle, Position, useVueFlow, VueFlow } from "@vue-flow/core";
 import { Background, BackgroundVariant } from "@vue-flow/background";
 import { MiniMap } from "@vue-flow/minimap";
 import type { CanvasDocument } from "./canvasTransfer";
+import "@vue-flow/core/dist/style.css";
+import "@vue-flow/core/dist/theme-default.css";
+import "@vue-flow/minimap/dist/style.css";
 
 const props = defineProps<{ canvasDocument: CanvasDocument }>();
 const previewId = useId();
+const { viewport } = useVueFlow(previewId);
+const wireScale = computed(() => 1 / viewport.value.zoom);
 const previewNodes = computed(() => props.canvasDocument.nodes.map(node => {
   const data = node.data && typeof node.data === "object" && !Array.isArray(node.data) ? node.data as Record<string, unknown> : {};
   const typeLabel = (node.type ?? "node").replace(/^remote-/, "").replace(/Node$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
@@ -70,6 +75,13 @@ const previewEdges = computed(() => props.canvasDocument.edges.map(edge => ({
   border-radius: 8px;
   background: var(--el-bg-color-page);
 
+  html:not(.dark) & {
+    :deep(.vue-flow__edge-path) {
+      stroke: var(--canvasWireColor);
+      stroke-width: calc(1.8px * var(--previewWireScale));
+    }
+  }
+
   .previewNode {
     position: relative;
     display: flex;
@@ -80,9 +92,9 @@ const previewEdges = computed(() => props.canvasDocument.edges.map(edge => ({
     gap: 6px;
     padding: 11px 14px;
     overflow-wrap: anywhere;
-    border: 1px solid var(--el-border-color);
+    border: 1px solid var(--ui-canvas-node-border, var(--el-border-color));
     border-radius: 9px;
-    background: var(--el-bg-color-overlay);
+    background: var(--ui-canvas-node-surface, var(--el-bg-color-overlay));
     box-shadow: 0 4px 14px rgb(0 0 0 / 10%);
 
     .nodeType {
@@ -102,7 +114,7 @@ const previewEdges = computed(() => props.canvasDocument.edges.map(edge => ({
       width: 7px;
       height: 7px;
       border: 1px solid var(--el-bg-color-overlay);
-      background: var(--el-color-primary);
+      background: var(--ui-canvas-port-color, var(--el-color-primary));
     }
   }
 

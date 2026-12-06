@@ -15,8 +15,8 @@ import { validateModelCapabilities } from "@/utils/media/capabilities";
 import { assertProductionWrite, readProject } from "@/utils/production/format";
 import { verifyTransferFile } from "@/utils/production/transfer";
 
-const maxMediaSize = 100 * 1024 * 1024;
-const mediaExtensions: Record<string, string> = {
+export const maxMediaSize = 100 * 1024 * 1024;
+export const mediaExtensions: Record<string, string> = {
   "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
   "image/avif": "avif", "image/bmp": "bmp", "image/tiff": "tiff",
   "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/ogg": "ogv",

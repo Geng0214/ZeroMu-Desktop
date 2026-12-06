@@ -106,7 +106,7 @@ const pps = ref(60); const autoFit = ref(true);
 const timelineScroll = ref<HTMLElement>(); const trackSurface = ref<HTMLElement>();
 const playing = ref(false); const autoResume = ref(false);
 const dragState = ref<{ kind: DragKind; index: number; dx: number }>(); let dragSession: DragSession | undefined; let scrubbing = false;
-const active = computed(() => store.visible && store.panel === "edit");
+const active = computed(() => store.visible);
 const rendering = computed(() => exports.value.some(record => record.status === "pending"));
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== saved.value);
 const sequenceExports = computed(() => exports.value.filter(record => record.edit.sequenceId === sequenceId.value).toReversed());
@@ -363,8 +363,6 @@ async function start(event?: MouseEvent) {
   catch (cause) { if (directory === store.directory) error.value = productionError(cause); }
   finally { starting.value = false; await restoreKeyboardFocus(trigger, directory); }
 }
-const canExport = computed(() => !dirty.value && !!draft.value?.clips.length && !saving.value && !starting.value && !rendering.value);
-function startExport() { return start(); }
 async function poll() {
   clearTimeout(timer); const directory = store.directory; if (!active.value || !directory) return;
   try { const { data } = await axios.get<{ data: typeof exports.value }>("/api/production/exports/list", { params: { directory }, headers }); if (directory !== store.directory || !active.value) return; const changed = JSON.stringify(exports.value.map(record => [record.exportId, record.status])) !== JSON.stringify(data.data.map(record => [record.exportId, record.status])); exports.value = data.data; if (changed) await store.load(); }
@@ -383,7 +381,6 @@ watch(() => store.editSequenceId, value => { if (value && value !== sequenceId.v
 watch(active, value => { if (value) { if (store.editSequenceId && !dirty.value && sequences.value.some(sequence => sequence.sequenceId === store.editSequenceId)) sequenceId.value = store.editSequenceId; if (!sequences.value.some(sequence => sequence.sequenceId === sequenceId.value)) sequenceId.value = sequences.value[0]?.sequenceId || ""; else if (!context.value) void load(); else void poll(); } else { clearTimeout(timer); endDrag(); } }, { immediate: true });
 watch(sequences, () => { if (active.value && !sequenceId.value) sequenceId.value = sequences.value[0]?.sequenceId || ""; });
 onScopeDispose(() => { ++epoch; reader?.abort(); clearTimeout(timer); endDrag(); });
-defineExpose({ startExport, canExport, exporting: rendering });
 </script>
 
 <style scoped lang="scss">

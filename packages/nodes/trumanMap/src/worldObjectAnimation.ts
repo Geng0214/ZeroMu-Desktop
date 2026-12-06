@@ -1,5 +1,6 @@
 import { Euler, Group, MathUtils, Matrix4, Mesh, Quaternion, Vector3 } from "three";
 import type { Object3D, Scene } from "three";
+import { mannequinJoints } from "@toonflow/nodes-scaffold/legacyPrevisDocument";
 import { getPerformanceClipDuration, getPerformanceClipSourceTime, getPerformanceClips, type PerformanceClip } from "./performanceClips";
 import type { PerformanceTrack } from "./performanceDocument";
 import type { SceneDocument } from "./sceneDocument";
@@ -9,9 +10,10 @@ import { createCollisionShape, transformCollisionShape } from "./sceneCollision"
 import { createLifeObject, type LifeAction, type LifeVisual, type LifeVisualSnapshot } from "./lifeObjectVisual";
 
 type ObjectTransform = { position: number[]; quaternion: number[]; scale: number[] };
+type LegacyJointPose = [string, number[]][];
 type ContactAttempt = { time: number; distance: number; bonePosition: number[]; nearestPoint: number[] };
-type ObjectRecord = { capsule?: boolean; id: string; track: PerformanceTrack; source: Object3D; base: ObjectTransform; signature: string; applied: boolean; terminal: string; attached: boolean; ready: boolean; error?: string; effectError?: string; poseError?: string; visual?: LifeVisual; visualBase?: LifeVisualSnapshot; poseKey?: string; poseTime?: number; scheduledAt?: number; scheduleStartAt?: number };
-export type WorldObjectSnapshot = { starts: [string, number][]; objects: { id: string; transform: ObjectTransform; applied: boolean; terminal: string; attached: boolean; ready?: boolean; scheduledAt?: number; error?: string; visual?: LifeVisualSnapshot; poseKey?: string; poseTime?: number }[]; playing: boolean; contactSignature?: string; contacts?: [string, ContactAttempt][]; attempts?: [string, { first: ContactAttempt; last: ContactAttempt }][] };
+type ObjectRecord = { capsule?: boolean; id: string; track: PerformanceTrack; source: Object3D; base: ObjectTransform; signature: string; applied: boolean; terminal: string; attached: boolean; ready: boolean; error?: string; effectError?: string; poseError?: string; visual?: LifeVisual; visualBase?: LifeVisualSnapshot; legacyJoints?: Map<string, { object: Object3D; rest: number[] }>; poseKey?: string; poseTime?: number; scheduledAt?: number; scheduleStartAt?: number };
+export type WorldObjectSnapshot = { starts: [string, number][]; objects: { id: string; transform: ObjectTransform; applied: boolean; terminal: string; attached: boolean; ready?: boolean; scheduledAt?: number; error?: string; visual?: LifeVisualSnapshot; legacyJointPose?: LegacyJointPose; poseKey?: string; poseTime?: number }[]; playing: boolean; contactSignature?: string; contacts?: [string, ContactAttempt][]; attempts?: [string, { first: ContactAttempt; last: ContactAttempt }][] };
 
 function readTransform(source: Object3D): ObjectTransform { return { position: source.position.toArray(), quaternion: source.quaternion.toArray(), scale: source.scale.toArray() }; }
 function writeTransform(source: Object3D, value: ObjectTransform) {
@@ -41,6 +43,7 @@ export function createWorldObjectAnimation(scene: Scene) {
   const pivot = new Vector3();
 
   function restorePose(record: ObjectRecord, value = record.visualBase) {
+    for (const { object, rest } of record.legacyJoints?.values() ?? []) object.quaternion.fromArray(rest);
     if (!record.visual || !value) return;
     const root = readTransform(record.source);
     record.visual.restore(value);
@@ -78,6 +81,7 @@ export function createWorldObjectAnimation(scene: Scene) {
       if (!selected.has(id) || record.source !== models.get(id) || signature !== record.signature) {
         // viewport已按新接受态及height校正同一个root；不能先用旧运行base覆盖它。
         if (record.applied && (record.source !== models.get(id) || signature === record.signature)) writeTransform(record.source, record.base);
+        if (record.legacyJoints) restorePose(record);
         const root = readTransform(record.source);
         record.visual?.dispose();
         writeTransform(record.source, root);
@@ -96,6 +100,10 @@ export function createWorldObjectAnimation(scene: Scene) {
       }
       else {
         record = { id, track, source, base: readTransform(source), signature: JSON.stringify([object.position, object.rotation, object.scale, object.height, object.asset, source.children.map(child => child.uuid)]), applied: false, terminal: "", attached: false, ready: false };
+        if (object.asset.legacyShape?.type === "mannequin") record.legacyJoints = new Map(mannequinJoints.flatMap(joint => {
+          const part = source.getObjectByName(joint);
+          return part ? [[joint, { object: part, rest: part.quaternion.toArray() }]] as const : [];
+        }));
         records.set(id, record);
       }
       // 胶囊人也有头、身子、腿三段关节：直接控制时同样借一个外观，做骨骼动作、走位时摆腿。
@@ -177,6 +185,11 @@ export function createWorldObjectAnimation(scene: Scene) {
     const to = at(next, "rotation", [0, 0, 0]);
     quaternion.setFromEuler(euler.set(...from.map(MathUtils.degToRad) as [number, number, number], "XYZ"));
     quaternion.slerp(new Quaternion().setFromEuler(euler.set(...to.map(MathUtils.degToRad) as [number, number, number], "XYZ")), alpha);
+    if (clip.absolute) {
+      record.source.position.copy(position); record.source.quaternion.copy(quaternion); record.source.scale.copy(scale);
+      record.source.updateWorldMatrix(true, true);
+      return;
+    }
     base.compose(new Vector3().fromArray(record.base.position), new Quaternion().fromArray(record.base.quaternion), new Vector3().fromArray(record.base.scale));
     pivot.fromArray(clip.pivot ?? [0, 0, 0]);
     matrix.copy(base).multiply(new Matrix4().makeTranslation(pivot.x, pivot.y, pivot.z));
@@ -282,17 +295,35 @@ export function createWorldObjectAnimation(scene: Scene) {
       if (record.capsule && record.visual) { const speed = transformSpeed(record, time); record.visual.animate(time, speed, speed > 0.02 ? "walk" : "idle"); if (speed > 0.02) animating = true; }
       return;
     }
+    const { clip, start } = selected;
+    const sourceTime = getPerformanceClipSourceTime(clip, time - start);
+    const key = clipKey(record.track.id, clip.id) + ":" + start;
+    if (record.poseKey === key && record.poseTime === sourceTime) return;
+    if (clip.legacyJoints) {
+      restorePose(record);
+      record.poseError = undefined;
+      for (const { joint, keyframes } of clip.legacyJoints) {
+        const part = record.legacyJoints?.get(joint)?.object;
+        if (!part) { record.poseError = "找不到原人偶的关节：" + joint; continue; }
+        let index = 1;
+        while (index < keyframes.length - 1 && keyframes[index]!.time < sourceTime) index++;
+        const before = keyframes[index - 1]!, after = keyframes[index]!;
+        const amount = MathUtils.clamp((sourceTime - before.time) / (after.time - before.time), 0, 1);
+        const from = quaternion.setFromEuler(euler.set(MathUtils.degToRad(before.rotation[0]), MathUtils.degToRad(before.rotation[1]), MathUtils.degToRad(before.rotation[2]), "XYZ"));
+        const to = new Quaternion().setFromEuler(euler.set(MathUtils.degToRad(after.rotation[0]), MathUtils.degToRad(after.rotation[1]), MathUtils.degToRad(after.rotation[2]), "XYZ"));
+        part.quaternion.slerpQuaternions(from, to, amount);
+      }
+      record.source.updateWorldMatrix(true, true);
+      record.poseKey = key; record.poseTime = sourceTime; animating = true;
+      return;
+    }
     // 胶囊人身上只记时间的说话、站着片段：没有可播的动作，跳过、不算错误。
-    if ((!record.visual || !record.visualBase) && !selected.clip.animation && !selected.clip.motion) {
+    if ((!record.visual || !record.visualBase) && !clip.animation && !clip.motion) {
       if (record.poseKey) { restorePose(record); animating = true; }
       record.poseKey = undefined; record.poseTime = undefined; record.poseError = undefined;
       return;
     }
     if (!record.visual || !record.visualBase) { record.poseError = "直接控制的姿态片段需要场景中的完整骨骼人物模型。"; return; }
-    const { clip, start } = selected;
-    const sourceTime = getPerformanceClipSourceTime(clip, time - start);
-    const key = clipKey(record.track.id, clip.id) + ":" + start;
-    if (record.poseKey === key && record.poseTime === sourceTime) return;
     const root = readTransform(record.source);
     try {
       // ACT: 根变换由transform/attach独占；骨骼从借用时的基态绝对采样，跳时不依赖上一帧。
@@ -385,7 +416,7 @@ export function createWorldObjectAnimation(scene: Scene) {
     return navigationChanged;
   }
   function snapshot(): WorldObjectSnapshot {
-    return { playing, starts: [...starts], contactSignature, contacts: structuredClone([...contacts]), attempts: structuredClone([...attempts]), objects: [...records].map(([id, record]) => ({ id, transform: readTransform(record.source), applied: record.applied, terminal: record.terminal, attached: record.attached, ready: record.ready, scheduledAt: record.scheduledAt, error: record.error, visual: record.visual?.snapshot(), poseKey: record.poseKey, poseTime: record.poseTime })) };
+    return { playing, starts: [...starts], contactSignature, contacts: structuredClone([...contacts]), attempts: structuredClone([...attempts]), objects: [...records].map(([id, record]) => ({ id, transform: readTransform(record.source), applied: record.applied, terminal: record.terminal, attached: record.attached, ready: record.ready, scheduledAt: record.scheduledAt, error: record.error, visual: record.visual?.snapshot(), legacyJointPose: record.legacyJoints && [...record.legacyJoints].map(([joint, binding]) => [joint, binding.object.quaternion.toArray()]), poseKey: record.poseKey, poseTime: record.poseTime })) };
   }
   function restore(value: WorldObjectSnapshot) {
     if (value.contactSignature !== contactSignature) return false;
@@ -402,6 +433,7 @@ export function createWorldObjectAnimation(scene: Scene) {
       if (!record) continue;
       writeTransform(record.source, saved.transform); record.applied = saved.applied; record.terminal = saved.terminal; record.attached = saved.attached; record.ready = saved.ready ?? value.playing; record.scheduledAt = saved.scheduledAt; record.error = saved.error;
       restorePose(record, saved.visual ?? record.visualBase);
+      for (const [joint, rotation] of saved.legacyJointPose ?? []) record.legacyJoints?.get(joint)?.object.quaternion.fromArray(rotation);
       record.poseKey = saved.poseKey; record.poseTime = saved.poseTime;
     }
     return true;

@@ -155,6 +155,15 @@ defineExpose({ clear });
   .invalid {
     stroke: var(--el-color-danger);
   }
+
+  html:not(.dark) & {
+    .vue-flow__connection-path {
+      stroke: var(--canvasWireActive);
+      stroke-width: 2.2px;
+
+      &.invalid { stroke: var(--canvasWireInvalid); }
+    }
+  }
 }
 
 .selectionHandle {

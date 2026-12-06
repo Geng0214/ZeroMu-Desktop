@@ -30,14 +30,10 @@
         </template>
         <template #footer>
           <span v-if="!ai.canGenerate" class="generationUnavailable" role="status">隔离试运行暂未开放生成。</span>
-          <el-select v-model="model" class="modelSelect" filterable :loading="modelsLoading" :disabled="generating" placeholder="选择模型" aria-label="生成模型" noDataText="请先在设置中添加模型" placement="top-start" @visible-change="visible => visible && loadModels()">
-            <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
-            <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-              <el-option v-for="item in provider.models" :key="item.modelId" :label="item.label" :value="JSON.stringify([item.providerId, item.modelId])">
-                <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
-              </el-option>
-            </el-option-group>
-          </el-select>
+          <modelPicker v-model="model" v-model:reasoningEffort="thinkingLevel" class="modelSelect" :models="models"
+            :reasoningLevels="supportedThinkingLevels" :loading="modelsLoading" :disabled="generating" @open="loadModels">
+            <template #empty>请先在设置中添加模型</template>
+          </modelPicker>
           <el-button class="sendButton" :icon="IconArrowUp" :loading="generating" :disabled="!ai.canGenerate || !outputs.text.value.trim() || !selectedModel || generating || !textReady || !!referenceHint" :title="ai.canGenerate ? '生成文本（会替换当前内容）' : '隔离试运行暂未开放生成'" aria-label="生成文本，将替换当前内容" @click="generateText" />
         </template>
       </nodeComposer>
@@ -46,12 +42,13 @@
 </template>
 
 <script setup lang="ts">
-import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
+import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
+import { resolveReasoningLevel, useModelReasoningPreferences } from "@toonflow/nodes-scaffold/nodeAi";
 import { textNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { ElButton, ElInput, ElSelect, ElOption, ElOptionGroup, ElMessage, ElMessageBox } from "element-plus";
+import { ElButton, ElInput, ElMessage, ElMessageBox } from "element-plus";
 import { IconArrowUp } from "@tabler/icons-vue";
-import { groupNodeModels, nodeSkeleton, nodeComposer, nodeTools, nodeFileDirectory, useNode, useNodeReferences, z, type NodeAiModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
+import { nodeSkeleton, nodeComposer, nodeTools, nodeFileDirectory, useNode, useNodeReferences, z, type NodeAiModel, type NodeAiRequest, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
 
 defineOptions({
@@ -71,13 +68,51 @@ const referenceHint = computed(() => refList.value.some(item => item.dataType ==
   ? "音频已连接；当前文本生成接口暂不支持音频参考，请先转写为文本或移除此引用。" : "");
 // 正文直接在下方创作面板编辑，模型与发送常驻底部，不折叠。
 const hasText = computed(() => !!outputs.value.text.value.trim());
-const data = computed(() => node.data as typeof node.data & { prompt?: string; model?: string; textPath?: string; textSnapshot?: string });
-const model = computed({ get: () => data.value.model ?? "", set: (value: string) => { data.value.model = value; } });
+type ThinkingLevel = NonNullable<NodeAiRequest["thinkingLevel"]>;
+const data = computed(() => node.data as typeof node.data & { prompt?: string; model?: string; thinkingLevel?: ThinkingLevel; textPath?: string; textSnapshot?: string });
 const models = ref<NodeAiModel[]>([]);
 const modelsLoading = ref(false);
 const generating = ref(false);
-const selectedModel = computed(() => models.value.find(item => JSON.stringify([item.providerId, item.modelId]) === model.value));
-const modelGroups = computed(() => groupNodeModels(models.value));
+const reasoningPreferences = useModelReasoningPreferences();
+const modelOptions = computed(() => new Map(models.value.map(item => [JSON.stringify([item.providerId, item.modelId]), item])));
+const preferredModelKey = computed(() => {
+  const choice = reasoningPreferences?.getSelectedModel();
+  return choice ? JSON.stringify([choice.providerId, choice.modelId]) : undefined;
+});
+const model = computed({
+  get: () => {
+    const key = preferredModelKey.value ?? data.value.model;
+    return key && modelOptions.value.has(key) ? key : modelOptions.value.keys().next().value ?? "";
+  },
+  set: (value: string) => {
+    const choice = modelOptions.value.get(value);
+    if (!choice) return;
+    if (reasoningPreferences) {
+      reasoningPreferences.setSelectedModel(choice);
+      return;
+    }
+    if (value === data.value.model) return;
+    data.value.model = value;
+    delete data.value.thinkingLevel;
+  },
+});
+const selectedModel = computed(() => modelOptions.value.get(model.value));
+const supportedThinkingLevels = computed(() => selectedModel.value?.reasoningLevels ?? []);
+const thinkingLevel = computed({
+  get: () => {
+    const choice = selectedModel.value;
+    const saved = choice && reasoningPreferences?.get(choice);
+    const previous = model.value === data.value.model ? data.value.thinkingLevel : undefined;
+    return resolveReasoningLevel(supportedThinkingLevels.value, saved ?? previous) ?? "";
+  },
+  set: (value: string) => {
+    const choice = selectedModel.value;
+    const level = supportedThinkingLevels.value.find(level => level === value);
+    if (!choice || !level) return;
+    if (reasoningPreferences) reasoningPreferences.set(choice, level);
+    else data.value.thinkingLevel = level;
+  },
+});
 const textReady = ref(false);
 const initialOutputs = node.data.outputs ?? {};
 // ACT: 加载期间沿用原内联内容，文件加载成功后才从画布快照排除正文。
@@ -185,16 +220,16 @@ nodeEvent.on("copy", () => {
 });
 
 onMounted(loadModels);
+watch(preferredModelKey, key => {
+  if (key && !modelOptions.value.has(key)) void loadModels();
+});
 
 async function loadModels() {
   if (modelsLoading.value) return;
   modelsLoading.value = true;
   try {
     models.value = await ai.getModels();
-    if (!model.value) {
-      const first = models.value[0];
-      model.value = first ? JSON.stringify([first.providerId, first.modelId]) : "";
-    }
+    if (!reasoningPreferences && !data.value.model && model.value) data.value.model = model.value;
   } catch (error) {
     if (error instanceof Error && error.name !== "AbortError") ElMessage.error(error.message);
   } finally {
@@ -215,7 +250,7 @@ async function generateText() {
     const references = refList.value
       .filter(item => item.value !== undefined && (item.dataType === "STRING" || item.dataType === "IMAGE" || item.dataType === "VIDEO"))
       .map(item => item.dataType === "STRING" ? { dataType: item.dataType, value: item.value } : { dataType: item.dataType, value: { ...item.value } });
-    const input = { providerId: choice.providerId, modelId: choice.modelId, prompt: content, references };
+    const input = { providerId: choice.providerId, modelId: choice.modelId, prompt: content, references, thinkingLevel: thinkingLevel.value || undefined };
     const directory = references.some(item => item.dataType !== "STRING") ? (await textFiles.list()).directory : undefined;
     const result = await ai.generate({
       ...input,
@@ -291,7 +326,7 @@ nodeTools.register({
     .emptyHint {
       margin: 0;
       color: var(--el-text-color-secondary);
-      font-size: 12px;
+      font-size: var(--ui-canvas-node-copy-size, 12px);
       line-height: 1.6;
       text-align: center;
     }

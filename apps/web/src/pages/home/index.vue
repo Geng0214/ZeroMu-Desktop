@@ -1,5 +1,5 @@
 <template>
-  <libraryShell ref="shell" :settingsHandler="openSettings">
+  <libraryShell ref="shell" :settingsHandler="openSettings" :workspaceSwitchDisabled="creatingCanvas || submitting">
     <div class="homePage">
       <div class="homeContent">
         <section class="homeWelcome" aria-labelledby="homeTitle">
@@ -11,13 +11,10 @@
               <div class="composerContext">
                 <input ref="attachmentInput" type="file" accept="image/*,video/*,text/plain" multiple hidden @change="selectAttachments" />
                 <button class="attachmentButton" type="button" aria-label="添加附件" title="添加附件" :disabled="submitting" @click="attachmentInput?.click()"><icon-paperclip :size="18" aria-hidden="true" /></button>
-                <button class="workspaceButton" type="button" :aria-label="`选择工作空间 · ${workspaceName}`" :title="workspaceName" :disabled="submitting || shell?.openingWorkspace" @click="shell?.chooseWorkspace()">
-                  <icon-folder :size="17" aria-hidden="true" /><span>{{ workspaceName }}</span><icon-chevron-down :size="13" aria-hidden="true" />
-                </button>
               </div>
               <div class="composerActions">
-                <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" :disabled="submitting" @openSettings="openSettings('mediaChannel')" />
-                <button class="sendButton" type="submit" aria-label="发送创作描述" title="发送创作描述" :disabled="submitting || (!prompt.trim() && !attachments.length)"><icon-arrow-up :size="19" aria-hidden="true" /></button>
+                <modelPopover ref="modelControl" v-model="selectedModel" syncModelSelection :legacySelection="pendingDraft" :disabled="submitting" @openSettings="openSettings('mediaChannel')" />
+                <button class="sendButton" type="submit" aria-label="发送创作描述" title="发送创作描述" :disabled="submitting || creatingCanvas || shell?.openingWorkspace || (!prompt.trim() && !attachments.length)"><icon-arrow-up :size="19" aria-hidden="true" /></button>
               </div>
             </div>
           </form>
@@ -25,7 +22,7 @@
         <section class="homeShortcuts" aria-labelledby="shortcutTitle">
           <h2 id="shortcutTitle">快捷创作</h2>
           <div class="shortcutList">
-            <button class="shortcut" type="button" :disabled="creatingCanvas || submitting" @click="newCanvas">
+            <button class="shortcut" type="button" :disabled="creatingCanvas || submitting || shell?.openingWorkspace" @click="newCanvas">
               <icon-plus class="shortcutIcon" :size="17" :strokeWidth="1.7" aria-hidden="true" />
               <span>新建画布</span>
             </button>
@@ -43,10 +40,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { nextTick, ref } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import { IconArrowUp, IconChevronDown, IconFileText, IconFolder, IconPaperclip, IconPlus, IconUserSquareRounded, IconVideo } from "@tabler/icons-vue";
+import { IconArrowUp, IconFileText, IconPaperclip, IconPlus, IconUserSquareRounded, IconVideo } from "@tabler/icons-vue";
 import axios from "axios";
 import logoUrl from "@toonflow/assets/zeromuIcon.png";
 import attachmentList from "@/components/agent/attachmentList.vue";
@@ -57,26 +54,23 @@ import libraryShell from "@/components/libraryShell.vue";
 import modelPopover from "@/components/modelPopover.vue";
 import settings from "@/components/settings/index.vue";
 import { modelChoices } from "@/stores/settings";
-import { useWorkspaceStore } from "@/stores/workspace";
 import { createIndependentCanvas } from "@/lib/independentCanvas";
 import homeGenerationActivity from "./homeGenerationActivity.vue";
 
 const router = useRouter();
-const workspace = useWorkspaceStore();
 const shell = ref<InstanceType<typeof libraryShell>>();
 const settingsVisible = ref(false);
 const settingsPanel = ref("ui");
-const pendingDraft = homeAgentDraft.value?.directory === workspace.project?.directory ? homeAgentDraft.value : undefined;
+const pendingDraft = homeAgentDraft.value;
 if (pendingDraft) homeAgentDraft.value = undefined;
 const prompt = ref(pendingDraft?.text ?? "");
 const promptInput = ref<HTMLTextAreaElement>();
 const attachmentInput = ref<HTMLInputElement>();
 const attachments = ref<AgentAttachment[]>(pendingDraft?.attachments ?? []);
 const selectedModel = ref(pendingDraft?.model ?? "");
-const reasoningEffort = ref(pendingDraft?.reasoningEffort || "off");
+const modelControl = ref<InstanceType<typeof modelPopover>>();
 const submitting = ref(false);
 const creatingCanvas = ref(false);
-const workspaceName = computed(() => workspace.project?.name || workspace.workspaceRoot?.name || "选择工作空间");
 const shortcuts = [
   { title: "剧本转分镜", icon: IconFileText, prompt: "把我提供的剧本拆成可拍摄的分镜，逐镜列出景别、画面内容、运镜和建议时长。" },
   { title: "设计角色", icon: IconUserSquareRounded, prompt: "根据我的故事设定设计一个角色，明确外形、服装、性格和能辨认出角色的视觉特征。" },
@@ -86,7 +80,7 @@ const shortcuts = [
 function openSettings(panel = "ui") { settingsPanel.value = panel; settingsVisible.value = true; }
 
 async function newCanvas() {
-  if (creatingCanvas.value || submitting.value) return;
+  if (creatingCanvas.value || submitting.value || shell.value?.openingWorkspace) return;
   creatingCanvas.value = true;
   try {
     const canvas = await createIndependentCanvas();
@@ -139,25 +133,29 @@ function submitWithKeyboard(event: KeyboardEvent) {
 
 async function sendPrompt() {
   const text = prompt.value.trim();
-  if (submitting.value || shell.value?.openingWorkspace || (!text && !attachments.value.length)) return;
+  if (submitting.value || creatingCanvas.value || shell.value?.openingWorkspace || (!text && !attachments.value.length)) return;
   if (!modelChoices.value.length) return openSettings("mediaChannel");
-  if (!modelChoices.value.some(item => item.value === selectedModel.value)) return ElMessage.warning("请先选择模型");
+  const model = modelChoices.value.find(item => item.value === selectedModel.value);
+  if (!model) return ElMessage.warning("请先选择模型");
+  const picker = modelControl.value;
+  if (!picker) return;
   submitting.value = true;
   try {
-    if (!workspace.project) await shell.value?.chooseWorkspace();
-    const directory = workspace.project?.directory;
-    if (!directory || router.currentRoute.value.path !== "/home") return;
-    const draft = { id: crypto.randomUUID(), directory, text, attachments: [...attachments.value], model: selectedModel.value, reasoningEffort: reasoningEffort.value };
+    const thinkingLevel = await picker.getThinkingLevel(model);
+    if (router.currentRoute.value.path !== "/home") return;
+    const canvas = await createIndependentCanvas();
+    if (router.currentRoute.value.path !== "/home") return;
+    const draft = { id: crypto.randomUUID(), directory: canvas.directory, text, attachments: [...attachments.value], model: model.value, reasoningEffort: thinkingLevel };
     homeAgentDraft.value = draft;
     try {
-      const failure = await router.push({ path: "/workspace", query: { homeAgent: draft.id } });
-      if (failure || !router.currentRoute.value.matched.some(record => record.path === "/workspace")) throw new Error("无法打开工作区");
+      const failure = await router.push({ path: "/workspace", query: { canvasId: canvas.canvasId, homeAgent: draft.id } });
+      if (failure || !router.currentRoute.value.matched.some(record => record.path === "/workspace")) throw new Error("无法打开新画布");
     } catch (error) {
       if (homeAgentDraft.value === draft) homeAgentDraft.value = undefined;
       throw error;
     }
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "无法开始创作，请重试");
+    if (!(error instanceof DOMException && error.name === "AbortError")) ElMessage.error(error instanceof Error ? error.message : "无法开始创作，请重试");
   } finally {
     submitting.value = false;
   }
@@ -246,7 +244,7 @@ async function sendPrompt() {
         }
         .composerActions { margin-inline-start: auto; }
 
-        .attachmentButton, .workspaceButton, .sendButton {
+        .attachmentButton, .sendButton {
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -266,15 +264,6 @@ async function sendPrompt() {
         .attachmentButton {
           background: color-mix(in srgb, var(--homeRaised) 84%, transparent);
           &:hover:not(:disabled) { color: var(--homeText); background: var(--homeRaised); }
-        }
-        .workspaceButton {
-          gap: 6px;
-          min-width: 0;
-          padding: 0 8px;
-          border-radius: 8px;
-          font-size: 13px;
-          &:hover:not(:disabled) { color: var(--homeText); background: var(--homeRaised); }
-          span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         }
         .sendButton {
           color: var(--el-color-primary-contrast);

@@ -1,5 +1,6 @@
 import { z } from "@toonflow/nodes-scaffold/runtime";
 import { filmFormats, getCameraShotAt, type FilmFormat } from "./cameraDocument";
+import { legacyAnchorSegmentId } from "./legacyMotion";
 import { createYielder, encodeCanvas } from "./exportBundle";
 import { renderProgramVideos } from "./exportRender";
 import type { SceneAsset } from "./sceneDocument";
@@ -16,8 +17,10 @@ const snapshotSchema = z.object({
 export function readPrevisSnapshot(input: unknown) {
   const snapshot = snapshotSchema.parse(input);
   const scene = parseSceneDocument(snapshot.sceneDocument);
-  const camera = scene.cameras?.find(item => item.id === snapshot.cameraId);
-  const shot = camera && getCameraShotAt(camera, snapshot.time);
+  const source = scene.cameras?.find(item => item.id === snapshot.cameraId);
+  const legacyAnchor = source?.legacyRole === "anchor" && snapshot.segmentId === legacyAnchorSegmentId;
+  const shot = legacyAnchor ? source.shots?.find(item => item.id === snapshot.segmentId) : source && getCameraShotAt(source, snapshot.time);
+  const camera = legacyAnchor && shot ? { ...source, shots: [shot] } : source;
   if (!camera || !shot || shot.id !== snapshot.segmentId || snapshot.start < shot.start || snapshot.end > shot.end
     || snapshot.time < snapshot.start || snapshot.time >= snapshot.end || snapshot.aspect !== (scene.film?.format ?? "16:9")) {
     throw new Error("固定场景的镜头、时间或画幅无效");

@@ -3,7 +3,6 @@
     v-bind="nodeProps"
     v-model:bottomVisible="node.selected"
     :bottomWidth="720">
-    <input ref="fileInput" type="file" accept="video/*" hidden aria-label="选择视频" :disabled="generating || deleting || exporting || uploading || mediaProcessing" @change="replaceOutput" />
     <div v-loading="generating || uploading" class="videoContent nopan" :aria-busy="generating || uploading">
       <div v-if="exporting" class="exportLoading" role="status" aria-label="视频导出中">
         <el-progress type="circle" :percentage="exportProgress" :width="64" :strokeWidth="3" />
@@ -18,12 +17,7 @@
         label="视频"
         @loadedmetadata="resizeVideo" />
       <div v-else-if="outputFile" class="mediaEmpty" role="status"><span class="emptyHint">{{ previewInfo ? '视频文件无法读取，请重新上传' : '正在加载视频…' }}</span></div>
-      <div v-else class="mediaEmpty">
-        <el-button class="uploadButton nodrag" text :disabled="generating || deleting || exporting || uploading || mediaProcessing" aria-label="上传视频" @dblclick.stop @click.stop="fileInput?.click()">
-          <span class="uploadPrompt"><icon-upload :size="32" stroke="1.5" aria-hidden="true" /><span>上传视频</span></span>
-        </el-button>
-        <span class="emptyHint">或连接输入生成</span>
-      </div>
+      <mediaInputActions v-else kind="video" :disabled="generating || deleting || exporting || uploading || mediaProcessing" @file="replaceOutput" />
     </div>
     <template #bottom>
       <nodeComposer title="视频创作" :referenceCount="refList.length">
@@ -41,35 +35,20 @@
           <promptInput v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :minHeight="160" placeholder="描述画面、动作与镜头，输入 @ 引用参考" :expandedLayout="expanded" />
         </template>
         <template #footer>
-          <el-select
-            v-model="data.model"
-            class="modelSelect"
-            filterable
-            :loading="modelsLoading"
-            :disabled="generating || deleting || exporting"
-            placeholder="选择模型"
-            aria-label="生成模型"
-            noDataText="请先在设置中添加视频模型"
-            placement="top-start"
-            @visible-change="(visible) => visible && loadModels().catch((error) => showNodeError(error, '模型读取失败'))">
-            <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
-            <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-              <el-option
-                v-for="item in provider.models"
-                :key="item.modelId"
-                :label="item.label"
-                :value="JSON.stringify([item.providerId, item.modelId])">
-                <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
-              </el-option>
-            </el-option-group>
-          </el-select>
-          <videoModeSelect v-model="data.mode" :modes="modeOptions" :disabled="generating || deleting || exporting || !selectedModel" />
+          <modelPicker v-model="model" class="modelSelect" :models="models" :loading="modelsLoading" :disabled="generating || deleting || exporting"
+            @open="loadModels().catch(error => showNodeError(error, '模型读取失败'))">
+            <template #empty>请先在设置中添加视频模型</template>
+          </modelPicker>
+          <videoModeSelect :modelValue="mode" :modes="modeOptions" :disabled="generating || deleting || exporting || !selectedModel" @update:modelValue="data.mode = $event" />
           <span class="footerDivider" aria-hidden="true" />
           <generationSettings
-            v-model:duration="data.duration"
-            v-model:resolution="data.resolution"
-            v-model:ratio="data.ratio"
+            :duration="duration"
+            :resolution="resolution"
+            :ratio="ratio"
             v-model:generateAudio="data.generateAudio"
+            @update:duration="data.duration = $event"
+            @update:resolution="data.resolution = $event"
+            @update:ratio="data.ratio = $event"
             :ratios="ratioOptions"
             :model="selectedModel"
             :disabled="generating || deleting || exporting || !selectedModel" />
@@ -92,13 +71,14 @@
 </template>
 
 <script setup lang="ts">
-import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
+import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
+import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { videoNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
-import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
 import { useVueFlow } from "@vue-flow/core";
-import { ElButton, ElSelect, ElOption, ElOptionGroup, ElLoading, ElProgress } from "element-plus";
-import { IconUpload, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
-import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, groupNodeModels, nodeSkeleton, nodeComposer, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
+import { ElButton, ElLoading, ElProgress } from "element-plus";
+import { IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
+import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import promptInput from "@toonflow/nodes-scaffold/promptInput";
 import videoPlayer from "@toonflow/nodes-scaffold/videoPlayer";
 import mediaActions from "@toonflow/nodes-scaffold/mediaActions";
@@ -136,7 +116,6 @@ const models = ref<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const uploading = ref(false);
 const mediaProcessing = ref(false);
-const fileInput = ref<HTMLInputElement>();
 let disposed = false;
 const deleting = ref(false);
 const exportProgress = computed(() => (node.data as typeof node.data & { exportProgress?: number }).exportProgress);
@@ -148,8 +127,10 @@ let generation: Promise<void> | undefined;
 let modelsRequest: Promise<void> | undefined;
 // ACT: 供应商未声明视频比例范围，沿用界面的通用比例，具体支持范围由供应商校验。
 const ratioOptions = computed(() => selectedModel.value?.videoRatios ?? []);
-const selectedModel = computed(() => models.value.find((item) => JSON.stringify([item.providerId, item.modelId]) === data.value.model));
-const selectedMode = computed(() => selectedModel.value?.mode?.find((item) => JSON.stringify(item) === data.value.mode) as NodeVideoRequest["mode"]);
+const legacyModel = computed({ get: () => data.value.model, set: (value: string) => { data.value.model = value; } });
+const model = useMediaModelSelection("video", models, legacyModel, () => void loadModels().catch(error => showNodeError(error, "模型读取失败")));
+const selectedModel = computed(() => models.value.find(item => JSON.stringify([item.providerId, item.modelId]) === model.value));
+const selectedMode = computed(() => selectedModel.value?.mode?.find(item => JSON.stringify(item) === mode.value) as NodeVideoRequest["mode"]);
 const frameMode = computed(() => ["startEndRequired", "endFrameOptional", "startFrameOptional"].includes(String(selectedMode.value)));
 const mediaCounts = computed(() => ({
   image: refList.value.filter((item) => item.dataType === "IMAGE").length,
@@ -194,26 +175,23 @@ function getResolutions(choice: NodeMediaModel, duration?: number) {
   return [...new Set((choice.durationResolutionMap ?? []).filter((item) => duration === undefined || item.duration.includes(duration)).flatMap((item) => item.resolution))]
     .sort((left, right) => (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity));
 }
-// ACT: 引用改变时只替换不适用的模式；普通媒体优先作为参考，避免自动变成首尾帧。
-watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches]) => {
-  if (modelsLoading.value || !choice || matches.some((item) => JSON.stringify(item) === data.value.mode)) return;
-  const modes = choice.mode ?? [];
-  const mode = matches.find(Array.isArray) ?? matches.find((item) => item === "singleImage")
+// 普通媒体优先作为参考。共享模型变化时计算当前可用配置，保留节点原来选择的参数。
+const mode = computed(() => {
+  const matches = matchingModes.value;
+  if (matches.some(item => JSON.stringify(item) === data.value.mode)) return data.value.mode;
+  const modes = selectedModel.value?.mode ?? [];
+  const fallback = matches.find(Array.isArray) ?? matches.find((item) => item === "singleImage")
     ?? matches.find((item) => item === "endFrameOptional") ?? matches[0]
     ?? modes.find((item) => JSON.stringify(item) === data.value.mode) ?? modes.find(Array.isArray) ?? modes[0];
-  data.value.mode = mode === undefined ? "" : JSON.stringify(mode);
-}, { flush: "sync" });
-// ACT: 参数在节点内归一化，未选中、未挂载底部设置时也可由 Agent 直接生成。
-watch([selectedModel, () => data.value.duration], ([choice]) => {
-  if (modelsLoading.value || !choice) return;
-  const durations = getDurations(choice);
-  if (data.value.duration !== undefined && !durations.includes(data.value.duration)) data.value.duration = undefined;
-  const resolutions = getResolutions(choice, data.value.duration);
-  if (!resolutions.includes(data.value.resolution)) data.value.resolution = "";
-  if (!ratioOptions.value.includes(data.value.ratio)) data.value.ratio = "";
-  if (choice.audio !== "optional") data.value.generateAudio = choice.audio === true;
-}, { flush: "sync" });
-const modelGroups = computed(() => groupNodeModels(models.value));
+  return fallback === undefined ? "" : JSON.stringify(fallback);
+});
+const duration = computed(() => {
+  const value = data.value.duration;
+  return value !== undefined && selectedModel.value && getDurations(selectedModel.value).includes(value) ? value : undefined;
+});
+const resolution = computed(() => selectedModel.value && getResolutions(selectedModel.value, duration.value).includes(data.value.resolution) ? data.value.resolution : "");
+const ratio = computed(() => ratioOptions.value.includes(data.value.ratio) ? data.value.ratio : "");
+const generateAudio = computed(() => selectedModel.value?.audio === "optional" ? data.value.generateAudio : selectedModel.value?.audio);
 const generationPrompt = computed(() =>
   [
     data.value.prompt.trim(),
@@ -232,11 +210,8 @@ onScopeDispose(() => {
   generationController?.abort();
 });
 
-async function replaceOutput(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file || generating.value || deleting.value || exporting.value || uploading.value || mediaProcessing.value || disposed) return;
+async function replaceOutput(file: File) {
+  if (outputFile.value || generating.value || deleting.value || exporting.value || uploading.value || mediaProcessing.value || disposed) return;
   if (!file.type.startsWith("video/")) return void showNodeError("请选择视频文件", "视频替换失败");
   if (!file.size || file.size > 100 * 1024 * 1024) return void showNodeError("视频不能为空且不能超过 100 MB", "视频替换失败");
   uploading.value = true;
@@ -277,10 +252,10 @@ const generationInput = computed<Omit<NodeVideoRequest, "directory">>(() => {
     modelId: choice?.modelId ?? "",
     prompt: appendCameraPrompt(generationPrompt.value, data.value.camera, true),
     mode: selectedMode.value,
-    duration: data.value.duration,
-    resolution: data.value.resolution || undefined,
-    ratio: data.value.ratio || undefined,
-    generateAudio: choice?.audio === "optional" ? data.value.generateAudio : choice?.audio,
+    duration: duration.value,
+    resolution: resolution.value || undefined,
+    ratio: ratio.value || undefined,
+    generateAudio: generateAudio.value,
     outputDirectory: files.nodeDirectory(id),
     images: frameMode.value ? undefined : images,
     firstFrame: frameMode.value && (selectedMode.value !== "startFrameOptional" || images.length > 1) ? images[0] : undefined,
@@ -377,11 +352,11 @@ function getConfig() {
     config: {
       providerId: selectedModel.value?.providerId ?? "",
       modelId: selectedModel.value?.modelId ?? "",
-      duration: data.value.duration,
-      resolution: data.value.resolution,
-      ratio: data.value.ratio,
+      duration: duration.value,
+      resolution: resolution.value,
+      ratio: ratio.value,
       mode: selectedMode.value,
-      generateAudio: data.value.generateAudio,
+      generateAudio: generateAudio.value === true,
       camera: readCameraSettings(data.value.camera),
     },
     models: models.value,
@@ -404,7 +379,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "setConfig",
-  description: "修改此视频生成节点的模型、时长、分辨率、比例、模式或声音；先用 getConfig 查询能力，providerId 与 modelId 必须同时提供；mode 使用返回的原始字符串或数组，须匹配当前引用；不修改提示词、不启动生成",
+  description: "切换视频节点共用的模型，或修改此节点的时长、分辨率、比例、模式或声音；先用 getConfig 查询能力，providerId 与 modelId 必须同时提供；mode 使用返回的原始字符串或数组，须匹配当前引用；不修改提示词、不启动生成",
   parameters: z.strictObject({
     camera: cameraSettingsSchema.optional(),
     providerId: z.string().min(1).optional(),
@@ -426,16 +401,15 @@ nodeTools.register({
     if (!choice) throw new Error("请选择 getConfig 返回的有效视频模型");
     const durations = getDurations(choice);
     if (args.duration !== undefined && !durations.includes(args.duration)) throw new Error(`当前模型不支持时长 ${args.duration}，可选：${durations.join("、")}`);
-    const duration = args.duration ?? (durations.includes(data.value.duration!) ? data.value.duration : undefined);
-    const resolutions = getResolutions(choice, duration);
+    const requestedDuration = args.duration ?? (durations.includes(data.value.duration!) ? data.value.duration : undefined);
+    const resolutions = getResolutions(choice, requestedDuration);
     if (args.resolution && !resolutions.includes(args.resolution)) throw new Error(`当前时长不支持分辨率 ${args.resolution}，可选：${resolutions.join("、")}`);
-    const resolution = args.resolution ?? (resolutions.includes(data.value.resolution) ? data.value.resolution : "");
     if (args.ratio && !choice.videoRatios?.includes(args.ratio)) throw new Error(`当前模型未声明支持比例 ${args.ratio}`);
     if (args.mode !== undefined && !getMatchingModes(choice).some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");
     if (args.generateAudio !== undefined && choice.audio !== "optional" && args.generateAudio !== (choice.audio === true)) throw new Error("当前模型不支持切换声音，请查看 getConfig 返回的 audio 能力");
-    data.value.model = JSON.stringify([choice.providerId, choice.modelId]);
-    data.value.duration = duration;
-    data.value.resolution = resolution;
+    if (args.modelId !== undefined) model.value = JSON.stringify([choice.providerId, choice.modelId]);
+    if (args.duration !== undefined) data.value.duration = args.duration;
+    if (args.resolution !== undefined) data.value.resolution = args.resolution;
     if (args.ratio !== undefined) data.value.ratio = args.ratio;
     if (args.mode !== undefined) data.value.mode = JSON.stringify(args.mode);
     if (args.generateAudio !== undefined) data.value.generateAudio = args.generateAudio;
@@ -477,15 +451,7 @@ nodeTools.register({
   gap: 4px;
   min-height: 0;
   height: 100%;
-  .uploadButton {
-    height: auto;
-    min-height: 76px;
-    padding: 12px 24px;
-    color: var(--el-text-color-regular);
-    &:hover { color: var(--el-color-primary); }
-    .uploadPrompt { display: grid; justify-items: center; gap: 10px; font-size: 13px; }
-  }
-  .emptyHint { color: var(--el-text-color-secondary); font-size: 12px; }
+  .emptyHint { color: var(--el-text-color-secondary); font-size: var(--ui-canvas-node-copy-size, 12px); }
 }
 
 .videoContent {

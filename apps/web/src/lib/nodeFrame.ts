@@ -2,6 +2,7 @@ import * as vueRuntime from "vue";
 import * as vueFlowRuntime from "@vue-flow/core";
 import * as elementPlusRuntime from "element-plus";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
+import type { NodeAssetKind } from "@toonflow/nodes-scaffold/workspaceFiles";
 import { modelIcon, modelIconSource, type ModelIconData } from "@toonflow/model-icons/view";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { NodeFrameInvoke, NodeFrameInvokeResult, NodeFrameModels, NodeFrameResponse, NodeFrameState, NodeFrameUpdate } from "./nodeFrameProtocol";
@@ -13,13 +14,14 @@ let port: MessagePort | undefined;
 let nextId = 0;
 let applyUpdate: ((update: NodeFrameUpdate) => void) | undefined;
 let invokeNode: ((action: NodeFrameInvoke["action"], reason?: "reload") => Promise<unknown>) | undefined;
-const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; timer?: ReturnType<typeof setTimeout> }>();
 
 function request(action: string, data?: unknown): Promise<any> {
   if (!port || pending.size >= 16) return Promise.reject(new Error("节点界面请求不可用"));
   const id = ++nextId;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error("节点界面请求超时")); }, 60_000);
+    // 素材选择由用户确认或取消，宿主在会话关闭时终止请求。
+    const timer = action === "node.asset.select" ? undefined : setTimeout(() => { pending.delete(id); reject(new Error("节点界面请求超时")); }, 60_000);
     pending.set(id, { resolve, reject, timer });
     try { port!.postMessage({ type: "request", id, action, data }); }
     catch { clearTimeout(timer); pending.delete(id); reject(new Error("节点界面请求无法传输")); }
@@ -210,6 +212,13 @@ window.addEventListener("message", function initialize(event: MessageEvent) {
     });
     app.provide("nodeInputSnapshot", (nodeId: string, handleId: string) => nodeId === state.scope.nodeId ? inputSnapshot[handleId] ?? [] : undefined);
     app.provide("nodeRemoveReference", (handleId: string, source: string, sourceHandle: string) => request("node.disconnect", { handleId, source, sourceHandle }));
+    app.provide("selectNodeAsset", async (kind: NodeAssetKind, signal?: AbortSignal) => {
+      if (signal?.aborted) return;
+      const file: unknown = await request("node.asset.select", { kind });
+      if (file === undefined || signal?.aborted) return;
+      if (!(file instanceof File)) throw new Error("素材库未返回有效文件");
+      return file;
+    });
     app.provide("canvas", () => ({ id: state.scope.canvasId, folderCanvas: state.scope.folderCanvas, independentCanvasId: state.scope.independentCanvasId }));
     app.provide("workspaceDirectory", () => state.scope.directory);
     app.provide("retainNodeFiles", true);

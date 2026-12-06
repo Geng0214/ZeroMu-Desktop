@@ -45,11 +45,8 @@ const router = createRouter({
   ],
 });
 router.beforeEach(async to => {
-  const workspace = useWorkspaceStore();
-  await workspace.initialize();
-  if (to.path === "/workspace" && to.query.canvasId === undefined && !workspace.selectedProject) {
-    return { path: "/home", query: { next: to.fullPath } };
-  }
+  await useWorkspaceStore().initialize();
+  if (to.path === "/workspace" && to.query.canvasId === undefined) return "/canvas";
   return true;
 });
 

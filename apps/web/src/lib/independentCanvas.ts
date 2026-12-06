@@ -1,13 +1,16 @@
 import axios from "axios";
 import { registerApiLanguage } from "@/lib/i18n";
 
+export type LegacyCanvasSource = { directory: string; canvasPath: string };
+export type LegacyCanvas = LegacyCanvasSource & { name: string; updatedAt: number; canvasId?: string };
+
 export type IndependentCanvas = {
   directory: string;
   canvasId: string;
   name: string;
   createdAt: number;
   updatedAt: number;
-  legacySource?: { directory: string; canvasPath: string };
+  legacySource?: LegacyCanvasSource;
 };
 
 export type TrashedIndependentCanvas = Pick<IndependentCanvas, "directory" | "canvasId" | "name" | "legacySource"> & { deletedAt: number; purging?: boolean };
@@ -16,7 +19,10 @@ type CanvasLibrary = {
   directory: string;
   canvases: IndependentCanvas[];
   trash?: TrashedIndependentCanvas[];
-  purgedLegacySources?: NonNullable<IndependentCanvas["legacySource"]>[];
+  purgedLegacySources?: LegacyCanvasSource[];
+  legacyCanvases: LegacyCanvas[];
+  legacyDirectories: string[];
+  issues: string[];
 };
 const client = axios.create({ baseURL: "/api/canvases", headers: { "x-toonflow-workspace": "1" } });
 registerApiLanguage(client);
@@ -26,8 +32,8 @@ export async function listIndependentCanvases(signal?: AbortSignal) {
   return data.data;
 }
 
-export async function createIndependentCanvas(name?: string) {
-  const { data } = await client.post<{ data: IndependentCanvas }>("/create", { name });
+export async function createIndependentCanvas(name?: string, signal?: AbortSignal) {
+  const { data } = await client.post<{ data: IndependentCanvas }>("/create", { name }, { signal });
   return data.data;
 }
 
@@ -36,8 +42,14 @@ export async function copyIndependentCanvas(canvasId: string, name: string) {
   return data.data;
 }
 
-export async function openIndependentCanvas(params: { canvasId?: string; directory?: string }, signal?: AbortSignal) {
+export async function openIndependentCanvas(params: { canvasId?: string; directory?: string; workspaceDirectory?: string }, signal?: AbortSignal) {
   const { data } = await client.get<{ data: IndependentCanvas }>("/open", { params, signal });
+  return data.data;
+}
+
+export async function migrateIndependentCanvas(source: LegacyCanvasSource, signal?: AbortSignal) {
+  const { directory, canvasPath } = source;
+  const { data } = await client.post<{ data: { canvas: IndependentCanvas; alreadyMigrated: boolean; warnings: string[] } }>("/migrate", { directory, canvasPath }, { signal });
   return data.data;
 }
 

@@ -8,12 +8,17 @@ import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isSh
 import "element-plus/es/components/message/style/css";
 
 export const settings = ref<Record<string, unknown>>({});
+export const languageModelRevision = ref(0);
 export const agentNodeToolPermissions = computed(() => nodeToolPermissionsSchema.parse(settings.value.agentNodeTools ?? {}));
+function readAgentTextProtocol(preferences: unknown) {
+  const protocol = (preferences as { textProtocol?: unknown } | null | undefined)?.textProtocol;
+  return protocol === "openai-completions" || protocol === "openai-responses" ? protocol : "provider";
+}
 export const agentPreferences = computed(() => {
   const raw = settings.value.agentPreferences;
   const value = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   return {
-    textProtocol: value.textProtocol === "openai-completions" || value.textProtocol === "openai-responses" ? value.textProtocol : "provider",
+    textProtocol: readAgentTextProtocol(value),
     streamResponses: value.streamResponses !== false,
     // 默认不自动生成媒体；用户在设置里显式开启后才直接执行。
     autoGenerateMedia: value.autoGenerateMedia === true,
@@ -169,9 +174,10 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
     if (update && !patch) return false;
     const before = cloneSettings(settings.value);
     const sent = cloneSettings({ ...before, ...patch });
-    if (JSON.stringify(sent) === JSON.stringify(savedSettings)) return true;
+    const base = savedSettings;
+    if (JSON.stringify(sent) === JSON.stringify(base)) return true;
     let response;
-    try { response = await axios.put("/api/settings/save", { settings: sent, base: savedSettings }, { headers: { "x-toonflow-workspace": "1" } }); }
+    try { response = await axios.put("/api/settings/save", { settings: sent, base }, { headers: { "x-toonflow-workspace": "1" } }); }
     catch (cause) {
       if (axios.isAxiosError(cause) && cause.response?.status === 409) ElMessage.error(cause.response.data.message);
       throw cause;
@@ -184,7 +190,7 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
     applyingSettings = true;
     try { settings.value = retainChanges(before, settings.value, next) as Record<string, unknown>; }
     finally { applyingSettings = false; }
-    invalidateChangedModels(before, next);
+    invalidateChangedModels(base, next);
     return true;
   });
   saveQueue = saving.then(() => {}, () => {});
@@ -195,12 +201,13 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
 export function syncSettings(action: () => Promise<Record<string, unknown>>) {
   const saving = saveQueue.then(async () => {
     const before = cloneSettings(settings.value);
+    const base = savedSettings;
     const next = requireSettings(await action());
     savedSettings = cloneSettings(next);
     applyingSettings = true;
     try { settings.value = retainChanges(before, settings.value, next) as Record<string, unknown>; }
     finally { applyingSettings = false; }
-    invalidateChangedModels(before, next);
+    invalidateChangedModels(base, next);
   });
   saveQueue = saving.then(() => {}, () => {});
   return saving;
@@ -208,7 +215,10 @@ export function syncSettings(action: () => Promise<Record<string, unknown>>) {
 
 function invalidateChangedModels(before: Record<string, unknown>, next: Record<string, unknown>) {
   const changed = (key: string) => JSON.stringify(before[key]) !== JSON.stringify(next[key]);
-  if (changed("customProviders") || changed("mediaChannelDefaults")) invalidateNodeModels("language");
+  if (changed("customProviders") || changed("mediaChannelDefaults") || readAgentTextProtocol(before.agentPreferences) !== readAgentTextProtocol(next.agentPreferences)) {
+    invalidateNodeModels("language");
+    languageModelRevision.value += 1;
+  }
   if (changed("mediaProviderConfigs") || changed("mediaChannelDefaults")) invalidateNodeModels("media");
 }
 

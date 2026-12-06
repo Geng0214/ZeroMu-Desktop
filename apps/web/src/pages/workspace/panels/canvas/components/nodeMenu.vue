@@ -92,26 +92,33 @@
     </template>
   </el-dropdown>
   <el-dialog v-model="historyVisible" class="historyDialog" title="从生成历史选择" width="min(760px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose>
-    <p v-if="historyLoading" role="status">正在读取当前画布的生成历史…</p>
-    <el-alert v-else-if="historyError" :title="historyError" type="error" :closable="false" />
-    <el-empty v-else-if="!historyItems.length" description="当前画布还没有可复用的图片、视频或音频生成结果" />
-    <div v-else class="historyPicker">
-      <div class="historyList" role="listbox" aria-label="生成历史文件">
-        <button v-for="item in historyItems" :key="item.path" type="button" class="historyItem" :class="{ selected: selectedHistory?.path === item.path }" :aria-pressed="selectedHistory?.path === item.path" @click="selectedHistory = item">
-          <component :is="historyIcons[item.kind]" :size="18" />
-          <span><strong>{{ item.name }}</strong><small>{{ item.nodeLabel }} · {{ item.kind === 'image' ? '图片' : item.kind === 'video' ? '视频' : '音频' }}</small></span>
+    <p v-if="historyLoading && !historyItems.length" role="status">正在读取工作空间的生成历史…</p>
+    <el-alert v-if="historyError" :title="historyError" type="error" :closable="false" />
+    <el-empty v-if="!historyLoading && !historyError && !historyItems.length" description="工作空间还没有可复用的图片、视频或音频生成结果" />
+    <div v-if="historyItems.length" class="historyPicker">
+      <div class="historyList" role="group" aria-label="生成历史文件">
+        <button v-for="item in historyItems" :key="item.id" type="button" class="historyItem" :class="{ selected: selectedHistory?.id === item.id }" :aria-pressed="selectedHistory?.id === item.id" :disabled="historyAdding" @click="selectedHistory = item">
+          <component :is="historyKinds[item.mediaType].icon" :size="18" />
+          <span>
+            <strong :title="item.name">{{ item.name }}</strong>
+            <small :title="item.canvasName">{{ item.canvasName }}</small>
+            <small>{{ historyKinds[item.mediaType].label }} · {{ formatHistoryTime(item.createdAt) }}</small>
+          </span>
         </button>
+        <el-button v-if="historyCursor" class="historyMore" text :loading="historyLoading" :disabled="historyAdding" @click="loadGenerationHistory(true)">加载更多</el-button>
       </div>
       <div class="historyPreview" aria-label="生成结果预览">
         <el-alert v-if="historyPreviewError" :title="historyPreviewError" type="error" :closable="false" />
-        <img v-else-if="historyPreviewUrl && selectedHistory?.kind === 'image'" :src="historyPreviewUrl" :alt="selectedHistory.name" />
-        <video v-else-if="historyPreviewUrl && selectedHistory?.kind === 'video'" :src="historyPreviewUrl" controls playsinline preload="metadata" />
-        <audio v-else-if="historyPreviewUrl" :src="historyPreviewUrl" controls preload="metadata" />
+        <img v-else-if="historyPreviewUrl && selectedHistory?.mediaType === 'image'" :src="historyPreviewUrl" :alt="selectedHistory.name" @error="historyPreviewError = '无法预览此生成结果'" />
+        <video v-else-if="historyPreviewUrl && selectedHistory?.mediaType === 'video'" :src="historyPreviewUrl" controls playsinline preload="metadata" @error="historyPreviewError = '无法预览此生成结果'" />
+        <audio v-else-if="historyPreviewUrl" :src="historyPreviewUrl" controls preload="metadata" @error="historyPreviewError = '无法预览此生成结果'" />
+        <span v-else-if="selectedHistory" role="status">正在读取预览…</span>
         <span v-else>选择一项预览</span>
       </div>
     </div>
     <template #footer>
       <el-button @click="historyVisible = false">取消</el-button>
+      <el-button v-if="historyError && !historyItems.length" :loading="historyLoading" @click="loadGenerationHistory()">重新读取</el-button>
       <el-button type="primary" :loading="historyAdding" :disabled="!selectedHistory || historyLoading" @click="addHistoryAsset">添加到画布</el-button>
     </template>
   </el-dialog>
@@ -120,17 +127,20 @@
 <script setup lang="ts">
 import { getNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { newGenerationData } from "@/lib/creationPreferences";
+import axios from "axios";
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from "vue";
 import { useProductionStore } from "@/stores/production";
 import { generalSettings } from "@/stores/settings";
+import { useWorkspaceStore } from "@/stores/workspace";
 import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import { useVueFlow, type ConnectingHandle, type GraphNode, type HandleType } from "@vue-flow/core";
 import { isTypeCompatible, validateConnection, type NodeHandle } from "@toonflow/nodes-scaffold/connection";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
-import { nodeMediaDirectory } from "@toonflow/nodes-scaffold/workspaceFiles";
 import { ElAlert, ElButton, ElDialog, ElEmpty, ElMessage } from "element-plus";
 import type { DropdownInstance } from "element-plus";
 import { IconHistory, IconMusic, IconPhoto, IconScissors, IconVideo } from "@tabler/icons-vue";
+import assetClient from "@/lib/assetClient";
+import { openIndependentCanvas } from "@/lib/independentCanvas";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { shortcutLabel } from "@/lib/canvasShortcuts";
 import { importCanvasFiles } from "../canvasDrop";
@@ -163,7 +173,7 @@ const { remoteNodes = [], directory, loadNodes, pasteNode, uploadFiles, canUndo 
   canUndo?: boolean;
   canRedo?: boolean;
   selectionBusy?: boolean;
-  batchHistory?: (action: () => Promise<void>) => Promise<void>;
+  batchHistory?: <T>(action: () => Promise<T>) => Promise<T>;
 }>();
 const emit = defineEmits<{ history: []; undo: []; redo: []; duplicateSelection: [] }>();
 const menu = ref<DropdownInstance>();
@@ -171,7 +181,8 @@ const menuList = ref<{ $el: HTMLElement }>();
 const menuLevel = ref<"actions" | "nodes" | "selection" | "arrange">("actions");
 const selectedNodes = shallowRef<GraphNode[]>([]);
 const production = useProductionStore();
-const getCanvas = inject<() => (CanvasContext & { folderCanvas?: boolean; independentCanvasId?: string }) | undefined>("canvas");
+const workspaceStore = useWorkspaceStore();
+const getCanvas = inject<() => (CanvasContext & { independentCanvasId?: string; signal?: AbortSignal }) | undefined>("canvas");
 function boundShot(nodeId: string) { return production.project?.shots.find(shot => !shot.archived && shot.canvasId === getCanvas?.()?.id && shot.nodeId === nodeId); }
 const deleting = ref(false);
 const pasting = ref(false);
@@ -202,18 +213,16 @@ const historyPreviewError = ref("");
 const historyPreviewUrl = ref("");
 const historyItems = ref<HistoryItem[]>([]);
 const selectedHistory = ref<HistoryItem>();
-const historyIcons = { image: IconPhoto, video: IconVideo, audio: IconMusic };
-type HistoryKind = keyof typeof historyIcons;
-type HistoryItem = { path: string; name: string; mimeType: string; kind: HistoryKind; nodeId: string; nodeLabel: string };
-const historyMimeTypes: Record<string, string> = {
-  avif: "image/avif", apng: "image/apng", bmp: "image/bmp", gif: "image/gif", ico: "image/x-icon", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff", webp: "image/webp",
-  avi: "video/x-msvideo", m4v: "video/mp4", mkv: "video/x-matroska", mov: "video/quicktime", mp4: "video/mp4", ogv: "video/ogg", webm: "video/webm",
-  aac: "audio/aac", flac: "audio/flac", m4a: "audio/mp4", mp3: "audio/mpeg", ogg: "audio/ogg", opus: "audio/opus", wav: "audio/wav",
-};
-let historyRequest = 0;
+const historyCursor = ref<string>();
+const historyKinds = { image: { icon: IconPhoto, label: "图片" }, video: { icon: IconVideo, label: "视频" }, audio: { icon: IconMusic, label: "音频" } };
+type HistoryItem = { id: string; canvasId: string; canvasName: string; createdAt: number; mediaType: keyof typeof historyKinds; path: string; name: string; mimeType: string; size: number; contentHash?: string };
+type HistoryTarget = { directory: string; workspaceDirectory: string; canvasId: string; independentCanvasId?: string; signal?: AbortSignal; position: { x: number; y: number } };
+const historyTarget = shallowRef<HistoryTarget>();
+const historyTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
+const historyPageSize = 50;
+const historyFileLimit = 100 * 1024 * 1024;
 let historyController: AbortController | undefined;
 let historyImportController: AbortController | undefined;
-let releaseHistoryPreview: (() => void) | undefined;
 const canArrangeSelection = computed(() => {
   const nodes = getSelectionRoots(selectedNodes.value, flow.getNodes.value);
   return !selectionBusy && !deleting.value && nodes.length > 1
@@ -254,79 +263,126 @@ const menuNodes = computed(() => {
 });
 watch(historyVisible, visible => {
   if (visible) void loadGenerationHistory();
-  else { historyController?.abort(); historyImportController?.abort(); historyRequest++; historyLoading.value = false; }
-});
-watch([historyVisible, selectedHistory, () => directory], async ([visible, item, path], _, onCleanup) => {
-  releaseHistoryPreview?.();
-  releaseHistoryPreview = undefined;
+  else stopGenerationHistory();
+}, { flush: "sync" });
+watch([() => directory, () => getCanvas?.()?.id, () => workspaceStore.workspaceRoot?.directory], () => {
+  if (historyTarget.value && !isHistoryTargetCurrent(historyTarget.value)) historyVisible.value = false;
+}, { flush: "sync" });
+watch([historyVisible, selectedHistory, historyTarget], async ([visible, item, target], _, onCleanup) => {
   historyPreviewUrl.value = "";
   historyPreviewError.value = "";
-  if (!visible || !item || !path) return;
-  const preview = useWorkspaceFiles(path).acquireUrl(item.path, item.mimeType);
-  releaseHistoryPreview = preview.release;
-  let current = true;
-  onCleanup(() => { current = false; preview.release(); if (releaseHistoryPreview === preview.release) releaseHistoryPreview = undefined; });
-  try { const url = await preview.url; if (current) historyPreviewUrl.value = url; }
-  catch (error) { if (current) historyPreviewError.value = error instanceof Error ? error.message : "生成结果预览失败"; }
+  if (!visible || !item || !target) return;
+  const controller = new AbortController();
+  const signal = historySignal(controller, target);
+  onCleanup(() => controller.abort());
+  try {
+    const files = await resolveHistoryFiles(item, target.workspaceDirectory, signal);
+    const url = await files.previewUrl(item.path, item.mimeType);
+    if (!signal.aborted && isHistoryTargetCurrent(target)) historyPreviewUrl.value = url;
+  } catch (error) {
+    if (!signal.aborted && isHistoryTargetCurrent(target)) historyPreviewError.value = historyErrorText(error, "生成结果预览失败");
+  }
 }, { flush: "sync" });
 
-async function loadGenerationHistory() {
-  const path = directory;
-  if (!path) return;
+function historyErrorText(error: unknown, fallback: string) {
+  if (axios.isAxiosError<{ message?: string }>(error)) return error.response?.data?.message || fallback;
+  return error instanceof Error ? error.message : fallback;
+}
+
+function formatHistoryTime(timestamp: number) {
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? "时间未知" : historyTime.format(date);
+}
+
+function historySignal(controller: AbortController, target: HistoryTarget) {
+  return target.signal ? AbortSignal.any([controller.signal, target.signal]) : controller.signal;
+}
+
+function isHistoryTargetCurrent(target: HistoryTarget) {
+  return historyVisible.value && historyTarget.value === target && directory === target.directory
+    && getCanvas?.()?.id === target.canvasId && workspaceStore.workspaceRoot?.directory === target.workspaceDirectory;
+}
+
+async function resolveHistoryFiles(item: HistoryItem, workspaceDirectory: string, signal: AbortSignal) {
+  const canvas = await openIndependentCanvas({ canvasId: item.canvasId, workspaceDirectory }, signal);
+  signal.throwIfAborted();
+  return useWorkspaceFiles(canvas.directory, canvas.canvasId);
+}
+
+function openGenerationHistory() {
+  const canvas = getCanvas?.();
+  const workspaceDirectory = workspaceStore.workspaceRoot?.directory;
+  if (!directory || !canvas?.id || !workspaceDirectory) return ElMessage.warning("请先打开工作空间中的画布");
+  historyTarget.value = { directory, workspaceDirectory, canvasId: canvas.id, independentCanvasId: canvas.independentCanvasId, signal: canvas.signal, position: { ...nodePosition } };
+  historyVisible.value = true;
+}
+
+function stopGenerationHistory() {
   historyController?.abort();
+  historyImportController?.abort();
+  historyController = undefined;
+  historyImportController = undefined;
+  historyLoading.value = false;
+  historyAdding.value = false;
+  historyTarget.value = undefined;
+}
+
+async function loadGenerationHistory(more = false) {
+  const target = historyTarget.value;
+  if (!target || historyLoading.value || !isHistoryTargetCurrent(target)) return;
+  const cursor = more ? historyCursor.value : undefined;
+  if (more && !cursor) return;
   const controller = historyController = new AbortController();
-  const request = ++historyRequest;
+  const signal = historySignal(controller, target);
+  if (!more) {
+    historyItems.value = [];
+    selectedHistory.value = undefined;
+    historyCursor.value = undefined;
+  }
   historyLoading.value = true;
   historyError.value = "";
-  historyItems.value = [];
-  selectedHistory.value = undefined;
-  const files = useWorkspaceFiles(path);
-  const canvas = getCanvas?.();
-  const sources = flow.getNodes.value.filter(node => /^remote-(image|video|audio)(?:Generation)?Node$/.test(node.type) && node.id && node.id !== "." && node.id !== ".." && !/[\\/]/.test(node.id));
-  const items: HistoryItem[] = [];
   try {
-    for (const node of sources) {
-      const kind = node.type.startsWith("remote-image") ? "image" : node.type.startsWith("remote-video") ? "video" : "audio";
-      const folders = new Set([nodeMediaDirectory(canvas?.id, node.id, canvas?.folderCanvas, !!canvas?.independentCanvasId), `assets/${node.id}`]);
-      const entries = (await Promise.all([...folders].map(async folder => {
-        try { return (await files.list(folder, controller.signal)).entries; }
-        catch (error) {
-          if ((error as { response?: { status?: number } })?.response?.status === 404) return [];
-          throw error;
-        }
-      }))).flat();
-      for (const entry of entries) {
-        const mimeType = historyMimeTypes[entry.name.split(".").at(-1)?.toLowerCase() ?? ""];
-        if (entry.type !== "file" || !mimeType?.startsWith(`${kind}/`)) continue;
-        items.push({ path: entry.path, name: entry.name, mimeType, kind, nodeId: node.id, nodeLabel: String(node.data.label || node.id) });
-      }
-    }
-    if (controller.signal.aborted || request !== historyRequest || path !== directory) return;
-    historyItems.value = items.sort((left, right) => right.path.localeCompare(left.path, "zh-CN", { numeric: true }));
-    selectedHistory.value = historyItems.value[0];
+    const { data } = await assetClient.get<{ data: { entries: HistoryItem[]; nextCursor: string | null } }>("/api/ai/media/tasks/history", {
+      params: { directory: target.workspaceDirectory, cursor, limit: historyPageSize }, signal,
+    });
+    if (signal.aborted || !isHistoryTargetCurrent(target)) return;
+    const { entries, nextCursor } = data.data;
+    const listed = new Set(historyItems.value.map(item => item.id));
+    historyItems.value = [...historyItems.value, ...entries.filter(item => !listed.has(item.id))];
+    historyCursor.value = nextCursor ?? undefined;
+    selectedHistory.value ??= historyItems.value[0];
   } catch (error) {
-    if (!controller.signal.aborted && request === historyRequest) historyError.value = error instanceof Error ? error.message : "读取生成历史失败";
-  } finally { if (!controller.signal.aborted && request === historyRequest) historyLoading.value = false; }
+    if (!signal.aborted && isHistoryTargetCurrent(target)) historyError.value = historyErrorText(error, "读取生成历史失败");
+  } finally {
+    if (historyController === controller) { historyController = undefined; historyLoading.value = false; }
+  }
 }
 
 async function addHistoryAsset() {
   const item = selectedHistory.value;
-  const path = directory;
-  if (!item || !path || historyAdding.value) return;
-  if (!flow.findNode(item.nodeId)) { historyError.value = "生成来源节点已删除，请重新读取历史"; return; }
+  const target = historyTarget.value;
+  if (!item || !target || historyAdding.value || !isHistoryTargetCurrent(target)) return;
   const controller = historyImportController = new AbortController();
+  const signal = historySignal(controller, target);
   historyAdding.value = true;
   historyError.value = "";
   try {
-    const content = await useWorkspaceFiles(path).read(item.path, controller.signal);
-    if (controller.signal.aborted || path !== directory || !flow.findNode(item.nodeId)) throw new Error("画布或生成来源已变化，请重新选择历史文件");
+    if (!remoteNodes.some(node => node.type === `remote-${item.mediaType}Node`)) throw new Error("请先启用对应的基础节点");
+    if (item.size > historyFileLimit) throw new Error("此生成文件超过画布导入的 100 MB 上限");
+    const source = await resolveHistoryFiles(item, target.workspaceDirectory, signal);
+    const content = await source.read(item.path, signal);
+    if (content.byteLength !== item.size) throw new Error("生成文件已变化，请重新读取生成历史");
+    if (item.contentHash) {
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", content)), byte => byte.toString(16).padStart(2, "0")).join("");
+      if (hash !== item.contentHash) throw new Error("生成文件已变化，请重新读取生成历史");
+    }
+    if (signal.aborted || !isHistoryTargetCurrent(target)) return;
     const file = new File([content], item.name, { type: item.mimeType });
-    const canvas = getCanvas?.();
-    const action = () => importCanvasFiles([file], { ...nodePosition }, { directory: path, canvasId: canvas?.id ?? "", independentCanvasId: canvas?.independentCanvasId, availableNodes: remoteNodes, signal: controller.signal, flow });
-    if (batchHistory) await batchHistory(action); else await action();
-    if (!controller.signal.aborted && path === directory) historyVisible.value = false;
+    const action = () => importCanvasFiles([file], target.position, { directory: target.directory, canvasId: target.canvasId, independentCanvasId: target.independentCanvasId, availableNodes: remoteNodes, signal, flow });
+    const imported = batchHistory ? await batchHistory(action) : await action();
+    if (!signal.aborted && isHistoryTargetCurrent(target) && imported === 1) historyVisible.value = false;
   } catch (error) {
-    if (!controller.signal.aborted) { historyError.value = error instanceof Error ? error.message : "添加生成结果失败"; ElMessage.error(historyError.value); }
+    if (!signal.aborted && isHistoryTargetCurrent(target)) historyError.value = historyErrorText(error, "添加生成结果失败");
   } finally { if (historyImportController === controller) { historyImportController = undefined; historyAdding.value = false; } }
 }
 
@@ -355,7 +411,7 @@ function startSelectionConnection() {
 }
 
 onBeforeUnmount(clearConnection);
-onBeforeUnmount(() => { historyRequest++; historyController?.abort(); historyImportController?.abort(); releaseHistoryPreview?.(); });
+onBeforeUnmount(stopGenerationHistory);
 flow.onConnectStart(() => {
   pendingHandle.value = undefined;
   clearConnection();
@@ -484,7 +540,7 @@ async function handleCommand(command: unknown) {
     catch (error) { ElMessage.error(error instanceof Error ? error.message : "添加剪辑器节点失败"); }
     return;
   }
-  if (command === "generationHistory") { menu.value?.handleClose(); historyVisible.value = true; return; }
+  if (command === "generationHistory") { menu.value?.handleClose(); openGenerationHistory(); return; }
   if (command === "nodes" || command === "selection" || command === "arrange") {
     if (command === "arrange" && !canArrangeSelection.value) return;
     menuLevel.value = command;
@@ -695,6 +751,7 @@ async function deleteSelection(selection = selectedNodes.value) {
   min-height: 300px;
 
   .historyList { max-height: 360px; overflow: auto; }
+  .historyMore { display: flex; margin: 8px auto 0; }
   .historyItem { display: flex; width: 100%; align-items: center; gap: 10px; padding: 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--el-text-color-primary); text-align: left; cursor: pointer;
     &:hover, &.selected { background: var(--el-fill-color-light); }
     &.selected { border-color: var(--el-color-primary-light-5); }

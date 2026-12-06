@@ -12,7 +12,7 @@ import { translateError, translateMessage } from "@/lib/i18n";
 
 export async function runDelegatedAgent(options: {
   cwd: string; parentFile: string; name: string; task: string;
-  providerId: string; modelId: string; thinkingLevel: AgentThinkingLevel;
+  providerId: string; modelId: string; thinkingLevel?: AgentThinkingLevel;
   canvas?: CanvasContext; signal?: AbortSignal; send: (event: AgentEvent) => void; onProgress?: (text: string) => void;
 }) {
   const { cwd, parentFile, name, task, providerId, modelId, thinkingLevel, canvas, signal, onProgress } = options;

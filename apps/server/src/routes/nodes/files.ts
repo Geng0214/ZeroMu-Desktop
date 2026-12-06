@@ -18,7 +18,7 @@ export default router.get("/", validateFields({ name: z.string().regex(/^[a-z][a
     throw err;
   });
   if (!file?.isFile()) return res.status(404).json(error("节点不存在", null, 404));
-  const disabled = await lstat(resolve(nodesDirectory, `${name}.disabled`)).catch((err: NodeJS.ErrnoException) => {
+  const disabled = await lstat(resolve(nodesDirectory, `${u.nodePlugins.nodeAvailabilityName(name)}.disabled`)).catch((err: NodeJS.ErrnoException) => {
     if (err.code === "ENOENT") return null;
     throw err;
   });

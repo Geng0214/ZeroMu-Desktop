@@ -28,7 +28,7 @@
       </section>
       <p v-if="applied" role="status">已保存为项目独立固定版本。全局原件后续改动不会改变这个版本。</p>
       <p v-if="warning" class="hint">{{ warning }}</p><p v-if="error" class="importError" role="alert">{{ error }}</p>
-      <footer><el-button :disabled="busy" @click="close(() => emit('update:modelValue', false))">关闭</el-button><el-button v-if="applied" type="primary" :disabled="busy" @click="openProject">打开我的素材</el-button></footer>
+      <footer><el-button :disabled="busy" @click="close(() => emit('update:modelValue', false))">关闭</el-button><el-button v-if="applied" type="primary" :disabled="busy" @click="openCanvasLibrary">打开画布仓库</el-button></footer>
     </section>
   </el-dialog>
 </template>
@@ -61,7 +61,7 @@ function independent() { preview.value = undefined; applied.value = undefined; r
 function close(done: () => void) { if (!busy.value) { ++epoch; done(); } }
 watch(() => props.modelValue, async visible => {
   if (!visible) { ++epoch; return; } independent(); mode.value = "new"; assetId.value = ""; parentVersionId.value = ""; error.value = ""; warning.value = "";
-  directory.value = props.initialDirectory || workspace.project?.directory || ""; path.value = props.sourcePath || "";
+  directory.value = props.initialDirectory || workspace.activeDirectory || ""; path.value = props.sourcePath || "";
   const request = ++epoch; loading.value = true;
   try {
     type Entry = { path: string; type: string; metadata?: { title?: string }; children?: Entry[] };
@@ -104,7 +104,7 @@ async function apply() {
   } catch (cause) { if (request === epoch) error.value = productionError(cause); }
   finally { if (request === epoch) saving.value = false; }
 }
-async function openProject() { if (!applied.value) return; saving.value = true; try { await workspace.openProject(directory.value); saving.value = false; emit("update:modelValue", false); await router.push("/workspace"); } catch (cause) { error.value = productionError(cause); } finally { saving.value = false; } }
+function openCanvasLibrary() { if (applied.value) close(() => { emit("update:modelValue", false); void router.push("/canvas"); }); }
 onBeforeRouteLeave(() => !busy.value);
 </script>
 

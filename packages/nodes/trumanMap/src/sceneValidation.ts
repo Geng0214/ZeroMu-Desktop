@@ -8,6 +8,7 @@ import { worldSizeLimits } from "./terrainModel";
 import { terrainSurfaceMaxId } from "./terrainSurfaces";
 import { terrainPaintMaxEncodedLength, validateTerrainPaint } from "./terrainPaint";
 import { validatePerformanceReferences } from "./performanceDocument";
+import { legacyShapeSchema } from "./legacySceneObjectDocument";
 
 // ACT: 编辑器每次提交都整份校验文档；AI 模型顶点、地形网格动辄几 MB，却几乎每次都原样沿用上一份已校验的对象。
 // 校验结果按对象记下，同一个对象再来直接放行（文档按快照替换，不原地改），新对象照常完整校验、报错路径不变。
@@ -95,6 +96,7 @@ const asset = z.strictObject({
   }).optional(),
   kind: z.enum(["primitive", "model"]),
   shape: z.enum(primitiveShapes).optional(),
+  legacyShape: legacyShapeSchema.optional(),
   url: z.string().max(2048).refine(isAssetModelUrl, "仅支持固定版本 Holodeck 或 Objaverse 资产库中的 GLB 模型").optional(),
   path: z.string().refine(isWorkspaceModel, "本地模型必须是工作区素材目录内的 GLB 文件").optional(),
   thumbnail: z.string().max(2048).refine(isAssetThumbnailUrl, "缩略图地址不在允许的资产源内").optional(),
@@ -132,10 +134,18 @@ const asset = z.strictObject({
   if (value.kiln && (value.kind !== "model" || !value.path || value.model || value.recipe || value.blueprint)) {
     context.addIssue({ code: "custom", message: "Kiln 来源只适用于已导出的工作区 GLB 模型" });
   }
+  if (value.legacyShape && value.kind !== "primitive" || (value.shape === "legacyMannequin") !== (value.legacyShape?.type === "mannequin")) {
+    context.addIssue({ code: "custom", message: "旧场景形体必须对应兼容的基础资产" });
+  }
   if (value.kind === "primitive" ? !value.shape || !!value.url || !!value.path || !!value.model || !!value.recipe || !!value.blueprint : !!value.shape || Number(!!value.url) + Number(!!value.path || !!value.model || !!value.recipe || !!value.blueprint) !== 1) {
     context.addIssue({ code: "custom", message: "基础资产须指定形状；模型资产须指定唯一在线来源或本地模型、配方" });
   }
 });
+
+const sceneCameras = z.array(cameraTrackSchema).max(125)
+  .refine(cameras => cameras.filter(camera => !camera.legacyRole).length <= 24, "最多放置 24 个机位")
+  .refine(cameras => new Set(cameras.map(camera => camera.id)).size === cameras.length, "摄像机ID不能重复");
+const sceneFilm = z.strictObject({ format: z.enum(["16:9", "2.39:1", "1.85:1", "4:3", "9:16", "1:1"]).optional() });
 
 const documentSchema = z.strictObject({
   version: z.literal(1),
@@ -145,19 +155,19 @@ const documentSchema = z.strictObject({
     asset,
     position: vector,
     rotation: vector,
-    scale: z.strictObject({ x: scale, y: scale, z: scale }),
+    scale: vector,
     color,
     visible: z.boolean(),
     height: coordinate.optional(),
     gravityEnabled: z.boolean().optional(),
     navigation: navigationSchema.optional(),
-  })).refine(objects => new Set(objects.map(object => object.id)).size === objects.length, "场景物体 ID 不能重复"),
+  }).refine(object => !!object.asset.legacyShape || Object.values(object.scale).every(value => value >= 0.001 && value <= 1000), "物体缩放须在 0.001～1000 之间")).refine(objects => new Set(objects.map(object => object.id)).size === objects.length, "场景物体 ID 不能重复"),
   objectGroups: z.array(z.strictObject({
     id: identifier,
     name: z.string().trim().min(1).max(160),
     objectIds: z.array(identifier),
   })).optional(),
-  cameras: z.array(cameraTrackSchema).max(24).refine(cameras => new Set(cameras.map(camera => camera.id)).size === cameras.length, "摄像机ID不能重复").optional(),
+  cameras: sceneCameras.optional(),
   timeline: z.strictObject({
     folders: z.array(z.strictObject({ id: identifier, name: z.string().trim().min(1).max(40), collapsed: z.boolean().optional(), items: z.array(z.string().min(1).max(200)).max(512) })).max(32)
       .refine(folders => new Set(folders.map(folder => folder.id)).size === folders.length, "时间轴分组ID不能重复").optional(),
@@ -165,9 +175,15 @@ const documentSchema = z.strictObject({
   view: sceneViewSchema,
   gridVisible: z.boolean(),
   display: z.strictObject({ axesVisible: z.boolean().optional(), shadowsEnabled: z.boolean().optional() }).optional(),
-  film: z.strictObject({ format: z.enum(["16:9", "2.39:1", "1.85:1", "4:3", "9:16"]).optional() }).optional(),
+  film: sceneFilm.optional(),
   atmosphere: sceneAtmosphereSchema.optional(),
   life: sceneLifeSchema.optional(),
+  legacyVariants: reuseValidated(z.strictObject({
+    activeId: identifier,
+    items: z.array(z.strictObject({ id: identifier, name: z.string().min(1).max(160), instruction: z.string().optional(),
+      cameras: sceneCameras.optional(), life: sceneLifeSchema.optional(), film: sceneFilm.optional(),
+    })).min(1),
+  }).refine(value => value.items.some(item => item.id === value.activeId) && new Set(value.items.map(item => item.id)).size === value.items.length, "动画方案编号无效")).optional(),
   terrain: reuseValidated(z.strictObject({
     size: z.number().finite().min(worldSizeLimits.min).max(worldSizeLimits.max),
     segments: z.number().int().min(64).max(256),

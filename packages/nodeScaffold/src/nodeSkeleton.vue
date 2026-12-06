@@ -115,7 +115,11 @@
           @pointermove="moveHandle"
           @pointerleave="resetHandle"
           @pointercancel="resetHandle">
-          <component :is="isHandleConnected(item) ? IconCircleDot : IconCircleDashed" class="handleIcon" :size="18" aria-hidden="true" />
+          <icon-circle-dot v-if="isHandleConnected(item)" class="handleIcon" :size="18" aria-hidden="true" />
+          <template v-else>
+            <icon-circle-dashed class="handleIcon dashedHandleIcon" :size="18" aria-hidden="true" />
+            <icon-circle class="handleIcon solidHandleIcon" :size="18" aria-hidden="true" />
+          </template>
         </handle>
       </template>
     </div>
@@ -133,6 +137,7 @@ import {
   IconCopyPlus,
   IconFolderPlus,
   IconBox,
+  IconCircle,
   IconCircleDashed,
   IconCircleDot,
   IconLoader2,
@@ -518,7 +523,8 @@ watch(
     align-items: center;
     gap: 6px;
     padding: 0 4px 8px;
-    font-size: 14px;
+    font-size: var(--ui-canvas-node-title-size, 14px);
+    font-weight: var(--ui-canvas-node-title-weight, inherit);
     line-height: 20px;
 
     .titleIcon {
@@ -572,13 +578,15 @@ watch(
     position: relative;
 
     .contentCard {
+      --el-card-bg-color: var(--ui-canvas-node-surface, var(--el-fill-color-blank));
+      --el-card-border-color: var(--ui-canvas-node-border, var(--el-border-color-light));
       box-sizing: border-box;
       height: var(--nodeCardHeight, auto);
       :deep(.el-card__body) { box-sizing: border-box; height: 100%; }
     }
 
     .contentCard.selected {
-      border-color: color-mix(in srgb, var(--el-color-primary) 50%, var(--el-border-color-light));
+      border-color: var(--ui-canvas-node-active, color-mix(in srgb, var(--el-color-primary) 50%, var(--el-border-color-light)));
     }
 
     .contentCard .loadingContent {
@@ -608,7 +616,7 @@ watch(
       height: 18px;
       border: 0;
       background: transparent;
-      color: var(--el-text-color-secondary);
+      color: var(--ui-canvas-port-color, var(--el-text-color-secondary));
 
       &.vue-flow__handle-left {
         left: -12px;
@@ -627,10 +635,13 @@ watch(
 
       .handleIcon {
         pointer-events: none;
-        opacity: var(--node-handle-opacity, 0);
+        opacity: var(--ui-canvas-port-opacity, var(--node-handle-opacity, 0));
         transform: translate(var(--handleX, 0px), var(--handleY, 0px));
         transition: transform 120ms ease-out, opacity 120ms ease-out;
       }
+
+      .dashedHandleIcon { display: var(--ui-canvas-port-dashed-display, block); }
+      .solidHandleIcon { display: var(--ui-canvas-port-solid-display, none); }
 
       &.connected .handleIcon,
       &.linking .handleIcon,

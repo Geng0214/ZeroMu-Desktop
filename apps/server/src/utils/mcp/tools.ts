@@ -58,15 +58,17 @@ function wrapTool(name: string, description: string, schema: object, execute: (a
 
 const uiSchemas = {
   openAppPanel: z.strictObject({ panel: z.enum(["home", "canvas", "assets", "skills", "settings", "canvasOverview"]), canvasId: z.string().max(256).optional() }),
-  openProject: z.strictObject({ directory: z.string().min(1).max(4096) }),
+  openWorkspace: z.strictObject({ directory: z.string().min(1).max(4096) }),
+  openCanvas: z.strictObject({ canvasId: z.uuid() }),
   getSettings: z.strictObject({}),
   updateSettings: z.strictObject({ patch: z.record(z.string(), z.json()).refine(patch => !["mcp", "stores"].some(key => Object.hasOwn(patch, key)), "不能通过 MCP 修改连接凭证或工作空间列表") }),
 };
 const uiDescriptions: Record<keyof typeof uiSchemas, string> = {
   openAppPanel: "打开零幕首页、画布库、素材库、Skill、设置或当前画布的预览面板。跳转前保存当前画布；canvasOverview 留在当前画布，可指定预览 canvasId。",
-  openProject: "在目标零幕页面打开已有工作目录，并等待工作区就绪；操作前获取 getAppState 的 connectionId。",
+  openWorkspace: "选择包含画布的工作空间目录，并在目标页面打开画布库。",
+  openCanvas: "在目标页面打开当前工作空间内指定编号的画布。",
   getSettings: "读取页面当前设置，访问凭证脱敏。",
-  updateSettings: "合并保存指定顶层设置项，同时更新页面；不修改 mcp 凭证与 stores 项目列表，嵌套设置应先读取再合并。",
+  updateSettings: "合并保存指定顶层设置项，同时更新页面；不修改 mcp 凭证与 stores 持久化设置，嵌套设置应先读取再合并。",
 };
 
 export function redactSecrets(value: unknown): unknown {
@@ -80,7 +82,7 @@ export async function getMcpTools(): Promise<McpTool[]> {
   const authorizationSignal = authorizationController.signal;
   let pluginError: string | undefined;
   const tools: McpTool[] = [{
-    name: "getAppState", description: "列出连接的零幕页面及其 connectionId、工作目录、画布、工作空间列表和节点能力。多个页面时必须用 target.connectionId 明确操作对象；无页面连接时只有显式 target.directory 的服务端工具可用。",
+    name: "getAppState", description: "列出连接的零幕页面及其 connectionId、工作目录、画布、所选工作空间和节点能力。多个页面时必须用 target.connectionId 明确操作对象；无页面连接时只有显式 target.directory 的服务端工具可用。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     async execute() {
       const workspaceRoot = resolve(dirname(conf.path), "workspaces");
@@ -91,9 +93,9 @@ export async function getMcpTools(): Promise<McpTool[]> {
   for (const [name, schema] of Object.entries(uiSchemas)) {
     tools.push(wrapTool(name, uiDescriptions[name as keyof typeof uiSchemas], z.toJSONSchema(schema), async (input, target, signal) => {
       const args = schema.parse(input);
-      const { connection, directory } = await resolveTarget(target, !["openProject", "openAppPanel", "getSettings", "updateSettings"].includes(name));
+      const { connection, directory } = await resolveTarget(target, false);
       if (!connection) throw new Error("请先打开零幕桌面或网页");
-      if (name === "openProject") await resolveDirectory((args as { directory: string }).directory);
+      if (name === "openWorkspace") await resolveDirectory((args as { directory: string }).directory);
       const result = await callControl(connection.id, name, args, signal, directory);
       return name === "getSettings" || name === "updateSettings" ? redactSecrets(result) : result;
     }));

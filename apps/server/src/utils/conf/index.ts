@@ -3,6 +3,7 @@ import { mkdirSync, realpathSync, readFileSync, existsSync } from "@toonflow/fil
 import { resolve } from "node:path";
 import type { RemoteTeam } from "@/utils/teams";
 import type { A2aSettings } from "@/agent/a2a/settings";
+import type { AgentThinkingLevel } from "@/agent/runtime/types";
 import type { desktopUpdateAttempt } from "@/types/desktop";
 import type { SavedMcpServer } from "@toonflow/mcp/client";
 import { createCredentialStorage } from "./credentialStorage";
@@ -19,11 +20,22 @@ const credentialStorage = await createCredentialStorage(JSON.parse(initialText))
 type CanvasLegacySource = { directory: string; canvasPath: string };
 export type CanvasTrashRecord = {
   directory: string;
+  canvasId?: string;
+  workspaceDirectory?: string;
   deletedAt: number;
   purge?: { name: string; identity: string };
 };
 
-type configuration = { workspaceDirectory: string; nativeCanvasDirectory: string; nativeCanvasLocations: Record<string, string>; nativeCanvasTrash: Record<string, CanvasTrashRecord>; nativeCanvasPurgedSources: Record<string, CanvasLegacySource>; credentialStorageKeyId: string; settings: Record<string, unknown>; mcpServers: SavedMcpServer[]; toolConfigs: Record<string, Record<string, unknown>>; nodeConfigs: Record<string, Record<string, unknown>>; remoteConnections: Record<string, RemoteTeam>; a2a: A2aSettings; desktopUpdateAttempt: desktopUpdateAttempt; skillDisplayNames: Record<string, string> };
+type ModelSelection = { providerId: string; modelId: string };
+
+type ModelReasoningPreferences = {
+  revision: number;
+  levels: Record<string, AgentThinkingLevel>;
+  selectedModel?: ModelSelection;
+  mediaModels?: Partial<Record<"image" | "video" | "audio", ModelSelection>>;
+};
+
+type configuration = { workspaceDirectory: string; legacyCanvasDirectories: string[]; nativeCanvasDirectory: string; nativeCanvasLocations: Record<string, string>; nativeCanvasTrash: Record<string, CanvasTrashRecord>; nativeCanvasPurgedSources: Record<string, CanvasLegacySource>; credentialStorageKeyId: string; settings: Record<string, unknown>; mcpServers: SavedMcpServer[]; toolConfigs: Record<string, Record<string, unknown>>; nodeConfigs: Record<string, Record<string, unknown>>; remoteConnections: Record<string, RemoteTeam>; a2a: A2aSettings; desktopUpdateAttempt: desktopUpdateAttempt; skillDisplayNames: Record<string, string>; modelReasoningPreferences: ModelReasoningPreferences };
 const config = new conf<configuration>({
   cwd: configDirectory,
   configName: "settings",

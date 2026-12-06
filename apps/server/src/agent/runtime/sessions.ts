@@ -300,7 +300,7 @@ export async function createAgentConversation(cwd: string, child?: Omit<AgentSub
     history.appendSessionInfo(child.name);
     history.appendCustomEntry("toonflowSubAgentInfo", { ...child, file: basename(path), status: "running" });
     if (child.providerId && child.modelId) history.appendModelChange(child.providerId, child.modelId);
-    if (child.thinkingLevel) history.appendThinkingLevelChange(child.thinkingLevel);
+    history.appendThinkingLevelChange(child.thinkingLevel ?? "default");
   }
   // ACT: SDK 默认等首条回复才落盘；先保存会话头，让空对话也能被历史列表读取。
   await writeWorkspaceFile(path, [history.getHeader(), ...history.getEntries()].map(entry => JSON.stringify(entry)).join("\n") + "\n", true);
@@ -476,7 +476,7 @@ export async function getAgentSession(cwd: string, path: string) {
     contextUsage: configuredModel && model ? getAgentContext(history, getModelLimits(model.provider, configuredModel).contextWindow) : undefined,
     providerId: model?.provider,
     modelId: model?.modelId,
-    thinkingLevel: context.thinkingLevel,
+    thinkingLevel: context.thinkingLevel === "default" ? undefined : context.thinkingLevel,
     parentFile: getParentSessionFile(history),
     subAgents: [...subAgents.values()],
     running: Boolean(active),

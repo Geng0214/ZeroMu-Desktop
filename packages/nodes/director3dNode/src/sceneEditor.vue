@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     class="directorDialog"
-    title="3D 导演台"
+    :title="editorTitle"
     :modelValue="visible"
     width="min(1680px, calc(100vw - 24px))"
     alignCenter
@@ -14,7 +14,7 @@
     <template #header>
       <div class="directorHeader">
         <icon-cube3d-sphere :size="20" />
-        <span>{{ readOnlyReference ? '机位快照 · 只读' : '3D 导演台' }}</span>
+        <span>{{ editorTitle }}</span>
         <small v-if="result">{{ result.name }}</small>
         <div class="headerActions">
           <el-button text :icon="IconArrowBackUp" :disabled="editDisabled || !canUndo" aria-label="撤销场景编辑" title="撤销 Ctrl+Z" @click="restoreHistory('undo')" />
@@ -23,14 +23,14 @@
         </div>
       </div>
     </template>
-    <div class="mobilePanels" aria-label="导演台面板">
+    <div class="mobilePanels" aria-label="白模预演面板">
       <button v-for="panel in [{ id: 'objects', name: '场景' }, { id: 'properties', name: '属性' }, { id: 'ai', name: 'AI 方案' }, ...!readOnlyReference ? [{ id: 'production', name: '镜头制作' }] : []]" :key="panel.id" type="button" :aria-pressed="mobilePanel === panel.id" @click="mobilePanel = panel.id; inspectorTab = ['ai', 'production'].includes(panel.id) ? panel.id : 'properties'">{{ panel.name }}</button>
     </div>
     <div ref="workspace" class="directorWorkspace" :class="'mobile' + mobilePanel" @keydown="handleWorkspaceKey">
       <sceneObjects :objects="scene.objectList" :selectedId="selectedObjectId" :disabled="editDisabled" :saving="sceneSaving || committing" :readOnly="readOnlyReference" @select="selectObject" @toggle="toggleObject" @add="addObject" />
       <section class="stagePanel" aria-label="场景与镜头">
         <div class="stageToolbar">
-          <div class="viewModes"><button type="button" :aria-pressed="viewMode === 'director'" :disabled="!ready || readOnlyReference" @click="setViewMode('director')">导演视角</button><button type="button" :aria-pressed="viewMode === 'camera'" :disabled="!ready || readOnlyReference" @click="setViewMode('camera')">第一人称取景</button></div>
+          <div class="viewModes"><button type="button" :aria-pressed="viewMode === 'director'" :disabled="!ready || readOnlyReference" @click="setViewMode('director')">场景视角</button><button type="button" :aria-pressed="viewMode === 'camera'" :disabled="!ready || readOnlyReference" @click="setViewMode('camera')">第一人称取景</button></div>
           <div class="transformTools"><button v-for="tool in transformTools" :key="tool.mode" type="button" :disabled="editDisabled || !selectedObject" :aria-pressed="transformMode === tool.mode" :aria-label="tool.label" :title="tool.label + ' · ' + tool.key" @click="setTransformMode(tool.mode)"><component :is="tool.icon" :size="16" /></button></div>
           <select aria-label="标准视角" :disabled="!ready || readOnlyReference" :value="''" @change="selectView"><option value="" disabled>标准视角</option><option value="front">正面</option><option value="side">侧面</option><option value="top">俯视</option><option value="fit">适配场景</option></select>
         </div>
@@ -41,7 +41,7 @@
             class="sceneCanvas"
             :class="{ playing }"
             tabindex="0"
-            aria-label="导演台场景"
+            aria-label="白模预演场景"
             @pointerdown="rememberPointer"
             @pointermove="moveCameraLook"
             @pointerup="endCameraLook"
@@ -166,7 +166,7 @@
         </vue-draggable>
       </section>
       <aside class="inspectorPanel">
-        <div class="inspectorTabs" role="tablist" aria-label="导演台属性与方案" @keydown.left.prevent="moveInspector(-1)" @keydown.right.prevent="moveInspector(1)">
+        <div class="inspectorTabs" role="tablist" aria-label="白模预演属性与方案" @keydown.left.prevent="moveInspector(-1)" @keydown.right.prevent="moveInspector(1)">
           <button :id="inspectorId + 'PropertiesTab'" type="button" role="tab" :aria-selected="inspectorTab === 'properties'" :aria-controls="inspectorId + 'Properties'" :tabindex="inspectorTab === 'properties' ? 0 : -1" @click="inspectorTab = 'properties'">属性</button>
           <button :id="inspectorId + 'AiTab'" type="button" role="tab" :aria-selected="inspectorTab === 'ai'" :aria-controls="inspectorId + 'Ai'" :tabindex="inspectorTab === 'ai' ? 0 : -1" @click="inspectorTab = 'ai'">AI 方案 <span v-if="plans.length">{{ plans.length }}</span></button>
           <button v-if="!readOnlyReference" :id="inspectorId + 'ProductionTab'" type="button" role="tab" :aria-selected="inspectorTab === 'production'" :aria-controls="inspectorId + 'Production'" :tabindex="inspectorTab === 'production' ? 0 : -1" @click="inspectorTab = 'production'">镜头制作</button>
@@ -238,6 +238,7 @@ const props = defineProps<{
   readOnlyReference?: boolean;
   referenceMediaType?: "image" | "video";
 }>();
+const editorTitle = computed(() => props.readOnlyReference ? "机位快照 · 只读" : "白模预演");
 const emit = defineEmits<{ editInstruction: [value: string]; selectPlan: [id: string]; generate: []; loadModels: []; close: []; exportVideo: [aspect: number]; exportImage: [anchor: CameraAnchor, aspect: number, time: number] }>();
 const anchors = defineModel<CameraAnchor[]>("anchors", { default: () => [] });
 const lighting = defineModel<LightingSettings>("lighting", { required: true });

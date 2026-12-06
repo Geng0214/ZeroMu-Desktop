@@ -1,6 +1,6 @@
 <template>
   <nodeSkeleton v-if="loading" loading :label="node.data.label || node.type" :handles="node.data.handles" :outputs="node.data.outputs" />
-  <div v-else-if="code && frameState && !error && !runtimeError" class="isolatedNodeShell">
+  <div v-else-if="code && frameState && !error && !runtimeError" class="isolatedNodeShell" :class="{ selected: node.selected }">
     <div class="isolatedDragBar">{{ node.data.label || node.type }}</div>
     <isolatedNodeView ref="isolatedView" :code="code" :state="frameState" :currentScope="currentFrameScope" :operate="operateFrame" />
     <template v-for="group in frameHandles" :key="group.type">
@@ -23,7 +23,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, onErrorCaptured, ref, watch, type Component } from "vue";
+import { computed, defineAsyncComponent, inject, onErrorCaptured, onScopeDispose, provide, ref, watch, type Component } from "vue";
 import { useProductionStore } from "@/stores/production";
 import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import { Handle, Position, useNode, useVueFlow } from "@vue-flow/core";
@@ -37,6 +37,7 @@ import { sameNodeFrameScope, type NodeFrameModels, type NodeFrameScope, type Nod
 import { useNodeFrameAppearance } from "@/lib/nodeFrameAppearance";
 import { useNodeInputs } from "@toonflow/nodes-scaffold/nodeInputs";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
+import type { NodeAssetKind } from "@toonflow/nodes-scaffold/workspaceFiles";
 
 defineOptions({ inheritAttrs: false });
 const props = defineProps<{ component?: Component | string; code?: string; framePilot?: boolean; error?: string; loading?: boolean; retired?: boolean }>();
@@ -65,6 +66,20 @@ const production = useProductionStore();
 const getCanvas = inject<() => (CanvasContext & { folderCanvas?: boolean; independentCanvasId?: string }) | undefined>("canvas");
 const getDirectory = inject<() => string>("workspaceDirectory");
 const getNodeConfig = inject<(type: string) => Record<string, unknown>>("nodeConfig");
+const chooseCanvasLibraryMedia = inject<(kind: NodeAssetKind, signal: AbortSignal) => Promise<File | undefined>>("chooseCanvasLibraryMedia");
+const mediaKind = /^remote-(image|video|audio)(?:Generation)?Node$/.exec(node.type)?.[1];
+const pickerLifetime = mediaKind ? new AbortController() : undefined;
+if (pickerLifetime) onScopeDispose(() => pickerLifetime.abort());
+
+async function selectNodeAsset(kind: unknown, signal?: AbortSignal) {
+  if (!pickerLifetime || !chooseCanvasLibraryMedia || kind !== mediaKind
+    || (kind !== "image" && kind !== "video" && kind !== "audio")) throw new Error("当前节点无法选择此类素材");
+  const lifetime = signal ? AbortSignal.any([signal, pickerLifetime.signal]) : pickerLifetime.signal;
+  const file = await chooseCanvasLibraryMedia(kind, lifetime);
+  return lifetime.aborted || !findNode(node.id) ? undefined : file;
+}
+if (mediaKind && chooseCanvasLibraryMedia) provide("selectNodeAsset", selectNodeAsset);
+
 const nodeInputs = useNodeInputs();
 const frameHandles = computed(() => [
   { type: "target" as const, position: Position.Left, items: (node.data.handles ?? []).filter(handle => handle.type === "target") },
@@ -100,6 +115,7 @@ const frameState = computed<NodeFrameState | undefined>(() => {
   };
 });
 async function operateFrame(action: string, payload: unknown, signal: AbortSignal) {
+  if (action === "node.asset.select") return selectNodeAsset((payload as { kind?: unknown } | null)?.kind, signal);
   if (action === "draft.get" || action === "draft.set" || action === "draft.remove") {
     signal.throwIfAborted();
     if (node.type !== "remote-textNode" || !initialFrameScope.value || !sameNodeFrameScope(currentFrameScope(), initialFrameScope.value)) throw new Error("文本草稿所属节点已切换");
@@ -203,20 +219,27 @@ async function retry() {
   .isolatedDragBar {
     height: 30px;
     padding: 5px 10px;
-    border: 1px solid var(--el-border-color);
+    border: 1px solid var(--ui-canvas-node-border, var(--el-border-color));
     border-radius: 6px 6px 0 0;
-    background: var(--el-bg-color-overlay);
+    background: var(--ui-canvas-node-surface, var(--el-bg-color-overlay));
     font-size: 12px;
     font-weight: 600;
     cursor: grab;
+  }
+  &.selected .isolatedDragBar {
+    border-color: var(--ui-canvas-node-active, var(--el-border-color));
   }
   .isolatedHandle {
     z-index: 2;
     width: 16px;
     height: 16px;
-    border: 2px solid var(--el-border-color-darker);
+    border: 2px solid var(--ui-canvas-port-color, var(--el-border-color-darker));
     border-radius: 50%;
-    background: var(--el-bg-color-overlay);
+    background: var(--ui-canvas-node-surface, var(--el-bg-color-overlay));
+
+    &:hover, &.connecting {
+      border-color: var(--ui-canvas-node-active, var(--el-border-color-darker));
+    }
   }
 }
 .productionNodeBadge { position: absolute; top: -28px; left: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--el-border-color-light); border-radius: 5px; padding: 4px 7px; background: var(--el-bg-color-overlay); color: var(--el-color-primary); font-size: 11px; cursor: pointer; &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; } }

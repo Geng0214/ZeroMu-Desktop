@@ -1,6 +1,6 @@
 <template>
   <nodeSkeleton v-bind="nodeProps" style="width: 320px">
-    <button v-loading="modelLoading" type="button" class="directorContent nopan" :disabled="modelLoading" :title="modelError || undefined" aria-label="打开导演台" @dblclick.stop @click.stop="openEditor">
+    <button v-loading="modelLoading" type="button" class="directorContent nopan" :disabled="modelLoading" :title="modelError || undefined" :aria-label="data.productionReferenceSource ? '回看机位快照' : '打开白模预演'" @dblclick.stop @click.stop="openEditor">
       <img v-if="preview" class="scenePreview" :src="preview" alt="最后镜头" draggable="false" />
       <div v-else class="emptyPreview">
         <icon-cube3d-sphere :size="38" stroke="1.2" />
@@ -31,26 +31,23 @@ import promptInput from "@toonflow/nodes-scaffold/promptInput";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
 import sceneEditor from "./sceneEditor.vue";
 import directorProduction from "./directorProduction.vue";
-import { capturePreview, cameraViewSchema, sceneSchema, createEmptyScene, createStage, disposeStage, getSceneLighting, type CameraView, type LightingSettings, type SceneDocument, type SceneSettings } from "./scene";
+import { capturePreview, cameraViewSchema, createEmptyScene, createStage, disposeStage, getSceneLighting, type CameraView, type LightingSettings, type SceneDocument, type SceneSettings } from "./scene";
 import { createDirectorDraft } from "./agentTools";
 import { directorPrompt } from "./agentPrompt";
 import { anchorSchema, applyCamera, prepareMotion, sampleMotion, type CameraAnchor } from "./motion";
 import { directorPlanSchema, prepareSceneAnimation, rebaseScenePlans, type DirectorPlan, type DirectorGeneration } from "./sceneAnimation";
 import { renderImage, renderVideo } from "./renderMedia";
+import { modelDocumentSchema, type ModelDocument } from "@toonflow/nodes-scaffold/legacyPrevisDocument";
 
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
-const modelDocumentSchema = z.strictObject({
-  version: z.literal(1),
-  scene: sceneSchema,
-  plans: z.array(directorPlanSchema.safeExtend({ id: z.string().min(1), instruction: z.string().optional() })),
-});
-type ModelDocument = z.infer<typeof modelDocumentSchema>;
 defineOptions({
   inheritAttrs: false,
   icon: IconCube3dSphere,
   handles: [{ id: "in", type: "target", dataType: ["STRING", "IMAGE", "VIDEO"], label: "文本、图片、视频输入" }] satisfies NodeHandle[],
 });
-const { node, nodeProps, previewReady, ai, files, nodeEvent, nodeTools } = useNode({ label: "3D导演台" });
+const { node, nodeProps, previewReady, ai, files, nodeEvent, nodeTools } = useNode({ label: "白模预演" });
+if (node.data.label && ["导演台", "3D导演台", "3D 导演台"].includes(node.data.label)) node.data.label = "白模预演";
+if (node.data.label === "旧版导演台 · 历史参考") node.data.label = "白模预演 · 历史参考";
 const productionBridge = inject<DirectorProductionBridge>("directorProduction");
 const vLoading = ElLoading.directive;
 const { addNodes, findNode, getNodes, nodeTypes, removeNodes } = useVueFlow();
@@ -59,7 +56,7 @@ const exportingVideo = ref(false);
 const exportingImage = ref("");
 const exportProgress = ref(0);
 const exportController = new AbortController();
-nodeEvent.on("delete", () => { if (exportingVideo.value || exportingImage.value) throw new Error("正在导出，请完成后再删除导演节点"); });
+nodeEvent.on("delete", () => { if (exportingVideo.value || exportingImage.value) throw new Error("正在导出，请完成后再删除白模预演节点"); });
 const data = computed(() => node.data as typeof node.data & {
   modelPath?: string;
   modelSnapshot?: ModelDocument;
@@ -104,7 +101,7 @@ const sceneSaving = ref(false);
 nodeEvent.on("canUnload", () => !modelLoading.value && !sceneSaving.value && !exportingVideo.value && !exportingImage.value && !editing.value && !tasks.value.some(task => !task.error));
 let modelSaving = Promise.resolve();
 let disposed = false;
-onBeforeUnmount(() => { disposed = true; exportController.abort(new Error("导演节点已关闭，导出已停止")); });
+onBeforeUnmount(() => { disposed = true; exportController.abort(new Error("白模预演节点已关闭，导出已停止")); });
 
 function getModelPath() {
   return `${files.nodeDirectory(node.id)}/model.json`;
@@ -129,7 +126,7 @@ async function loadModel() {
     const { modelPath, modelSnapshot } = data.value;
     if (!modelPath && !modelSnapshot) return;
     const workspaceFiles = files.getWorkspaceFiles();
-    if (modelPath && modelPath !== getModelPath() && !(workspaceFiles.independentCanvasId && modelPath === `assets/${node.id}/model.json`)) throw new Error("导演台模型文件路径无效");
+    if (modelPath && modelPath !== getModelPath() && !(workspaceFiles.independentCanvasId && modelPath === `assets/${node.id}/model.json`)) throw new Error("白模预演模型文件路径无效");
     const value = modelDocumentSchema.parse(modelSnapshot ?? await workspaceFiles.readJson(modelPath!));
     if (disposed) return;
     // 复制、跨画布粘贴时只传递一次快照，写入新节点目录成功后才移除快照。
@@ -143,7 +140,7 @@ async function loadModel() {
     if (!selectedPlan.value) data.value.selectedPlanId = value.plans[0]?.id;
   } catch (error) {
     modelError.value = error instanceof Error ? error.message : "模型文件读取失败";
-    if (!disposed) ElMessage.error(`导演台加载失败：${modelError.value}`);
+    if (!disposed) ElMessage.error(`白模预演加载失败：${modelError.value}`);
   } finally {
     modelLoading.value = false;
   }
@@ -165,7 +162,7 @@ async function openEditor() {
   }
   if (!disposed && !modelError.value) editing.value = true;
 }
-nodeTools.register({ name: "openDirector", description: "打开导演台并回看指定机位；机位快照节点只读", parameters: z.strictObject({ anchorId: z.string().min(1).optional() }), async execute(args) {
+nodeTools.register({ name: "openDirector", description: "打开白模预演或回看指定机位。固定机位快照为只读。", parameters: z.strictObject({ anchorId: z.string().min(1).optional() }), async execute(args) {
   const anchor = args.anchorId ? anchors.value.find(anchor => anchor.id === args.anchorId) : undefined;
   if (args.anchorId && !anchor) throw new Error("机位已被移除，请查看固定机位快照");
   if (anchor) { data.value.lastView = { camera: anchor.camera, controls: anchor.controls }; data.value.aspectRatio = anchor.aspect || aspectRatio.value; }
@@ -184,7 +181,7 @@ async function saveScene(next: SceneDocument, history?: "undo" | "redo") {
   const workspaceFiles = files.getWorkspaceFiles();
   sceneSaving.value = true;
   const saving = modelSaving.then(async () => {
-    if (disposed) throw new Error("导演台已关闭");
+    if (disposed) throw new Error("白模预演已关闭");
     const path = await writeModel(workspaceFiles, value);
     if (disposed) return;
     if (history) {
@@ -210,7 +207,7 @@ function restoreScene(direction: "undo" | "redo") {
 
 nodeEvent.on("copy", async () => {
   await nodeEvent.emit("save");
-  if (modelError.value) throw new Error(`导演台模型未加载，无法复制：${modelError.value}`);
+  if (modelError.value) throw new Error(`白模预演模型未加载，无法复制：${modelError.value}`);
   return { modelPath: undefined, modelSnapshot: modelDocument.value };
 });
 
@@ -222,7 +219,7 @@ nodeEvent.on("save", async (reason) => {
     await pending;
   } while (pending !== modelSaving);
   if (reason === "reload" && (exportingVideo.value || exportingImage.value || tasks.value.some(task => !task.error))) {
-    throw new Error("导演台正在生成或导出，请完成后再刷新节点");
+    throw new Error("白模预演正在生成或导出，请完成后再刷新节点");
   }
 });
 
@@ -315,7 +312,7 @@ function exportImage(anchor: CameraAnchor, aspect: number, time: number) {
 async function captureProductionReference(input: DirectorCaptureJob) {
   if (!productionBridge) throw new Error("当前工作区未提供镜头制作能力");
   if (exportingVideo.value || exportingImage.value || sceneSaving.value || modelLoading.value) throw new Error("请等待当前保存或导出完成");
-  if (data.value.productionReferenceSource) throw new Error("请在原导演节点生成新的参考");
+  if (data.value.productionReferenceSource) throw new Error("请在原白模预演节点生成新的参考");
   let job = productionJobs.value.find(job => job.captureId === input.captureId);
   if (!job) { job = { ...input }; productionJobs.value = [...productionJobs.value, job]; }
   if (job.mediaType === "video") exportingVideo.value = true; else exportingImage.value = job.captureId;

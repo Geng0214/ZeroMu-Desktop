@@ -22,6 +22,21 @@ html:root {
 // 护眼日间主题：页面、弹窗与组件共享低饱和的青绿底，降低大面积白底的反光。
 html:root:not(.dark) {
   background-color: var(--ui-lightBg);
+  --ui-canvas-node-surface: #f7fbf5;
+  --ui-canvas-node-border: #71866e;
+  --ui-canvas-node-heading: var(--el-text-color-primary);
+  --ui-canvas-node-title-size: 16px;
+  --ui-canvas-node-title-weight: 600;
+  --ui-canvas-node-copy-size: 14px;
+  --ui-canvas-node-active: var(--el-color-primary);
+  --ui-canvas-port-color: #51674d;
+  --ui-canvas-port-opacity: 1;
+  --ui-canvas-port-solid-display: block;
+  --ui-canvas-port-dashed-display: none;
+  --canvasWireColor: #4d664b;
+  --canvasWireActive: #295685;
+  --canvasWireInvalid: #a53732;
+
   --el-bg-color: var(--ui-lightSurface);
   --el-bg-color-page: var(--ui-lightBg);
   --el-bg-color-overlay: var(--ui-lightOverlay);

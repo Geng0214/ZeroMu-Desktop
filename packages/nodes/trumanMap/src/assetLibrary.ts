@@ -1,11 +1,11 @@
 import type { AssetCategory, SceneAsset } from "./sceneDocument";
 import { catalogAssets } from "./assetCatalog";
+import { maxModelBytes } from "./sceneAsset";
 
 const sourceCommit = "96eb3121e62f15aa7e761d75cbbfa3efcdbafda2";
 const sourceBase = `https://raw.githubusercontent.com/instruktlabs/holodeck/${sourceCommit}/examples/`;
 const sourcePageBase = `https://github.com/instruktlabs/holodeck/blob/${sourceCommit}/examples/`;
 const packIds = ["courtyard", "meridian-sanctuary", "crescent-cove", "tidemark", "winter-mountainside-cabin"];
-const maxModelBytes = 50 * 1024 * 1024;
 const maxManifestBytes = 1024 * 1024;
 const objaverseCommit = "556637099bf4fa79ea7b239d0d9c328b8a2e9ac8";
 const objaverseBase = `https://huggingface.co/datasets/allenai/objaverse/resolve/${objaverseCommit}/`;

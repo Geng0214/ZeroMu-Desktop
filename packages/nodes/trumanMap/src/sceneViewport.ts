@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping, AmbientLight, AxesHelper, Box3, Box3Helper, BoxGeometry, BufferGeometry,
   CapsuleGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, Euler, Float32BufferAttribute, Fog, Frustum,
-  GridHelper, Group, HemisphereLight, InstancedMesh, Line, LineBasicMaterial, LoadingManager, MathUtils, Mesh,
+  GridHelper, Group, HemisphereLight, InstancedMesh, Line, LineBasicMaterial, LoadingManager, MathUtils, Mesh, MeshLambertMaterial, MeshPhongMaterial,
   Matrix3, Matrix4, MeshBasicMaterial, MeshStandardMaterial, MOUSE, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry,
   Quaternion, Raycaster, RingGeometry, Scene, Shape, Path, ShapeGeometry, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer,
 } from "three";
@@ -41,6 +41,7 @@ import { createStaticSceneBatches } from "./staticSceneBatches";
 import { createModelGroup, modelPartBatches, type ModelDefinition } from "./modelGeometry";
 import { resolveAssetModel } from "./assetModelResolver";
 import { createRiggedPerson } from "./riggedPerson";
+import { createLegacyPrimitive } from "./legacySceneObjects";
 import { createSceneBrushStroke } from "./sceneBrushStroke";
 import type { SceneBrushSettings, SceneBrushStatus } from "./sceneBrushAssets";
 import { defaultAtmosphere, getObjectGravityEnabled, sharesSceneContent } from "./sceneDocument";
@@ -55,6 +56,7 @@ type ViewportOptions = {
   pixelRatio?: number;
   showHelpers?: boolean;
   autoRender?: boolean;
+  readOnly?: boolean;
   // ACT: 成片画幅是全局的（取景窗、视锥、镜头表都读它），只能由编辑器的主视口按用户的场景设定；
   // Agent 观察用的隐藏视口传 false：只按自己草稿的画幅出图，不改全局，否则用户刚换成竖屏，主视口就按草稿的横屏出图。
   globalFilmFormat?: boolean;
@@ -201,6 +203,7 @@ export function applySceneObjectPlacement(group: Group, object: SceneObject, ter
 }
 
 export function createPrimitive(asset: SceneAsset, color: string) {
+  if (asset.legacyShape) return createLegacyPrimitive(asset.legacyShape, color);
   if (asset.shape === "riggedPerson") return createRiggedPerson(color);
   const group = new Group();
   const material = new MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.05 });
@@ -282,10 +285,11 @@ export function createPrimitive(asset: SceneAsset, color: string) {
 }
 
 export function createSceneViewport(canvas: HTMLCanvasElement, options: ViewportOptions) {
+  const readOnly = options.readOnly === true;
   let document = options.document;
   let disposed = false;
   let dirty = true;
-  let helpersVisible = options.showHelpers !== false;
+  let helpersVisible = !readOnly && options.showHelpers !== false;
   let tool: EditorTool = "select";
   let selectedId = "";
   let selectedIds: string[] = [];
@@ -469,18 +473,20 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
   const controls = new OrbitControls(camera, canvas);
   // 右键始终由第一人称环视接管，导航暂停时也不能回退成 OrbitControls 的默认平移。
   controls.mouseButtons.RIGHT = null;
-  controls.mouseButtons.LEFT = null;
-  controls.mouseButtons.MIDDLE = MOUSE.PAN;
-  controls.enableZoom = false;
+  controls.mouseButtons.LEFT = readOnly ? MOUSE.ROTATE : null;
+  controls.mouseButtons.MIDDLE = readOnly ? null : MOUSE.PAN;
+  controls.enablePan = !readOnly;
+  controls.enableZoom = readOnly;
   controls.target.copy(toVector(document.view.target));
+  const initialPreviewDistance = readOnly ? camera.position.distanceTo(controls.target) : 0;
   controls.enableDamping = true;
   controls.dampingFactor = 0.1;
-  controls.minDistance = 0.2;
-  controls.maxDistance = 150;
-  controls.maxPolarAngle = Math.PI * 0.495;
+  controls.minDistance = initialPreviewDistance ? Math.min(0.2, initialPreviewDistance) : 0.2;
+  controls.maxDistance = Math.max(150, initialPreviewDistance * 2);
+  controls.maxPolarAngle = readOnly ? Math.PI : Math.PI * 0.495;
   controls.update();
   syncCameraControls();
-  const transform = new TransformControls(camera, canvas);
+  const transform = new TransformControls(camera, readOnly ? null : canvas);
   transform.setSize(0.9);
   transform.enabled = helpersVisible;
   const transformHelper = transform.getHelper();
@@ -973,7 +979,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
   }
   // aspect是画面实际的宽高比（投影用，不对就会拉伸）；lensAspect是成片画幅，决定焦段换算出的视场角（竖屏时长边是高）。
   function aimCamera(view: PerspectiveCamera, pose: CameraFraming, aspect = filmAspect, lensAspect = filmAspect) {
-    view.near = camera.near; view.far = camera.far;
+    view.near = pose.legacyProjection?.near ?? camera.near; view.far = pose.legacyProjection?.far ?? camera.far;
     view.position.set(pose.position.x, pose.position.y, pose.position.z);
     // 有关键点控制朝向时直接用画面上方向（整圈翻滚、翻跟头都对），否则按看向+横滚。
     const up = (pose as CameraPose).up;
@@ -982,7 +988,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     if (!up && pose.roll) view.rotateZ(-MathUtils.degToRad(pose.roll));
     view.up.set(0, 1, 0);
     view.aspect = aspect;
-    view.fov = getCameraFov(pose.focalLength, lensAspect);
+    view.fov = pose.legacyProjection?.fov ?? getCameraFov(pose.focalLength, lensAspect);
     view.updateProjectionMatrix(); view.updateMatrixWorld(true);
   }
   // 画布像素按画幅取整到偶数，宽高比会差一点点：差不到2%就认作最接近的那种成片画幅，视场角不随取整抖动。
@@ -1421,8 +1427,23 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
   }
 
   function syncCameraControls() {
-    const enabled = canNavigateCamera();
-    controls.enabled = enabled && !firstPersonLook;
+    controls.enabled = readOnly || canNavigateCamera() && !firstPersonLook;
+  }
+
+  function handleOrbitKey(key: string) {
+    if (!readOnly || disposed) return false;
+    const angle = Math.PI / 18;
+    switch (key) {
+      case "ArrowLeft": controls.rotateLeft(angle); break;
+      case "ArrowRight": controls.rotateLeft(-angle); break;
+      case "ArrowUp": controls.rotateUp(angle); break;
+      case "ArrowDown": controls.rotateUp(-angle); break;
+      case "+":
+      case "=": controls.dollyIn(0.85); break;
+      case "-": controls.dollyOut(0.85); break;
+      default: return false;
+    }
+    return true;
   }
 
   function handleWheel(event: WheelEvent) {
@@ -1901,7 +1922,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     shotLetterbox = MathUtils.lerp(transition?.letterbox ?? letterbox, letterbox, amount);
     const size = renderer.getSize(shotSize);
     const rect = getShotRect(size.x, size.y);
-    shotCamera.aspect = rect.width / rect.height; shotCamera.near = camera.near; shotCamera.far = camera.far;
+    shotCamera.aspect = rect.width / rect.height; shotCamera.near = pose?.legacyProjection?.near ?? camera.near; shotCamera.far = pose?.legacyProjection?.far ?? camera.far;
     shotCamera.updateProjectionMatrix(); shotCamera.updateMatrixWorld(true);
     if (transition && progress === 1) {
       shotTransition = undefined;
@@ -2252,7 +2273,8 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
       record.group.traverse(child => {
         if (!(child instanceof Mesh)) return;
         for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
-          if (material instanceof MeshStandardMaterial && !material.userData.fixedColor && (object.asset.shape !== "riggedPerson" || material.userData.sceneObjectColor)) material.color.set(object.color);
+          if (material instanceof MeshStandardMaterial && !material.userData.fixedColor && (object.asset.shape !== "riggedPerson" || material.userData.sceneObjectColor)
+            || object.asset.legacyShape && (material instanceof MeshBasicMaterial || material instanceof MeshLambertMaterial || material instanceof MeshPhongMaterial)) material.color.set(object.color);
         }
       });
       record.color = object.color;
@@ -2323,6 +2345,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     if (disposed || terrainContextLost || ownerDocument.hidden && !observing || !terrainFirstFrame && !observing
       || !ownerWindow || terrainWarmupTimer !== undefined || terrainWarmupDelay !== undefined) return;
     const current = terrainSurface ?? preparedTerrainSurface;
+    if (readOnly && !current) return;
     if (current && (!parallelShaderCompile || terrainReadyKeys.get(current) === getTerrainWarmupKey(current)
       || terrainFailedKeys.get(current) === getTerrainWarmupKey(current))) return;
     const serial = terrainWarmupSerial;
@@ -2475,7 +2498,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
       else replacement.material.dispose();
       updateTheme();
     }
-    controls.maxDistance = Math.max(150, (terrain?.size ?? 0) * 2.4);
+    controls.maxDistance = Math.max(150, (terrain?.size ?? 0) * 2.4, initialPreviewDistance * 2);
     axes.scale.setScalar(MathUtils.clamp((terrain?.size ?? 80) * 0.06, 2, 12));
     camera.far = Math.max(camera.far, 500, (terrain?.size ?? 0) * 4);
     camera.updateProjectionMatrix();
@@ -3348,8 +3371,8 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     const aspect = filmAspect;
     if (options.globalFilmFormat !== false) setFilmFormat(document.film?.format);
     if (aspect !== filmAspect) { viewfinderDrawn.set(0, 0); monitorDrawn.set(0, 0); invalidate(); }
-    grid.visible = document.gridVisible;
-    axes.visible = document.display?.axesVisible === true;
+    grid.visible = !readOnly && document.gridVisible;
+    axes.visible = !readOnly && document.display?.axesVisible === true;
     const shadowsEnabled = document.display?.shadowsEnabled !== false;
     if (renderer.shadowMap.enabled !== shadowsEnabled) {
       renderer.shadowMap.enabled = shadowsEnabled;
@@ -3411,7 +3434,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     }
     for (const object of document.objects) {
       if (records.get(object.id)?.object === object) continue;
-      const signature = JSON.stringify([object.asset.id, object.asset.kind, object.asset.shape, object.asset.path, object.asset.url, object.asset.sha256, object.asset.kiln?.glbSha256, object.asset.contentTransform, object.asset.path ? undefined : [object.asset.model, object.asset.recipe, object.asset.blueprint], usesNativeScale(object.asset)]);
+      const signature = JSON.stringify([object.asset.id, object.asset.kind, object.asset.shape, object.asset.path, object.asset.url, object.asset.sha256, object.asset.kiln?.glbSha256, object.asset.contentTransform, object.asset.path ? undefined : [object.asset.model, object.asset.recipe, object.asset.blueprint, object.asset.legacyShape], usesNativeScale(object.asset)]);
       let record = records.get(object.id);
       let load = false;
       if (record && record.signature !== signature) {
@@ -4710,6 +4733,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
       while (navigationWarmup) { await navigationWarmup; if (disposed) throw new Error("场景编辑器已关闭"); }
       if (lifeNeedsSync) syncWorldLife(true);
     }
+    if (readOnly) await waitForTerrainMaterial();
   }
 
   // ACT: framing给定时按这台机位此刻的画面、按成片画幅拍（长边width；镜头表、分镜导出用），否则拍当前编辑视角。
@@ -4798,7 +4822,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     return output;
   }
 
-  sceneBrush = createSceneBrushStroke({
+  if (!readOnly) sceneBrush = createSceneBrushStroke({
     canvas, scene, pointAt: terrainPoint, terrain: currentTerrain, objects: () => document.objects,
     multisampled: renderer.getContext().getContextAttributes()?.antialias === true,
     canPaint: () => !disposed && !isShotView() && !cameraDrag && !firstPersonLook && !pendingLoads.size,
@@ -4835,26 +4859,38 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
   const themeObserver = new MutationObserver(updateTheme);
   themeObserver.observe(canvas.ownerDocument.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
   controls.addEventListener("change", invalidate);
-  controls.addEventListener("end", onOrbitEnd);
-  transform.addEventListener("objectChange", onTransformChange);
-  transform.addEventListener("change", invalidate);
-  transform.addEventListener("dragging-changed", onDraggingChanged);
-  canvas.addEventListener("pointerdown", handlePointerDown, true);
-  canvas.addEventListener("pointermove", moveTouchGesture, true);
-  canvas.addEventListener("pointermove", moveBoxSelection, true);
-  canvas.addEventListener("pointermove", moveFirstPersonPointer, true);
-  canvas.addEventListener("pointermove", movePerformancePointer, true);
-  canvas.addEventListener("pointermove", handleTerrainPointer, true);
-  canvas.addEventListener("pointerleave", handleTerrainLeave);
-  canvas.addEventListener("pointermove", moveCameraDrag, true);
-  canvas.addEventListener("pointermove", movePathEdit, true);
-  canvas.addEventListener("pointermove", moveRouteStroke, true);
-  canvas.addEventListener("pointermove", moveObjectDrag, true);
-  canvas.addEventListener("pointerup", handlePointerUp);
-  canvas.addEventListener("pointercancel", handlePointerCancel);
-  canvas.addEventListener("lostpointercapture", handlePointerCancel);
-  canvas.addEventListener("dblclick", handleDoubleClick);
-  canvas.addEventListener("wheel", handleWheel, { passive: false, capture: true });
+  if (!readOnly) {
+    controls.addEventListener("end", onOrbitEnd);
+    transform.addEventListener("objectChange", onTransformChange);
+    transform.addEventListener("change", invalidate);
+    transform.addEventListener("dragging-changed", onDraggingChanged);
+    canvas.addEventListener("pointerdown", handlePointerDown, true);
+    canvas.addEventListener("pointermove", moveTouchGesture, true);
+    canvas.addEventListener("pointermove", moveBoxSelection, true);
+    canvas.addEventListener("pointermove", moveFirstPersonPointer, true);
+    canvas.addEventListener("pointermove", movePerformancePointer, true);
+    canvas.addEventListener("pointermove", handleTerrainPointer, true);
+    canvas.addEventListener("pointerleave", handleTerrainLeave);
+    canvas.addEventListener("pointermove", moveCameraDrag, true);
+    canvas.addEventListener("pointermove", movePathEdit, true);
+    canvas.addEventListener("pointermove", moveRouteStroke, true);
+    canvas.addEventListener("pointermove", moveObjectDrag, true);
+    canvas.addEventListener("pointerup", handlePointerUp);
+    canvas.addEventListener("pointercancel", handlePointerCancel);
+    canvas.addEventListener("lostpointercapture", handlePointerCancel);
+    canvas.addEventListener("dblclick", handleDoubleClick);
+    canvas.addEventListener("wheel", handleWheel, { passive: false, capture: true });
+    ownerDocument.addEventListener("keydown", clearNavigationOnModifier, true);
+    ownerDocument.addEventListener("keydown", objectDragKey, true);
+    ownerDocument.addEventListener("keyup", objectDragKey, true);
+    ownerDocument.addEventListener("mousemove", moveFirstPersonLook);
+    ownerDocument.addEventListener("mouseup", releaseFirstPersonLook, true);
+    ownerDocument.addEventListener("pointerlockchange", handlePointerLockChange);
+    ownerDocument.addEventListener("focusin", clearNavigationOnFocus);
+    ownerDocument.addEventListener("visibilitychange", clearNavigationOnHidden);
+    ownerWindow?.addEventListener("keyup", releaseNavigationKey, true);
+    ownerWindow?.addEventListener("blur", handleWindowBlur);
+  }
   function onContextLost(event: Event) {
     event.preventDefault();
     cancelCameraDrag();
@@ -4867,7 +4903,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     terrainSurface?.setMaterialReady(false);
     preparedTerrainSurface?.setMaterialReady(false);
     stopNavigation();
-    options.onError("3D 渲染上下文已丢失，请关闭并重新打开编辑器");
+    options.onError(readOnly ? "3D 渲染上下文已丢失，请重新打开预览" : "3D 渲染上下文已丢失，请关闭并重新打开编辑器");
   }
   function onContextRestored() {
     if (disposed) return;
@@ -4878,19 +4914,19 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
   }
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
-  ownerDocument.addEventListener("keydown", clearNavigationOnModifier, true);
-  ownerDocument.addEventListener("keydown", objectDragKey, true);
-  ownerDocument.addEventListener("keyup", objectDragKey, true);
-  ownerDocument.addEventListener("mousemove", moveFirstPersonLook);
-  ownerDocument.addEventListener("mouseup", releaseFirstPersonLook, true);
-  ownerDocument.addEventListener("pointerlockchange", handlePointerLockChange);
-  ownerDocument.addEventListener("focusin", clearNavigationOnFocus);
-  ownerDocument.addEventListener("visibilitychange", clearNavigationOnHidden);
-  ownerWindow?.addEventListener("keyup", releaseNavigationKey, true);
-  ownerWindow?.addEventListener("blur", handleWindowBlur);
   if (options.autoRender !== false) renderer.setAnimationLoop(time => {
     // 批量截图期间画布停在截图尺寸，主循环不画也不推进动画，结束时统一补画。
     if (disposed || captureBatch) return;
+    if (readOnly) {
+      if (lifeNeedsSync && !pendingLoads.size) syncWorldLife();
+      controls.update();
+      if (dirty) {
+        animateWorld(0);
+        renderFrame();
+        dirty = false;
+      }
+      return;
+    }
     const gravitySeconds = gravityTime ? Math.min(0.05, Math.max(0, (time - gravityTime) / 1000)) : 0;
     gravityTime = time;
     if (navigationEnabled && !ownerDocument.hidden && updateGravity(gravitySeconds)) dirty = true;
@@ -4923,9 +4959,14 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     renderFrame();
     dirty = false;
   });
-  resize();
-  updateTheme();
-  sync(document);
+  try {
+    resize();
+    updateTheme();
+    sync(document);
+  } catch (cause) {
+    dispose();
+    throw cause;
+  }
 
   function dispose() {
     if (disposed) return;
@@ -4963,6 +5004,8 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     canvas.removeEventListener("pointermove", handleTerrainPointer, true);
     canvas.removeEventListener("pointerleave", handleTerrainLeave);
     canvas.removeEventListener("pointermove", moveCameraDrag, true);
+    canvas.removeEventListener("pointermove", movePathEdit, true);
+    canvas.removeEventListener("pointermove", moveRouteStroke, true);
     canvas.removeEventListener("pointermove", moveObjectDrag, true);
     canvas.removeEventListener("pointerup", handlePointerUp);
     canvas.removeEventListener("pointercancel", handlePointerCancel);
@@ -4987,7 +5030,8 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     transform.removeEventListener("change", invalidate);
     transform.removeEventListener("dragging-changed", onDraggingChanged);
     controls.dispose();
-    transform.dispose();
+    if (readOnly) transformHelper.dispose();
+    else transform.dispose();
     scene.remove(transformHelper);
     if (terrainSurface) { scene.remove(terrainSurface.group); terrainSurface.dispose(); terrainSurface = undefined; }
     preparedTerrainSurface?.dispose(); preparedTerrainSurface = undefined; preparedTerrain = undefined;
@@ -5012,7 +5056,7 @@ export function createSceneViewport(canvas: HTMLCanvasElement, options: Viewport
     setPerformanceEditing, setPerformanceDraft, cancelPerformanceDrag, focusPerformance,
     beginAssetPlacement, updateAssetPlacement, getAssetPlacement, endAssetPlacement, setSceneBrush, cancelSceneBrush,
     sync, setTool, setHelpersVisible, setObjectDragEnabled, setObjectDragMode, setObjectEditing, setTerrainBrush, cancelTerrainStroke, finishTerrainStroke, cancelObjectDrag, cancelFirstPersonLook, cancelBoxSelection, getObjectPlacements, getObjectHeight, getObjectHeightPerPixel, constrainTransform, setSceneAnchor, setNavigationEnabled, handleNavigationKey, select, selectObjects, selectTerrainTree, focus, focusObjects, focusTerrainTree, getBounds, whenReady, capture, captureCanvas, beginCaptureBatch, endCaptureBatch, getTerrainRenderQuality, dispose,
-    getView: readView,
+    getView: readView, handleOrbitKey,
     getEditorView: readView,
     setCamerasVisible, setCameraEditing, setCameraPose, getCameraPose, sampleFilmPose, getProgramCameraId, setViewfinder, setMonitor, setFilmPreview, getFilmRange, getWorldSeconds, setCameraShotSelection, setCameraPathDrawing, pickTrackPoint, setCameraAnchorSelection, groundHeightAt, pickSceneObject, sightBlocked, updateSightGeometry, surfaceColorAt, getSubjectPosition: resolveSubject,
     getWorldHour,

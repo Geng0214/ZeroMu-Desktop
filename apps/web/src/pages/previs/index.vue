@@ -21,7 +21,7 @@
                 <span>{{ folderName }}</span>
                 <icon-chevron-down :size="13" aria-hidden="true" />
               </button>
-              <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" class="modelPill" :supportedReasoningLevels="supportedReasoningLevels" :disabled="busy" @openSettings="openSettings('mediaChannel')" />
+              <modelPopover ref="modelControl" v-model="selectedModel" class="modelPill" syncModelSelection :disabled="busy" @openSettings="openSettings('mediaChannel')" />
               <el-select v-model="aspectRatio" class="formatPill" aria-label="画面比例" :disabled="busy">
                 <template #prefix><icon-aspect-ratio :size="15" aria-hidden="true" /></template>
                 <el-option v-for="ratio in aspectRatios" :key="ratio" :label="ratio" :value="ratio" />
@@ -86,12 +86,11 @@
 
 <script setup lang="ts">
 import axios from "axios";
-import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { onBeforeRouteLeave } from "vue-router";
 import { IconArrowUpRight, IconAspectRatio, IconChevronDown, IconClockHour4, IconDots, IconEdit, IconFolder, IconFolderOpen, IconPhotoPlus, IconPlayerPlayFilled, IconPlus, IconTrash } from "@tabler/icons-vue";
 import { imageTypes, validatePromptImages } from "@toonflow/node-truman-map/promptImages";
-import type { NodeAiModel } from "@toonflow/nodes-scaffold/nodeAi";
 import { t } from "@toonflow/i18n/vue";
 import attachmentList from "@/components/agent/attachmentList.vue";
 import libraryShell from "@/components/libraryShell.vue";
@@ -99,7 +98,7 @@ import modelPopover from "@/components/modelPopover.vue";
 import settings from "@/components/settings/index.vue";
 import workspacePicker from "@/pages/home/workspacePicker.vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
-import { customProviders, modelChoices } from "@/stores/settings";
+import { modelChoices } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 import shotStrip from "./shotStrip.vue";
 import type { PrevisRequest, SceneOpenMode } from "./sceneProject.vue";
@@ -108,8 +107,9 @@ const sceneProject = defineAsyncComponent(() => import("./sceneProject.vue"));
 const workspace = useWorkspaceStore();
 const picker = ref<InstanceType<typeof workspacePicker>>();
 const choosing = ref(false);
+const starting = ref(false);
 const opened = ref<{ directory: string; mode: SceneOpenMode; request?: PrevisRequest } | null>(null);
-const busy = computed(() => choosing.value || !!opened.value);
+const busy = computed(() => choosing.value || starting.value || !!opened.value);
 const promptInput = ref<HTMLTextAreaElement>();
 const imageInput = ref<HTMLInputElement>();
 const prompt = ref("");
@@ -118,26 +118,8 @@ const attachments = computed(() => images.value.map(file => ({ name: file.name, 
 const destination = ref("");
 const folderName = computed(() => destination.value.split(/[\\/]/).filter(Boolean).at(-1) || "工作目录");
 const selectedModel = ref("");
-const reasoningEffort = ref("");
+const modelControl = ref<InstanceType<typeof modelPopover>>();
 const activeModel = computed(() => modelChoices.value.find(item => item.value === selectedModel.value));
-const activeProtocol = computed(() => customProviders.value.find(provider => provider.id === activeModel.value?.providerId)?.protocol);
-const supportedReasoningLevels = shallowRef<NonNullable<NodeAiModel["reasoningLevels"]>>([]);
-watch([() => activeModel.value?.value, activeProtocol], async (_selection, _previous, onCleanup) => {
-  const model = activeModel.value;
-  supportedReasoningLevels.value = [];
-  reasoningEffort.value = "";
-  if (!model) return;
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
-  try {
-    const { data } = await axios.get<{ data: NodeAiModel[] }>("/api/ai/models", { signal: controller.signal });
-    if (!controller.signal.aborted) {
-      supportedReasoningLevels.value = data.data.find(item => item.providerId === model.providerId && item.modelId === model.modelId)?.reasoningLevels ?? [];
-    }
-  } catch (error) {
-    if (!controller.signal.aborted) console.warn("无法读取白模预演模型的推理档位", error);
-  }
-}, { immediate: true });
 const aspectRatio = ref("16:9");
 const duration = ref("auto");
 const settingsVisible = ref(false);
@@ -176,19 +158,29 @@ async function choose(action: "new" | "open" | "destination") {
   }
 }
 
-function submit() {
+async function submit() {
   const text = prompt.value.trim();
   if (busy.value || !destination.value || (!text && !images.value.length)) return;
-  const model = activeModel.value?.value;
+  const model = activeModel.value;
   if (!model && (images.value.length || !/^[^：:\r\n]{1,32}[：:]\s*\S/m.test(text))) {
     openSettings("mediaChannel");
     return;
   }
-  const targetDuration = model && duration.value !== "auto" ? `\n\n预演目标时长：约 ${duration.value} 秒。` : "";
-  opened.value = { directory: destination.value, mode: "generate", request: {
-    prompt: (text || "请参考附图搭建白模场景。") + targetDuration, format: aspectRatio.value, model,
-    images: [...images.value], thinking: supportedReasoningLevels.value.find(level => level === reasoningEffort.value),
-  } };
+  const picker = modelControl.value;
+  if (model && !picker) return;
+  starting.value = true;
+  try {
+    const thinking = model && picker ? await picker.getThinkingLevel(model) : undefined;
+    const targetDuration = model && duration.value !== "auto" ? `\n\n预演目标时长：约 ${duration.value} 秒。` : "";
+    opened.value = { directory: destination.value, mode: "generate", request: {
+      prompt: (text || "请参考附图搭建白模场景。") + targetDuration, format: aspectRatio.value, model: model?.value,
+      images: [...images.value], thinking,
+    } };
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === "AbortError")) ElMessage.error(error instanceof Error ? error.message : "无法读取模型思考档位");
+  } finally {
+    starting.value = false;
+  }
 }
 
 function addImages(files: File[]) {

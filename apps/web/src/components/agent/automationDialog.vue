@@ -68,7 +68,7 @@
               <el-option v-if="original?.sessionFile && original.sessionFile !== sourceFile" label="原对话" value="original" />
             </el-select>
           </el-form-item>
-          <el-form-item label="模型"><modelPopover v-model="model" v-model:reasoningEffort="thinking" :disabled="saving" agentLayout @openSettings="showModelSettings" /></el-form-item>
+          <el-form-item label="模型"><modelPopover ref="modelControl" v-model="model" :legacySelection="legacySelection" :disabled="saving" agentLayout @openSettings="showModelSettings" /></el-form-item>
         </div>
       </el-form>
       <template v-else-if="runTask">
@@ -109,7 +109,7 @@ import axios from "axios";
 import { ElMessageBox, type ButtonInstance } from "element-plus";
 import { IconDots } from "@tabler/icons-vue";
 import { locale, translate } from "@toonflow/i18n/vue";
-import { agentThinkingLevels, type AgentAutomation, type AgentAutomationCommand, type AgentSchedule } from "@toonflow/server/agent/types";
+import type { AgentAutomation, AgentAutomationCommand, AgentSchedule } from "@toonflow/server/agent/types";
 import { modelChoices } from "@/stores/settings";
 import modelPopover from "@/components/modelPopover.vue";
 
@@ -138,7 +138,11 @@ const name = ref("");
 const prompt = ref("");
 const kind = ref<AgentSchedule["kind"]>("daily");
 const model = ref("");
-const thinking = ref<string>("off");
+const legacySelection = computed(() => original.value ? {
+  model: JSON.stringify([original.value.providerId, original.value.modelId]),
+  reasoningEffort: original.value.thinkingLevel,
+} : undefined);
+const modelControl = ref<InstanceType<typeof modelPopover>>();
 const modelChoice = computed(() => modelChoices.value.find(choice => choice.value === model.value));
 const target = ref<"current" | "new" | "original">("new");
 const at = ref("");
@@ -177,8 +181,7 @@ function editTask(task?: AgentAutomation) {
   original.value = task;
   name.value = task?.name ?? "";
   prompt.value = task?.prompt ?? (props.timer ? props.initialPrompt ?? "" : "");
-  if (task) model.value = JSON.stringify([task.providerId, task.modelId]);
-  thinking.value = task?.thinkingLevel ?? "off";
+  if (legacySelection.value) model.value = legacySelection.value.model;
   target.value = task?.sessionFile ? task.sessionFile === props.sourceFile ? "current" : "original" : !task && props.timer && props.allowCurrent ? "current" : "new";
   const schedule = task?.schedule;
   kind.value = schedule?.kind ?? (!task && props.timer ? "once" : "daily");
@@ -238,6 +241,8 @@ function retryRun(task: AgentAutomation, runId: string) {
   return mutate(() => update({ action: "run", id: task.id, revision: task.revision, retryRunId: runId }));
 }
 async function saveTask() {
+  const picker = modelControl.value;
+  if (!picker) return;
   const saved = await mutate(async () => {
     if (!name.value.trim()) throw new Error(translate("请输入名称"));
     if (!prompt.value.trim()) throw new Error(translate("请输入提示词"));
@@ -261,10 +266,11 @@ async function saveTask() {
       try { Intl.DateTimeFormat("en", { timeZone: schedule.timeZone }); }
       catch { throw new Error(translate("无效的时区")); }
     }
+    const thinkingLevel = await picker.getThinkingLevel(selected);
     const sessionFile = target.value === "current" ? await props.ensureSession() : target.value === "original" ? original.value?.sessionFile : undefined;
     await update({ action: "save", id: original.value?.id, revision: original.value?.revision, task: { name: name.value.trim(),
       prompt: prompt.value.trim(), schedule, sessionFile, providerId: selected.providerId, modelId: selected.modelId,
-      thinkingLevel: agentThinkingLevels.find(level => level === thinking.value) ?? "off" } });
+      thinkingLevel } });
   });
   if (saved) await back();
 }

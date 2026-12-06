@@ -1,19 +1,8 @@
-import { z } from "@toonflow/nodes-scaffold/runtime";
+import type { z } from "@toonflow/nodes-scaffold/runtime";
 import { PerspectiveCamera } from "three";
-import { cameraViewSchema, type CameraView } from "./scene";
+import { cameraFramesSchema, type CameraView } from "@toonflow/nodes-scaffold/legacyPrevisDocument";
 
-export const anchorSchema = cameraViewSchema.extend({
-  id: z.string().min(1).default(() => crypto.randomUUID()),
-  time: z.number().min(0).max(300).optional(),
-  name: z.string().trim().min(1).max(80).optional(),
-  aspect: z.enum(["16:9", "9:16", "4:3", "1:1"]).optional(),
-}).strip();
-export type CameraAnchor = z.infer<typeof anchorSchema>;
-export const cameraFramesSchema = z.array(z.strictObject({
-  time: z.number().min(0).max(300),
-  view: cameraViewSchema,
-  easing: z.enum(["linear", "smooth", "cut"]),
-})).min(1).max(120).refine(frames => frames.every((frame, index) => !index || frame.time > frames[index - 1]!.time), "镜头时间必须递增");
+export { anchorSchema, cameraFramesSchema, type CameraAnchor } from "@toonflow/nodes-scaffold/legacyPrevisDocument";
 
 export function applyCamera(camera: PerspectiveCamera, view: CameraView) {
   const { position, fov, near, far } = view.camera;

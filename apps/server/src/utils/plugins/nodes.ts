@@ -6,6 +6,11 @@ import conf from "@/utils/conf";
 
 export const nodeNameSchema = z.string().max(96).regex(/^[a-z][a-zA-Z0-9]*$/);
 export const nodesDirectory = resolve(dirname(conf.path), "nodes");
+export const previsCompatibilityNode = "director3dNode";
+// ACT: 兼容包跟随白模预演的启停，旧的单独停用记录不再阻断历史场景。
+export function nodeAvailabilityName(name: string) {
+  return name === previsCompatibilityNode ? "trumanMap" : name;
+}
 const configRulesSchema = z.array(z.record(z.string(), z.json())).max(100);
 type ConfigRule = z.infer<typeof configRulesSchema>[number];
 
@@ -36,7 +41,7 @@ export async function readNode(name: string) {
   if (!rules.success) throw Object.assign(new Error("节点配置表单规则无效，请重新构建节点"), { status: 400 });
   return {
     name,
-    displayName: typeof metadata.displayName === "string" && metadata.displayName.trim() ? metadata.displayName : name,
+    displayName: name === previsCompatibilityNode ? "白模预演" : typeof metadata.displayName === "string" && metadata.displayName.trim() ? metadata.displayName : name,
     version: typeof metadata.version === "string" ? metadata.version.trim() : "",
     author: typeof metadata.author === "string" ? metadata.author : "",
     readme: typeof metadata.readme === "string" ? metadata.readme : "",

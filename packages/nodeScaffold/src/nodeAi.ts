@@ -1,4 +1,4 @@
-import { inject, onScopeDispose } from "vue";
+import { computed, inject, onScopeDispose, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
 import { runAgentLoop, type AgentTool, type AgentToolResult } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Context, type ImageContent, type Message, type Model, type TextContent } from "@earendil-works/pi-ai";
 import { EventSourceParserStream } from "eventsource-parser/stream";
@@ -7,7 +7,7 @@ import type { NodeOutput } from "./values";
 import { modelCache } from "./modelCache";
 export { invalidateNodeModels } from "./modelCache";
 
-type NodeThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type NodeThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type NodeAiModel = {
   providerId: string;
   providerLabel: string;
@@ -18,9 +18,53 @@ export type NodeAiModel = {
   maxOutputTokens?: number;
   reasoningLevels?: readonly NodeThinkingLevel[];
 };
+export type ModelReasoningSelection = Pick<NodeAiModel, "providerId" | "modelId">;
+export type ModelReasoningPreferences = {
+  getSelectedModel(): ModelReasoningSelection | undefined;
+  setSelectedModel(model: ModelReasoningSelection): void;
+  getMediaModel(type: NodeMediaType): ModelReasoningSelection | undefined;
+  setMediaModel(type: NodeMediaType, model: ModelReasoningSelection): void;
+  get(model: ModelReasoningSelection): NodeThinkingLevel | undefined;
+  set(model: ModelReasoningSelection, level: NodeThinkingLevel): void;
+};
+// 节点与 Web 应用分别打包，两端用同一个字符串注入键。
+export const modelReasoningPreferencesKey = "modelReasoningPreferences";
+
+export function useModelReasoningPreferences() {
+  return inject<ModelReasoningPreferences | undefined>(modelReasoningPreferencesKey, undefined);
+}
+
 export type NodeMediaModel = Omit<MediaModel, "mode"> & {
   mode?: (string | string[])[];
 };
+export type NodeMediaType = NodeMediaModel["type"];
+
+export function useMediaModelSelection(type: NodeMediaType, models: MaybeRefOrGetter<readonly NodeMediaModel[]>, legacySelection: Ref<string>, refreshModels?: () => void) {
+  const preferences = useModelReasoningPreferences();
+  const keyOf = (model: ModelReasoningSelection) => JSON.stringify([model.providerId, model.modelId]);
+  const choices = computed(() => new Map(toValue(models).map(model => [keyOf(model), model])));
+  const preferredKey = computed(() => {
+    const model = preferences?.getMediaModel(type);
+    return model ? keyOf(model) : undefined;
+  });
+  watch(preferredKey, key => {
+    if (key && !choices.value.has(key)) refreshModels?.();
+  });
+  return computed({
+    get: () => {
+      const key = preferredKey.value;
+      if (!key) return legacySelection.value;
+      return choices.value.has(key) ? key : choices.value.keys().next().value ?? "";
+    },
+    set: (value: string) => {
+      const model = choices.value.get(value);
+      if (!model) return;
+      if (preferences) preferences.setMediaModel(type, model);
+      else legacySelection.value = value;
+    },
+  });
+}
+
 export type NodeImageRequest = {
   directory: string;
   providerId: string;
@@ -74,6 +118,10 @@ export function groupNodeModels<T extends Pick<NodeAiModel, "providerId" | "prov
   return [...Map.groupBy(models, item => item.providerId)].map(([id, items]) => ({
     id, label: items[0]!.providerLabel, models: items,
   }));
+}
+
+export function resolveReasoningLevel(levels: NodeAiModel["reasoningLevels"], selected: string | undefined): NodeThinkingLevel | undefined {
+  return levels?.find(level => level === selected) ?? levels?.[0];
 }
 
 async function readResult<T>(response: Response): Promise<T> {

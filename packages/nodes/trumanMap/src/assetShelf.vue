@@ -2,7 +2,10 @@
   <section class="assetShelf" aria-label="素材库" @dragstart.prevent @pointermove="moveAssetDrag" @pointerup="finishAssetDrag" @pointercancel="cancelAssetDrag">
     <header class="shelfHeader">
       <h2>{{ selecting ? '选择笔刷素材' : '添加素材' }}</h2>
-      <el-button v-if="!selecting" size="small" :disabled="disabled" title="导入不超过 50 MB 的自包含 GLB" @click="fileInput?.click()"><icon-upload :size="15" />导入 GLB</el-button>
+      <div v-if="!selecting" class="shelfActions">
+        <el-button size="small" :disabled="disabled" title="导入不超过 50 MB 的自包含 GLB" @click="fileInput?.click()"><icon-upload :size="15" />导入 GLB</el-button>
+        <slot name="importActions" />
+      </div>
       <input ref="fileInput" class="fileInput" type="file" accept=".glb,model/gltf-binary" @change="importAsset" />
     </header>
     <assetSearchControls v-model="search" v-model:category="categoryChoice" v-model:theme="theme" v-model:itemType="itemType" :disabled="disabled" :selecting="selecting" :hasRecent="!!recentIds.length" />
@@ -295,7 +298,8 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); cancelAssetDrag(); });
   .el-button { --el-button-bg-color: var(--studioControlBackground); --el-button-border-color: var(--studioBorderColor, var(--el-border-color-light)); --el-button-hover-bg-color: var(--studioHoverBackground); --el-button-active-bg-color: var(--studioActiveBackground); --el-button-disabled-bg-color: var(--studioControlBackground); }
   .shelfHeader { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; gap: 8px; padding: 10px 12px 8px;
     h2 { font-size: 13px; font-weight: 600; }
-    .el-button { margin: 0; :deep(> span) { gap: 5px; } }
+    .shelfActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    :deep(.el-button) { margin: 0; > span { gap: 5px; } }
     .fileInput { display: none; }
   }
   .libraryHeading { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; gap: 8px; padding: 0 12px 8px; color: var(--el-text-color-secondary); font-size: 11px;

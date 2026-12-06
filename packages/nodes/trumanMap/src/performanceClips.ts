@@ -1,4 +1,5 @@
 import { z } from "@toonflow/nodes-scaffold/runtime";
+import { mannequinJoints } from "@toonflow/nodes-scaffold/legacyPrevisDocument";
 import { skeletalMotionSchema } from "./skeletalMotion";
 import { getPerformanceDefaultSpeed, type PerformanceEvent, type PerformanceTrack } from "./performanceDocument";
 import type { SceneObject } from "./sceneDocument";
@@ -23,7 +24,11 @@ const transformFrame = z.strictObject({
   time: seconds,
   position: vector.optional(),
   rotation: vector.optional(),
-  scale: z.tuple([z.number().finite().positive().max(1000), z.number().finite().positive().max(1000), z.number().finite().positive().max(1000)]).optional(),
+  scale: vector.optional(),
+});
+const legacyJointSchema = z.strictObject({
+  joint: z.enum(mannequinJoints),
+  keyframes: z.array(z.strictObject({ time: seconds, rotation: vector })).min(2).max(120),
 });
 export const performanceEffectClipSchema = z.strictObject({
   ...clipFields,
@@ -36,18 +41,26 @@ export const performanceEffectClipSchema = z.strictObject({
 });
 export const performanceClipSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...clipFields, kind: z.literal("move"), points: z.array(vector).min(2).max(64), mode: z.enum(["ground", "road", "air", "water", "path"]).optional(), traversal: z.enum(["auto", "walk", "crouch", "jump", "climb", "vault"]).optional() }),
-  z.strictObject({ ...clipFields, kind: z.literal("pose"), motion: skeletalMotionSchema.optional(), animation: identifier.optional(), action: z.enum(["wait", "interact", "work", "rest", "graze", "observe"]).optional(), target: identifier.optional() }),
-  z.strictObject({ ...clipFields, kind: z.literal("transform"), pivot: vector.optional(), keyframes: z.array(transformFrame).min(2).max(64) }),
+  z.strictObject({ ...clipFields, kind: z.literal("pose"), motion: skeletalMotionSchema.optional(), animation: identifier.optional(), legacyJoints: z.array(legacyJointSchema).min(1).max(16).optional(), action: z.enum(["wait", "interact", "work", "rest", "graze", "observe"]).optional(), target: identifier.optional() }),
+  z.strictObject({ ...clipFields, kind: z.literal("transform"), absolute: z.literal(true).optional(), pivot: vector.optional(), keyframes: z.array(transformFrame).min(2).max(120) }),
   z.strictObject({ ...clipFields, kind: z.literal("attach"), targetId: identifier, bone: identifier.optional(), position: vector.optional(), rotation: vector.optional() }),
   performanceEffectClipSchema,
 ]).superRefine((clip, context) => {
   if (clip.sourceIn >= clip.sourceOut || clip.sourceOut > clip.sourceDuration) context.addIssue({ code: "custom", path: ["sourceOut"], message: "源区间须满足0≤入点<出点≤源时长" });
   if (clip.kind === "transform") {
+    if (!clip.absolute && clip.keyframes.length > 64) context.addIssue({ code: "custom", path: ["keyframes"], message: "物件动画最多64帧" });
     if (clip.keyframes[0]!.time !== 0) context.addIssue({ code: "custom", path: ["keyframes"], message: "物件动画首帧时间必须为0" });
     for (let index = 0; index < clip.keyframes.length; index++) {
       const frame = clip.keyframes[index]!;
       if (frame.time > clip.sourceDuration || index && frame.time <= clip.keyframes[index - 1]!.time) context.addIssue({ code: "custom", path: ["keyframes", index, "time"], message: "关键帧时间须严格递增且不超过源时长" });
       if (!frame.position && !frame.rotation && !frame.scale) context.addIssue({ code: "custom", path: ["keyframes", index], message: "关键帧须包含位置、旋转或缩放" });
+      if (!clip.absolute && frame.scale?.some(value => value <= 0 || value > 1000)) context.addIssue({ code: "custom", path: ["keyframes", index, "scale"], message: "相对缩放必须大于0且不超过1000" });
+    }
+  }
+  if (clip.kind === "pose" && clip.legacyJoints) {
+    if (clip.animation || clip.motion || new Set(clip.legacyJoints.map(track => track.joint)).size !== clip.legacyJoints.length) context.addIssue({ code: "custom", path: ["legacyJoints"], message: "兼容关节轨道必须独立且互不重复" });
+    for (const [index, track] of clip.legacyJoints.entries()) {
+      if (track.keyframes[0]?.time !== 0 || track.keyframes.some((frame, order, frames) => frame.time > clip.sourceDuration || (order > 0 && frame.time <= frames[order - 1]!.time))) context.addIssue({ code: "custom", path: ["legacyJoints", index, "keyframes"], message: "关节动画从0开始，关键帧严格递增且不超过源时长" });
     }
   }
   if (clip.kind === "effect" && clip.effect !== "explosion" && (clip.parts || clip.strength !== undefined)) context.addIssue({ code: "custom", path: ["parts"], message: "部件飞散与初速度只用于爆炸片段" });

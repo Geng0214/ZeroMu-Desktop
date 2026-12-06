@@ -55,6 +55,7 @@ import type { GeneratedMedia, MediaTaskRecord } from "@toonflow/tools-scaffold/r
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useTaskCenterStore } from "@/stores/taskCenter";
+import { listIndependentCanvases, migrateIndependentCanvas, openIndependentCanvas, type IndependentCanvas } from "@/lib/independentCanvas";
 import { canvasContentName } from "@/pages/workspace/canvasFile";
 
 import mediaCostPanel from "@/components/mediaCostPanel.vue";
@@ -69,7 +70,7 @@ const mediaType = ref<"" | "image" | "video" | "audio">("");
 const costOpen = computed({ get: () => center.costVisible, set: value => { center.costVisible = value; } });
 const costPanel = ref<InstanceType<typeof mediaCostPanel>>();
 function refreshCosts() { void loadTasks(); if (costOpen.value) void costPanel.value?.load(); }
-const currentDirectory = computed(() => route.path.startsWith("/studio/") ? center.studioDirectory || workspace.project?.directory : workspace.project?.directory || center.studioDirectory);
+const currentDirectory = computed(() => route.path.startsWith("/studio/") ? center.studioDirectory || workspace.activeDirectory : workspace.activeDirectory || center.studioDirectory);
 const tasks = ref<MediaTaskRecord[]>([]);
 const total = ref(0);
 const page = ref(1);
@@ -163,27 +164,31 @@ async function locate(task: MediaTaskRecord) {
   if (locating.value) return;
   locating.value = task.id;
   try {
-    const canvasId = task.source.canvasId;
-    if (canvasId && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(canvasId)) {
-      await router.push({ path: "/workspace", query: { canvasId } });
-      const canvas = workspace.independentCanvas;
-      if (canvas?.canvasId !== canvasId) throw new Error("无法打开任务所属画布");
-      center.location = { directory: canvas.directory, canvasId: canvasContentName, nodeId: task.source.nodeId, token: crypto.randomUUID() };
-      center.visible = false;
-      return;
+    const source = task.source.canvasId;
+    if (!source) throw new Error("此任务未关联画布");
+    let canvas: IndependentCanvas | undefined;
+    if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(source)) {
+      canvas = await openIndependentCanvas({ canvasId: source }).catch(cause => {
+        if (axios.isAxiosError(cause) && cause.response?.status === 404) return undefined;
+        throw cause;
+      });
     }
-    if (workspace.project?.directory !== task.directory) {
-      // 先让原页面保存，再切换目录；路由取消时保持原项目。
-      const failure = await router.push("/canvas");
-      if (failure && route.path !== "/canvas") throw new Error("原工作空间尚未保存，请先完成保存再定位任务");
-      await workspace.openProject(task.directory);
+    if (!canvas) {
+      const sameSource = (entry?: { directory: string; canvasPath: string }) =>
+        entry?.directory === task.directory && entry.canvasPath === source;
+      const library = await listIndependentCanvases();
+      canvas = library.canvases.find(entry => sameSource(entry.legacySource) ||
+        (entry.directory === task.directory && source === canvasContentName));
+      if (!canvas) {
+        const legacy = library.legacyCanvases.find(entry => entry.canvasId === source || sameSource(entry) ||
+          (entry.directory === task.directory && entry.canvasId && source === canvasContentName));
+        if (legacy) canvas = (await migrateIndependentCanvas(legacy)).canvas;
+      }
     }
-    if (workspace.project?.directory !== task.directory) throw new Error("工作空间已切换，请重新定位任务");
-    const target = task.source.canvasId ? { path: "/workspace", query: { canvas: task.source.canvasId } } : { path: task.source.shotId ? "/workspace" : "/canvas" };
-    const failure = await router.push(target);
-    if (failure && route.path !== target.path) throw new Error("页面跳转未完成，请先处理当前页面的保存状态");
-    if (workspace.project?.directory !== task.directory) throw new Error("工作空间已切换，请重新定位任务");
-    if (task.source.canvasId) center.location = { directory: task.directory, canvasId: task.source.canvasId, nodeId: task.source.nodeId, token: crypto.randomUUID() };
+    if (!canvas) throw new Error("当前工作空间中找不到任务所属画布");
+    await router.push({ path: "/workspace", query: { canvasId: canvas.canvasId } });
+    if (workspace.independentCanvas?.canvasId !== canvas.canvasId) throw new Error("无法打开任务所属画布");
+    center.location = { directory: canvas.directory, canvasId: canvasContentName, nodeId: task.source.nodeId, token: crypto.randomUUID() };
     center.visible = false;
   } catch (cause) { error.value = message(cause); }
   finally { locating.value = ""; }

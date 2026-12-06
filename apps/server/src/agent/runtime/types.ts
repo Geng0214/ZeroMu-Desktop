@@ -2,7 +2,7 @@ import type { CanvasToolCall, QuestionRequest, ToolCall } from "@toonflow/tools-
 import type { AgentDeliveryMode, AgentQueue, AgentQueuedMessage } from "./delivery";
 export type { AgentDeliveryMode, AgentQueue, AgentQueuedMessage } from "./delivery";
 
-export const agentThinkingLevels = ["off", "low", "medium", "high", "xhigh"] as const;
+export const agentThinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type AgentThinkingLevel = typeof agentThinkingLevels[number];
 
 export type AgentSchedule =

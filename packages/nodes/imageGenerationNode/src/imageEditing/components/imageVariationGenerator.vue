@@ -1,13 +1,9 @@
 <template>
   <footer class="variationFooter">
-    <el-select v-model="settings.model" class="modelSelect" filterable :loading="modelsLoading" :disabled="busy" placeholder="选择图片模型" :aria-label="`${label}模型`" noDataText="请先在设置中添加图片模型" placement="top-start" @visible-change="visible => visible && refreshModels()">
-      <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
-      <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-        <el-option v-for="model in provider.models" :key="model.modelId" :label="model.label" :value="JSON.stringify([model.providerId, model.modelId])">
-          <modelIcon class="optionIcon" :model="model.modelId" :label="model.label" aria-hidden="true" /><span>{{ model.label }}</span>
-        </el-option>
-      </el-option-group>
-    </el-select>
+    <modelPicker v-model="modelSelection" class="modelSelect" :models="models" :loading="modelsLoading" :disabled="busy"
+      placeholder="选择图片模型" @open="refreshModels">
+      <template #empty>请先在设置中添加图片模型</template>
+    </modelPicker>
     <el-popover trigger="click" placement="top" :width="220" :disabled="busy || !selectedModel" :showArrow="false">
       <template #reference><el-button class="sizeButton" text :disabled="busy || !selectedModel" :aria-label="`${label}输出设置`">{{ settings.ratio || '比例' }} · {{ settings.size || '分辨率' }}</el-button></template>
       <div class="variationSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @wheel.stop @keydown.stop>
@@ -20,14 +16,13 @@
 </template>
 
 <script setup lang="ts">
-import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
+import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
+import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
 import { useNode, useVueFlow } from "@vue-flow/core";
-import { ElButton, ElOption, ElOptionGroup, ElPopover, ElSelect } from "element-plus";
+import { ElButton, ElOption, ElPopover, ElSelect } from "element-plus";
 import { IconSparkles } from "@tabler/icons-vue";
-import { useNodeAi, useNodeToolsContext, type NodeMediaModel, type NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
-import { groupNodeModels } from "@toonflow/nodes-scaffold/runtime";
-import { showNodeError } from "@toonflow/nodes-scaffold/runtime";
+import { getMediaCapabilityError, showNodeError, useNodeAi, useNodeToolsContext, type NodeMediaModel, type NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
 import { useImageVariationNode } from "../useImageVariationNode";
 
 const props = defineProps<{
@@ -49,8 +44,9 @@ const createVariation = useImageVariationNode();
 const models = ref<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const busy = computed(() => props.disabled || generating.value);
-const modelGroups = computed(() => groupNodeModels(models.value));
-const selectedModel = computed(() => models.value.find(item => JSON.stringify([item.providerId, item.modelId]) === props.settings.model));
+const legacyModel = computed({ get: () => props.settings.model, set: model => { props.settings.model = model; } });
+const modelSelection = useMediaModelSelection("image", models, legacyModel, refreshModels);
+const selectedModel = computed(() => models.value.find(item => JSON.stringify([item.providerId, item.modelId]) === modelSelection.value));
 const sizeOptions = computed(() => selectedModel.value?.imageSizes ?? []);
 const ratioOptions = computed(() => selectedModel.value?.imageRatios ?? []);
 let generationController: AbortController | undefined;
@@ -91,26 +87,34 @@ async function refreshModels() {
       inheritModelConfig = false;
     }
     models.value = result.filter(item => item.type === "image");
-    if (!props.settings.model) {
-      const choice = models.value[0];
-      props.settings.model = choice ? JSON.stringify([choice.providerId, choice.modelId]) : "";
+    if (!props.settings.model && models.value[0]) {
+      const { providerId, modelId } = models.value[0];
+      props.settings.model = JSON.stringify([providerId, modelId]);
     }
   } catch (error) { if (!disposed) showNodeError(error, "模型读取失败"); }
   finally { modelsLoading.value = false; }
 }
 
 async function generate() {
-  if (disposed || busy.value || modelsLoading.value || !selectedModel.value || !props.source || !props.prompt.trim()) return;
+  const choice = selectedModel.value;
+  if (disposed || busy.value || modelsLoading.value || !choice || !props.source || !props.prompt.trim()) return;
+  const { size, ratio } = props.settings;
+  const error = getMediaCapabilityError(choice, "image", {
+    size: size || undefined, ratio: ratio || undefined, n: 1, images: [{ path: props.source.url, mimeType: props.source.mimeType }],
+  });
+  if (error) return void showNodeError(error, `${props.label}失败`);
+  const selection = { providerId: choice.providerId, modelId: choice.modelId, size, ratio };
+  const model = modelSelection.value;
   const controller = generationController = new AbortController();
   generating.value = true;
   try {
-    const { nodeId, edgeId } = await createVariation({ ...props.settings, label: props.label, prompt: props.prompt }, controller.signal);
+    const { nodeId, edgeId } = await createVariation({ model, size, ratio, label: props.label, prompt: props.prompt }, controller.signal);
     const createdNode = findNode(nodeId);
     await getNodeTools().call({ nodeId, name: "node:getConfig", args: {} }, controller.signal);
     if (!createdNode || findNode(nodeId) !== createdNode || !getEdges.value.some(edge => edge.id === edgeId && edge.source === id && edge.sourceHandle === "image" && edge.target === nodeId && edge.targetHandle === "in")) {
       throw new Error("新节点或原图连接已变化，请在新节点中检查后生成");
     }
-    await getNodeTools().call({ nodeId, name: "node:generateImage", args: {} }, controller.signal);
+    await getNodeTools().call({ nodeId, name: "node:generateImage", args: { selection } }, controller.signal);
     emit("generated");
   } catch (error) { if (!controller.signal.aborted && !disposed) showNodeError(error, `${props.label}失败`); }
   finally { generating.value = false; generationController = undefined; }

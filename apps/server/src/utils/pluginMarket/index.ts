@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { t } from "@/lib/i18n";
 import type { PluginMarketPage } from "@/types/pluginMarket";
+import { previsCompatibilityNode } from "@/utils/plugins/nodes";
 
 const origin = "https://api.toonflow.net";
 const captchaSchema = z.object({ svg: z.string().min(1).max(131072), captcha: z.string().min(1).max(4096) });
@@ -80,7 +81,8 @@ export async function listPlugins(options: { page: number; limit: number; type: 
   const result = await request("/web/web/plugIn/getPlugIn", pageSchema, t`无法读取 Toonflow 插件目录，请重试`, options, token);
   return {
     total: result.total,
-    list: result.list.map(plugin => ({
+    list: result.list.filter(plugin => plugin.type !== "node" || (plugin.identifier.toLowerCase() !== previsCompatibilityNode.toLowerCase()
+      && plugin.fileName?.toLowerCase() !== `${previsCompatibilityNode.toLowerCase()}.umd.js`)).map(plugin => ({
       id: plugin.id,
       type: plugin.type,
       identifier: plugin.identifier,

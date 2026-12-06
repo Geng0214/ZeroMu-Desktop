@@ -15,8 +15,10 @@
       </div>
       <div class="worldActions">
         <span class="saveStatus" role="status">{{ busy || (aiController ? 'AI 正在创作' : statusMessage) }}</span>
+        <slot name="animationPlan" :blocked="locked || !!aiController || !!performanceDraft || timelineSeeking" />
         <button type="button" :disabled="locked || (performanceDraft ? performanceDraft.points.length < 2 : !history.length)" aria-label="撤销" title="撤销 Ctrl+Z" @click="undo"><icon-arrow-back-up :size="18" /></button>
         <button type="button" class="redoAction" :disabled="locked || !!performanceDraft || !redoHistory.length" aria-label="重做" title="重做 Ctrl+Shift+Z" @click="redo"><icon-arrow-forward-up :size="18" /></button>
+        <button v-if="exportAssets && chooseAssetFolder" type="button" class="saveSceneAsset" :disabled="locked || !!aiController" aria-label="保存场景到素材库" title="保存场景到素材库" @click="saveSceneToAssets"><icon-folder-plus :size="18" /><span>保存场景</span></button>
         <el-popover v-model:visible="exportMenuOpen" trigger="click" placement="bottom-end" :width="288" popperClass="exportMenuPopover" :disabled="locked || !studioCameras.length">
           <template #reference><button type="button" :class="{ exportHint: exportHint && studioCameras.length }" :disabled="locked || !studioCameras.length" aria-label="导出" :title="studioCameras.length ? '导出：分镜图、四视图、白模视频、场景微缩图、预演小样、镜头表（保存用 Ctrl+S，关闭时自动保存）' : '先分镜或加机位，再导出（保存用 Ctrl+S，关闭时自动保存）'"><icon-table-export :size="19" /></button></template>
           <div class="exportPanel">
@@ -68,7 +70,7 @@
       <button type="button" :class="{ active: editorPanel === 'life', hinting: performanceHint && editorPanel !== 'life' }" :aria-expanded="editorPanel === 'life'" :disabled="locked" aria-label="场景演绎" :title="performanceHint ? '演绎：播放、一键分镜、导出镜头表' : '演绎'" @click="toggleLife"><icon-heartbeat :size="23" stroke="1.4" /><span>演绎</span></button>
     </nav>
     <transition v-bind="panelTransition">
-      <cameraViewfinder v-if="viewfinderVisible && monitorCamera" class="cameraViewfinder" :aspect="filmAspectValue" :name="monitorCamera.name" :color="cameraColor(monitorCamera.id)" :focalLength="viewfinderFocalLength" :rangeLabel="monitorRangeLabel" :recording="timelineRunning" :disabled="cameraLocked"
+      <cameraViewfinder v-if="viewfinderVisible && monitorCamera" class="cameraViewfinder" :aspect="monitorCamera.legacyFormat ? filmFormats[monitorCamera.legacyFormat] : filmAspectValue" :name="monitorCamera.name" :color="cameraColor(monitorCamera.id)" :focalLength="viewfinderFocalLength" :rangeLabel="monitorRangeLabel" :recording="timelineRunning" :disabled="cameraLocked"
         @cameraMove="applyCameraMove" @shotSize="applyShotSize" @cameraAngle="applyCameraAngle" :hasPath="!!editTake?.path" :roll="monitorFraming?.roll ?? 0" :tracking="activeTrack?.mode ?? ''" :trackName="trackName" :trackPicking="trackPicking" :drawingPath="cameraPathDrawing" :trackSmooth="activeTrack?.smooth ?? trackingDefaults.smooth" :trackDeadzone="activeTrack?.deadzone ?? trackingDefaults.deadzone" :trackLimit="activeTrack?.limit ?? trackingDefaults.limit" :trackStabilize="activeTrack?.stabilize ?? trackingDefaults.stabilize" @trackSettings="setTrackingSettings" :shake="editTake?.shake ?? 0" :shakeRate="editTake?.shakeRate ?? 1" :hasShot="!!editTake" :keyActive="!!selectedShotKey && selectedShotKey.cameraId === monitorCamera.id" :easeInOut="editTake?.easing !== 'linear'" @shotFeel="setShotFeel"
         @canvas="setViewfinderCanvas" @gestureStart="beginCameraGesture" @gesture="moveCameraGesture" @gestureEnd="finishCameraGesture" @gestureCancel="cancelCameraGesture" @expand="setFilmPreview(true)"
         @track="toggleCameraTracking" @trackMode="setTrackingMode" @drawPath="toggleCameraPathDrawing" @addKey="addShotKeyAtPlayhead" @clearPath="clearCameraPath" />
@@ -87,6 +89,9 @@
     <transition v-bind="panelTransition">
       <performancePointEditor v-if="selectedPointEditor" :key="selectedPointEditor.key" class="performancePointCard" :style="pointEditorStyle" :name="selectedPointEditor.name" :color="selectedPointEditor.color" :index="selectedPointEditor.index" :total="selectedPointEditor.total" :arrival="selectedPointEditor.arrival" :dwell="selectedPointEditor.dwell" :speed="selectedPointEditor.speed" :height="selectedPointEditor.height" :eventText="selectedPointEditor.eventText" :inertia="selectedPointEditor.inertia" :teleportNext="selectedPointEditor.teleportNext" :clipRoute="selectedPointEditor.clipRoute" :followLine="selectedPointEditor.followLine" @updateFollowLine="changeFollowLine" :parkour="selectedPointEditor.parkour" @updateParkour="changeParkour" :incomingTeleport="selectedPointEditor.incomingTeleport" :disabled="locked" @updateArrival="changePointArrival" @updateDwell="changePointDwell" @updateSpeed="changePointSpeed" @updateHeight="changePointHeight" @updateEventText="changePointEventText" @updateInertia="changePointInertia" @updateTeleport="changePointTeleport" @remove="removeSelectedPoint" @close="closePointEditor" />
     </transition>
+    <transition v-bind="panelTransition">
+      <legacyAnimationEditor v-if="selectedLegacyAnimation" :key="selectedTrackId + ':' + selectedLegacyAnimation.id" class="legacyAnimationPanel floatingPanel" :clip="selectedLegacyAnimation" :disabled="locked || timelineSeeking" @change="change => changePerformanceClip(selectedTrackId, change.id, change)" @close="selectedPerformanceClipId = ''" />
+    </transition>
     <div v-if="objectCarrying" class="drawRouteHint floatingPanel carryHint" role="status"><kbd>滚轮</kbd>/<kbd>R</kbd> 转向 · 按住 <kbd>Shift</kbd> 抬高 · <kbd>Esc</kbd> 放回</div>
     <div v-else-if="trackPicking" class="drawRouteHint floatingPanel trackPickHint" role="status"><icon-target :size="14" />点要跟踪的那一点（物体上或地面上）· Esc 取消</div>
     <div v-else-if="cameraPathDrawing" class="drawRouteHint floatingPanel trackPickHint" role="status"><icon-route :size="14" />拖出机位轨迹 · 按住 Shift 升降 · Esc 取消</div>
@@ -96,7 +101,7 @@
       <button type="button" :disabled="locked || performanceDraft.points.length < 2" title="完成路线（Enter）" @click="finishPerformanceRoute()"><icon-check :size="14" />完成 <kbd>Enter</kbd></button>
       <button type="button" :disabled="locked" title="退出画线（Esc）" @click="exitPerformanceRoute">退出 <kbd>Esc</kbd></button>
     </div>
-    <div v-else-if="editorPanel === 'life' && !selectedPointEditor && !selectedCameraId && !filmPreview && !selectedPerformanceRoute && (subjectId || !timelineTracks.length)" class="drawRouteHint floatingPanel" role="note">按住物体拖出路线</div>
+    <div v-else-if="editorPanel === 'life' && !selectedPointEditor && !selectedLegacyAnimation && !selectedCameraId && !filmPreview && !selectedPerformanceRoute && (subjectId || !timelineTracks.length)" class="drawRouteHint floatingPanel" role="note">按住物体拖出路线</div>
     <div v-else-if="editorPanel === 'life' && !selectedPointEditor && !selectedCameraId && !filmPreview && selectedTrackId && timelineTracks.some(track => track.id === selectedTrackId && track.controller !== 'object')" class="drawRouteHint floatingPanel" role="note">拖点改位置 · 拖线加点 · 双击删点 · 拖终点外的小点接着画</div>
 
     <transition v-bind="panelTransition">
@@ -107,6 +112,7 @@
           <input type="color" :value="selectedObject.color" :disabled="locked" aria-label="物体颜色" @change="updateObject(selectedObject.id, { color: ($event.target as HTMLInputElement).value })" />
           <span :style="{ backgroundColor: selectedObject.color }" aria-hidden="true" />
         </label>
+        <button v-if="selectedObject.asset.legacyShape?.type === 'mannequin'" type="button" :disabled="locked" @click="openInspector('scene')">姿态</button>
         <button type="button" :disabled="locked" title="编辑此物体的演绎动线（E）" aria-keyshortcuts="E" @click="editObjectPerformance">动线<kbd>E</kbd></button>
         <span class="toolbarDivider" />
         <button type="button" :disabled="locked" aria-label="交给助手" title="交给助手，围绕这个物体继续修改" @click="handToAssistant"><icon-sparkles :size="17" /></button>
@@ -259,6 +265,7 @@
             </div>
           </template>
           <template v-else>
+            <legacyPoseInspector v-if="selectedObject?.asset.legacyShape?.type === 'mannequin'" :key="selectedObject.id" :shape="selectedObject.asset.legacyShape" :disabled="locked || timelineRunning" @update="updateLegacyPose" />
             <section class="editSection sceneObjects"><div v-for="object in modelValue.objects" :key="object.id" class="sceneObjectRow" :class="{ selected: subjectId === object.id }"><button type="button" :disabled="locked" @click="selectObject(object.id)"><icon-package :size="16" /><span>{{ object.name }}</span><icon-chevron-right :size="14" /></button><button type="button" :disabled="locked" :aria-label="`${object.visible ? '隐藏' : '显示'}${object.name}`" @click="updateObject(object.id, { visible: !object.visible })"><component :is="object.visible ? IconEye : IconEyeOff" :size="16" /></button></div></section>
           </template>
         </div>
@@ -269,7 +276,11 @@
       <aside v-show="assetsOpen" class="assetPanel floatingPanel">
         <button type="button" class="closeAssets" aria-label="收起素材库" @click="assetsOpen = false"><icon-x :size="16" /></button>
         <div v-if="replaceTargets.length" class="replaceBanner" role="status"><icon-replace :size="14" /><span>点一件素材，替换所选 {{ replaceTargets.length }} 件</span><button type="button" aria-label="取消替换" title="取消替换" @click="replaceTargets = []"><icon-x :size="13" /></button></div>
-        <assetShelf :localAssets="sceneAssets" :loadModel="loadModel" :disabled="locked" @assetsLoaded="availableAssets = $event" @addSet="id => { const template = setTemplates.find(item => item.id === id); if (template) applySetTemplate(template); }" @add="asset => replaceTargets.length ? replaceWithAsset(asset) : addAsset(asset)" @import="importFile" @assetDragStart="startAssetPlacement" @assetDragMove="moveAssetPlacement" @assetDrop="dropAsset" @assetDragCancel="cancelAssetPlacement" />
+        <assetShelf :localAssets="sceneAssets" :loadModel="loadModel" :disabled="locked" @assetsLoaded="availableAssets = $event" @addSet="id => { const template = setTemplates.find(item => item.id === id); if (template) applySetTemplate(template); }" @add="asset => replaceTargets.length ? replaceWithAsset(asset) : addAsset(asset)" @import="importFile" @assetDragStart="startAssetPlacement" @assetDragMove="moveAssetPlacement" @assetDrop="dropAsset" @assetDragCancel="cancelAssetPlacement">
+          <template v-if="chooseSceneLibraryModel" #importActions>
+            <el-button size="small" :disabled="locked" title="从素材库导入 GLB 模型" @click="importFile()">从素材库导入</el-button>
+          </template>
+        </assetShelf>
       </aside>
     </transition>
 
@@ -309,7 +320,18 @@
         </div>
         <div class="promptToolbar">
           <div class="promptSettings">
-            <agentModelPicker ref="modelPicker" v-model="modelKey" v-model:thinking="thinkingLevel" :models="aiModels ?? []" :loading="modelsLoading" :disabled="locked || voiceActive || !!aiController" @open="!aiModels?.length && !modelsLoading && emit('loadModels')" />
+            <modelPicker
+              ref="modelPickerRef"
+              v-model="modelKey"
+              v-model:reasoningEffort="thinkingLevel"
+              :models="aiModels ?? []"
+              :reasoningLevels="reasoningLevels"
+              :placeholder="modelsLoading ? translate('读取模型…') : translate('选择模型')"
+              :loading="modelsLoading"
+              :disabled="locked || voiceActive || !!aiController"
+              @open="emit('loadModels')">
+              <template #empty>{{ modelsLoading ? translate("读取模型…") : translate("请先在 Toonflow 设置中添加文本模型") }}</template>
+            </modelPicker>
           </div>
           <div class="promptActions">
           <button type="button" :disabled="locked || imagesReading || !!aiController || promptImages.length >= 4 && promptDocuments.length >= 10" aria-label="添加附件" :title="aiController ? '生成期间仅支持发送文字' : '添加图片或文本文档，也可直接粘贴、拖进来；图片最多 4 张（单张 10 MB），文档最多 10 个（单个 400 KB）'" @click="imagePicker?.click()"><icon-paperclip :size="17" /></button>
@@ -338,7 +360,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ElButton, ElCheckbox, ElIcon, ElPopover, ElProgress, ElSlider, ElSwitch } from "element-plus";
 import { markMessages, t, translate } from "./previsMessages";
 import { IconTableExport, IconCut, IconX, IconSparkles, IconPackage, IconArrowUp, IconArrowBackUp, IconArrowForwardUp, IconPlayerPause, IconCopy, IconTrash, IconLoader2, IconFocusCentered, IconChevronUp, IconChevronDown, IconChevronLeft, IconChevronRight, IconRotate, IconTiltShift, IconArrowsDiagonal, IconArrowBarDown, IconFeather, IconEye, IconEyeOff } from "@tabler/icons-vue";
@@ -347,8 +369,9 @@ import { IconPaperclip, IconPencil, IconCornerDownRight, IconListDetails, IconPl
 import { IconMicrophone, IconPlayerStop, IconCheck, IconHeartbeat, IconRoute, IconMinimize, IconTarget, IconBuildingPavilion, IconBuildingSkyscraper, IconBuildingArch, IconWand, IconUserStar, IconReplace, IconMovie } from "@tabler/icons-vue";
 import { applySceneCoverage, extractSpeakers, findAxisCrossings, getRouteAxes, routeAxis, splitScenes, withStageMoves, withTalkClips } from "./shotCoverage";
 import { stagePoseAt } from "./stageShots";
-import { IconPhoto, IconLayoutGrid, IconMap, IconFileText, IconVideo } from "@tabler/icons-vue";
-import { createYielder, createZip, defaultExportPicks, encodeCanvas, exportEta, exportItemInfo, exportItemKeys, yieldToBrowser, type CanvasExportBundle, type ExportItem, type ExportPicks, type ExportProgress } from "./exportBundle";
+import { IconPhoto, IconLayoutGrid, IconMap, IconFileText, IconVideo, IconFolderPlus } from "@tabler/icons-vue";
+import type { AssetExportEntries } from "@toonflow/nodes-scaffold/nodeDocument";
+import { createYielder, createZip, defaultExportPicks, encodeCanvas, exportEta, exportItemInfo, exportItemKeys, exportSceneAssetEntries, yieldToBrowser, type CanvasExportBundle, type ExportItem, type ExportPicks, type ExportProgress } from "./exportBundle";
 import { captureFourViews, captureOverview, countVideoFrames, previsFps, renderProgramVideos, type ProgramPlan } from "./exportRender";
 import { castInFrame, createEdl, createFloorPlanSvg, createShotListHtml, describeShotPrompt, describeShotSize, lineOverrun, type InventoryRow, type PlanCamera, type PlanItem, type PlanRoute, type ShotListRow } from "./shotList";
 import { getAssetItemType } from "./assetMetadata";
@@ -357,10 +380,10 @@ import { getAssetSearchText, isCatalogDerivative, matchesSearchToken } from "./a
 import { summarizeScene, type StudioEventFile, type StudioEventInput, type StudioEventName } from "./editorEvents";
 import { createOccupancy, faceRotation, measureAssetFootprint, rectFor, rectsOverlap, replaceObjectsAsset } from "./setDressing";
 import { buildSetTemplate, findSetTemplateSpot, getWorldHalf, matchSetTemplate, setTemplates, type SetTemplate } from "./setTemplates";
-import type { NodeAiModel } from "@toonflow/nodes-scaffold/runtime";
+import { resolveReasoningLevel, useModelReasoningPreferences, type NodeAiModel } from "@toonflow/nodes-scaffold/nodeAi";
 import { createBrowserAsr, isBrowserAsrSupported, type BrowserAsrState } from "./browserAsr";
 import { answerAgentQuestion, type AgentSteering, type CreationImage, type CreationProgress, type ThinkingLevel } from "./singleAgent";
-import agentModelPicker from "./agentConversation/agentModelPicker.vue";
+import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
 import agentPromptMenu, { type PromptMenuItem } from "./agentConversation/agentPromptMenu.vue";
 import { parseSkillCommand, type HostSkill } from "./agentHost";
 import { createReplyStream, type AgentMessage, type AgentTextPart, type AgentToolPart } from "./agentConversation";
@@ -372,11 +395,14 @@ import { agentSessionName, applyCompaction, autoCompactableMessages, compactable
 import assetShelf from "./assetShelf.vue";
 import sceneBrushPanel from "./sceneBrushPanel.vue";
 import sceneAssetsPanel from "./sceneAssetsPanel.vue";
+import legacyPoseInspector from "./legacyPoseInspector.vue";
+import legacyAnimationEditor from "./legacyAnimationEditor.vue";
+import type { LegacyShape } from "./legacySceneObjectDocument";
 import performancePointEditor from "./performancePointEditor.vue";
 import cameraViewfinder, { type ViewfinderDelta } from "./cameraViewfinder.vue";
 import cameraAnchorEditor from "./cameraAnchorEditor.vue";
 import cameraKeyEditor from "./cameraKeyEditor.vue";
-import { cameraTrackSchema, splitCameraShot, type CameraShot, getShotKeyValues, toFraming, type ShotKeyValues, type CameraTake, type CameraTracking, getTopShotFront, toPathAnchors, trackingDefaults, type PathPoint, createSceneCamera, flyCamera, getCameraBasis, getCameraFocalLength, getCameraFov, getCameraGap, getCameraShot, getCameraShotAt, getPathLength, getProgramCamera, getProgramSegments, numberProgramSegments, filmAspect, getFilmFrameHeight, getFilmSize, setFilmFormat, filmFormats, filmFormatNames, type FilmFormat, insertCameraShot, applyTakeMove, applyTakeSize, applyTakeAngle, cameraAngleKinds, describeCameraAngle, cameraMoveKinds, shotSizeKinds, lookCamera, minFilmSeconds, minShotSeconds, moveCamera, reframeCameraTake, removeCameraShot as withoutCameraShot, rollCamera, sampleSceneCamera, setCameraTakePath, updateCameraTake, zoomCamera, type CameraFraming, type SceneCamera } from "./cameraDocument";
+import { cameraTrackSchema, splitCameraShot, type CameraShot, getShotKeyValues, legacyViewKeyAt, toFraming, type ShotKeyValues, type CameraTake, type CameraTracking, getTopShotFront, toPathAnchors, trackingDefaults, type PathPoint, createSceneCamera, flyCamera, getCameraBasis, getCameraFocalLength, getCameraFov, getCameraGap, getCameraShot, getCameraShotAt, getPathLength, getProgramCamera, getProgramSegments, numberProgramSegments, filmAspect, getFilmFrameHeight, getFilmSize, setFilmFormat, filmFormats, filmFormatNames, type FilmFormat, insertCameraShot, applyTakeMove, applyTakeSize, applyTakeAngle, cameraAngleKinds, describeCameraAngle, cameraMoveKinds, shotSizeKinds, lookCamera, minFilmSeconds, minShotSeconds, moveCamera, reframeCameraTake, removeCameraShot as withoutCameraShot, rollCamera, sampleSceneCamera, setCameraTakePath, updateCameraTake, zoomCamera, type CameraFraming, type SceneCamera } from "./cameraDocument";
 import type { TimelineFolder } from "./sceneDocument";
 import { agentTouchedObjectIds, mergeSceneEdits } from "./sceneMerge";
 import performanceTimeline, { type TimelineItem } from "./performanceTimeline.vue";
@@ -417,8 +443,8 @@ const props = defineProps<{
    * check 在渲染前先查画布有没有图片、视频节点插件，缺了直接报错，别等整段渲染完。
    */
   exportCanvas?: { check: (needs: { image: boolean; video: boolean; text: boolean }) => Promise<void>; deliver: (bundle: CanvasExportBundle, signal: AbortSignal, onNode?: () => void) => Promise<number> };
-  /** 白模预演独立打开时才有：导出包按 ZIP 里的目录结构存进全局素材库的新文件夹，返回实际文件夹路径。 */
-  exportAssets?: (folder: string, files: { path: string; file: Blob }[], signal: AbortSignal) => Promise<string>;
+  /** 独立打开时可将可编辑场景或分镜导出包存进素材库，返回实际文件夹路径。 */
+  exportAssets?: (folder: string, files: AssetExportEntries, signal: AbortSignal) => Promise<string>;
   /** 导出到素材库前让用户选位置、给文件夹命名，返回素材库内路径；取消返回 undefined。 */
   chooseAssetFolder?: (defaultName: string) => Promise<string | undefined>;
   /** 画布上连进来的上游剧本文字。 */
@@ -433,6 +459,7 @@ const props = defineProps<{
   conversationStore?: { load: (signal: AbortSignal) => Promise<unknown>; save: (value: StoredAgentSessions) => Promise<void> };
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: SceneDocument]; save: []; close: []; loadModels: []; }>();
+const chooseSceneLibraryModel = inject<((signal: AbortSignal) => Promise<File | undefined>) | undefined>("chooseSceneLibraryModel", undefined);
 const canvas = ref<HTMLCanvasElement>();
 const productionOpen = ref(false);
 const panelTransition = { enterActiveClass: "panelEnterActive", enterFromClass: "panelEnterFrom", enterToClass: "panelEnterTo", leaveActiveClass: "panelLeaveActive", leaveFromClass: "panelLeaveFrom", leaveToClass: "panelLeaveTo" };
@@ -624,6 +651,12 @@ function setTimelineHeight(value: number) {
 const timelineSeeking = ref(false);
 const timelineTracks = computed(() => getPerformanceTracks(aiPreviewDocument.value?.life ?? props.modelValue.life, aiPreviewDocument.value?.objects ?? props.modelValue.objects, aiPreviewDocument.value?.objectGroups ?? props.modelValue.objectGroups));
 const timelineVisible = computed(() => editorPanel.value === "life");
+const selectedLegacyAnimation = computed(() => {
+  if (!timelineVisible.value || !selectedPerformanceClipId.value || selectedCameraId.value || filmPreview.value) return;
+  const track = timelineTracks.value.find(item => item.id === selectedTrackId.value);
+  const clip = track?.clips?.find(item => item.id === selectedPerformanceClipId.value);
+  if (clip?.kind === "transform" && clip.absolute || clip?.kind === "pose" && clip.legacyJoints) return clip;
+});
 const timelineWorldSeconds = computed(() => Date.parse(displayTime.value.date + "T00:00:00Z") / 1000 + displayTime.value.hour * 3600);
 const timelineStarts = computed(() => Object.fromEntries((lifeStatus.value.groups ?? []).flatMap(group => group.startTime === undefined ? [] : [[group.id, group.startTime]])));
 const timelineCompleted = computed(() => {
@@ -893,7 +926,7 @@ const promptInput = ref<HTMLTextAreaElement>();
 const imagePicker = ref<HTMLInputElement>();
 const promptImages = shallowRef<PromptImage[]>([]);
 const imagesReading = ref(false);
-const modelPicker = ref<InstanceType<typeof agentModelPicker>>();
+const modelPickerRef = ref<InstanceType<typeof modelPicker>>();
 // ACT: 和宿主画布 Agent 的输入框对齐：多行输入（Enter 发送、Shift+Enter 换行）、附件（图片 + 文本文档，可粘贴、拖进来）、
 // @ 提及场景里的人物物件机位、/ 选技能、生成中 Enter 排队 / Ctrl+Enter 引导、编辑重发。
 type PromptDocument = { id: string; name: string; text: string; size: number };
@@ -925,11 +958,43 @@ const performanceContextLabel = computed(() => {
   return [object?.name, clip?.name].filter(Boolean).join(" · ") || translate("场景演绎");
 });
 const performancePlanningId = ref("");
-const modelKey = ref("");
-const thinkingLevel = ref<ThinkingLevel | "">("");
-const thinkingLabels: Record<ThinkingLevel, string> = { off: "关闭", minimal: "最小", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高" };
-const selectedAiModel = computed(() => props.aiModels?.find(model => JSON.stringify([model.providerId, model.modelId]) === modelKey.value));
-const reasoningLevels = computed(() => selectedAiModel.value?.reasoningLevels?.filter(level => Object.hasOwn(thinkingLabels, level)) ?? []);
+const localModelKey = ref("");
+const localThinkingLevel = ref("");
+const reasoningPreferences = useModelReasoningPreferences();
+const preferredModelKey = computed(() => {
+  const choice = reasoningPreferences?.getSelectedModel();
+  return choice ? hostModelKey(choice) : undefined;
+});
+const modelOptions = computed(() => new Map(props.aiModels?.map(model => [hostModelKey(model), model])));
+const modelKey = computed({
+  get: () => {
+    const key = preferredModelKey.value ?? localModelKey.value;
+    if (!key || modelOptions.value.has(key)) return key;
+    return modelOptions.value.keys().next().value ?? "";
+  },
+  set: (value: string) => {
+    const choice = modelOptions.value.get(value);
+    if (!choice) return;
+    if (reasoningPreferences) reasoningPreferences.setSelectedModel(choice);
+    else localModelKey.value = value;
+  },
+});
+const selectedAiModel = computed(() => modelOptions.value.get(modelKey.value));
+const reasoningLevels = computed(() => selectedAiModel.value?.reasoningLevels ?? []);
+const thinkingLevel = computed({
+  get: () => {
+    const model = selectedAiModel.value;
+    const saved = model && reasoningPreferences?.get(model);
+    return resolveReasoningLevel(reasoningLevels.value, saved ?? localThinkingLevel.value) ?? "";
+  },
+  set: (value: string) => {
+    const model = selectedAiModel.value;
+    const level = reasoningLevels.value.find(item => item === value);
+    if (!model || !level) return;
+    if (reasoningPreferences) reasoningPreferences.set(model, level);
+    else localThinkingLevel.value = level;
+  },
+});
 const voiceSupported = isBrowserAsrSupported();
 const voiceState = ref<BrowserAsrState>("idle");
 const voiceActive = computed(() => voiceState.value !== "idle");
@@ -1365,7 +1430,7 @@ function seekFilm(time: number) {
 function addCamera() {
   if (cameraLocked.value) return;
   const cameras = props.modelValue.cameras ?? [];
-  if (cameras.length >= 24) { fail(new Error("最多放置24个机位")); return; }
+  if (cameras.filter(camera => !camera.legacyRole).length >= 24) { fail(new Error("最多放置24个机位")); return; }
   let number = 1;
   while (cameras.some(camera => camera.name === "机位 " + number)) number++;
   try {
@@ -2484,7 +2549,12 @@ function applyGestureToKey(gesture: NonNullable<typeof cameraGesture.value>) {
   const target = keyTarget();
   if (!target || target.camera.id !== gesture.id || target.shot.id !== gesture.shotId) return false;
   const { start, framing } = gesture;
-  if (Math.hypot(start.position.x - framing.position.x, start.position.y - framing.position.y, start.position.z - framing.position.z) > 0.0001) return false;
+  const moving = Math.hypot(start.position.x - framing.position.x, start.position.y - framing.position.y, start.position.z - framing.position.z) > 0.0001;
+  if (moving) {
+    if (!target.key.legacyView) return false;
+    return writeShotKeys(target.camera.id, target.shot.id, keys => keys.map(item => item.id === target.key.id && item.legacyView
+      ? { ...item, legacyView: { ...item.legacyView, position: framing.position, target: framing.target } } : item));
+  }
   const angles = (value: CameraFraming) => { const basis = getCameraBasis(value); return { yaw: Math.atan2(basis.forward.x, -basis.forward.z) * 180 / Math.PI, pitch: Math.asin(Math.min(1, Math.max(-1, basis.forward.y))) * 180 / Math.PI }; };
   const before = angles(start), after = angles(framing);
   const wrap = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;
@@ -2711,10 +2781,11 @@ function addShotKey(cameraId: string, shotId: string, at: number, x?: number) {
   const time = Math.min(1, Math.max(0, Math.round(at * 10000) / 10000));
   const existing = shot.keys?.find(key => Math.abs(key.at - time) * (shot.end - shot.start) < 0.05);
   if (existing) { selectShotKey(cameraId, shotId, existing.id, x); return; }
-  if ((shot.keys?.length ?? 0) >= 64) { notice.value = translate("一段镜头最多64个关键点"); return; }
+  const legacy = legacyViewKeyAt(shot, time);
+  if ((shot.keys?.length ?? 0) >= (legacy ? 120 : 64)) { notice.value = legacy ? "一段镜头最多120个关键点" : translate("一段镜头最多64个关键点"); return; }
   const id = crypto.randomUUID();
   // 新关键点要等存档回写后才查得到，这里直接按已知的时刻选中它。
-  if (writeShotKeys(cameraId, shotId, keys => [...keys, { id, at: time, ...roundKey(getShotKeyValues(shot, time)) }])) openShotKey(cameraId, shot, id, time, x);
+  if (writeShotKeys(cameraId, shotId, keys => [...keys, { id, at: time, ...(legacy ?? roundKey(getShotKeyValues(shot, time))) }])) openShotKey(cameraId, shot, id, time, x);
 }
 function addShotKeyAtPlayhead() {
   const camera = monitorCamera.value && getStoredCamera(monitorCamera.value.id);
@@ -3205,7 +3276,7 @@ async function activateLifeWorld() {
   await nextTick();
   if (!selectedAiModel.value) {
     notice.value = translate("请在下方选择模型和思考强度，然后发送。");
-    modelPicker.value?.open();
+    modelPickerRef.value?.open();
     return;
   }
   await runAi();
@@ -3721,14 +3792,19 @@ async function dropAsset(x: number, y: number) {
   finally { if (!disposed && version === assetDropVersion) busy.value = ""; }
   if (dropped && !disposed && version === assetDropVersion) { await nextTick(); selectObject(dropped); }
 }
-async function importFile(file: File) {
+async function importFile(file?: File) {
   if (locked.value) return;
-  busy.value = translate("导入模型");
+  const signal = operationController.signal;
+  busy.value = file ? translate("导入模型") : translate("从素材库导入");
   try {
-    const asset = await props.importModel(file, operationController.signal);
-    if (disposed) return;
-    commit({ ...props.modelValue, objects: [...props.modelValue.objects, createSceneObject(asset, newAssetPosition())] });
-  } catch (error) { fail(error); }
+    const selected = file ?? await chooseSceneLibraryModel?.(signal);
+    if (!selected || disposed || signal.aborted) return;
+    busy.value = translate("导入模型");
+    const asset = await props.importModel(selected, signal);
+    if (disposed || signal.aborted) return;
+    const scene = latestScene();
+    commit({ ...scene, objects: [...scene.objects, createSceneObject(asset, newAssetPosition())] });
+  } catch (error) { if (!signal.aborted) fail(error); }
   finally { if (!disposed) busy.value = ""; }
 }
 
@@ -3801,25 +3877,25 @@ function removeSession(id: string) {
   saveSessions();
 }
 /** 把 fold 这些较早的消息折成记忆摘要（并入已有摘要），之后每轮只带摘要和没折的消息。 */
-async function compactSession(session: AgentSession, fold: AgentMessage[], signal: AbortSignal) {
+async function compactSession(session: AgentSession, fold: AgentMessage[], signal: AbortSignal, selectedKey: string) {
   if (!fold.length) return false;
-  if (!props.generateText || !selectedAiModel.value) throw new Error("请先选择模型");
+  if (!props.generateText || !modelOptions.value.has(selectedKey)) throw new Error("请先选择模型");
   compacting.value = true;
   try {
-    const summary = await props.generateText({ modelKey: modelKey.value, systemPrompt: compactionSystemPrompt, prompt: compactionPrompt(session.summary, fold), signal });
+    const summary = await props.generateText({ modelKey: selectedKey, systemPrompt: compactionSystemPrompt, prompt: compactionPrompt(session.summary, fold), signal });
     signal.throwIfAborted();
     if (!applyCompaction(session, summary, fold.at(-1)!.id)) throw new Error("模型没有返回摘要");
     saveSessions();
     return true;
   } finally { compacting.value = false; }
 }
-async function compactNow() {
+async function compactNow(selectedKey = modelKey.value) {
   if (sessionBusy.value || locked.value || !canCompact.value) return;
-  if (!selectedAiModel.value) { notice.value = translate("请先在下方选择模型，再压缩上下文。"); modelPicker.value?.open(); return; }
+  if (!modelOptions.value.has(selectedKey)) { notice.value = translate("请先在下方选择模型，再压缩上下文。"); modelPickerRef.value?.open(); return; }
   const controller = new AbortController();
   compactionController.value = controller;
   const session = activeSession.value;
-  try { await compactSession(session, compactableMessages(session, 2), AbortSignal.any([controller.signal, operationController.signal])); }
+  try { await compactSession(session, compactableMessages(session, 2), AbortSignal.any([controller.signal, operationController.signal]), selectedKey); }
   catch (error) { if (!disposed && !controller.signal.aborted) notice.value = t`上下文压缩没有完成：${error instanceof Error ? error.message : translate("摘要生成失败")}`; }
   finally { compactionController.value = undefined; }
 }
@@ -4207,9 +4283,10 @@ function stopAi() {
   viewport?.sync({ ...viewportDocument(), view: viewport.getView() });
 }
 /** queued：排队消息轮到时直接发它的文字，不动输入框里正在写的草稿。 */
-async function runAi(queued?: { text: string }) {
+async function runAi(queued?: { text: string }, requested?: { modelKey: string; thinkingLevel?: ThinkingLevel }) {
   if (performanceDraft.value) { notice.value = translate("请先完成或取消正在绘制的路线。"); return; }
-  if (aiController.value || locked.value || compacting.value || voiceActive.value || imagesReading.value || !props.generateAi || (queued ? !queued.text.trim() : !prompt.value.trim() && !promptImages.value.length && !promptDocuments.value.length) || !selectedAiModel.value) return;
+  const selection = requested ?? { modelKey: modelKey.value, thinkingLevel: thinkingLevel.value || undefined };
+  if (aiController.value || locked.value || compacting.value || voiceActive.value || imagesReading.value || !props.generateAi || (queued ? !queued.text.trim() : !prompt.value.trim() && !promptImages.value.length && !promptDocuments.value.length) || !modelOptions.value.has(selection.modelKey)) return;
 
   if (objectDraft.value) {
     try {
@@ -4306,14 +4383,14 @@ async function runAi(queued?: { text: string }) {
       // 直接改消息上的状态：进度事件要等下一帧才刷新，面板不在前台时会一直停在“连接创作服务”。
       const pending = activeAssistantMessage();
       if (pending) pending.statusText = "正在压缩上下文…";
-      try { await compactSession(session, fold, generationController.signal); }
+      try { await compactSession(session, fold, generationController.signal, selection.modelKey); }
       catch (error) {
         generationController.signal.throwIfAborted();
         receiveAiProgress({ type: "status", warning: true, message: `上下文没有压缩成功，本轮只带最近的对话：${error instanceof Error ? error.message : "摘要生成失败"}` });
       }
     }
     const context = sessionHistory(session, turnId);
-    const result = await props.generateAi({ prompt: modelInstruction, userPrompt: said, images, documents: documents.map(({ name, text }) => ({ name, text })), skill: skill?.name, takeSteering: () => aiController.value === generationController ? takeSteering() : [], modelKey: modelKey.value, thinkingLevel: thinkingLevel.value || undefined, document: clone(baseDocument), assets: availableAssets.value, terrainObstacles: viewport?.getPerformanceTerrainObstacles(), selectedId: performanceOnly ? planningObjectId : anchor?.kind === "object" ? anchor.objectId : undefined, performanceOnly, lifeGroupId: planningTrackId, performanceClipId: planningClipId, anchor, history: context.turns, historySummary: context.summary, signal: generationController.signal,
+    const result = await props.generateAi({ prompt: modelInstruction, userPrompt: said, images, documents: documents.map(({ name, text }) => ({ name, text })), skill: skill?.name, takeSteering: () => aiController.value === generationController ? takeSteering() : [], modelKey: selection.modelKey, thinkingLevel: selection.thinkingLevel, document: clone(baseDocument), assets: availableAssets.value, terrainObstacles: viewport?.getPerformanceTerrainObstacles(), selectedId: performanceOnly ? planningObjectId : anchor?.kind === "object" ? anchor.objectId : undefined, performanceOnly, lifeGroupId: planningTrackId, performanceClipId: planningClipId, anchor, history: context.turns, historySummary: context.summary, signal: generationController.signal,
       onStatus: text => { if (!disposed && aiController.value === generationController && !generationController.signal.aborted) receiveAiProgress({ type: "status", message: text }); },
       onProgress: event => { if (!disposed && aiController.value === generationController && (!generationController.signal.aborted || event.type === "status" && event.warning)) receiveAiProgress(event); },
       onPreviewDocument: value => { if (aiController.value === generationController) previewAiDocument(value); },
@@ -4651,6 +4728,14 @@ function updateObject(id: string, patch: Partial<SceneObject>) {
     commit({ ...props.modelValue, objects: props.modelValue.objects.map(object => object.id === id ? updated : object) });
     return updated;
   } catch (error) { fail(error); }
+}
+function updateLegacyPose(legacyShape: LegacyShape) {
+  if (locked.value || timelineRunning.value) return;
+  const scene = latestScene();
+  const object = scene.objects.find(item => item.id === subjectId.value);
+  if (!object || object.asset.legacyShape?.type !== "mannequin") return;
+  const next = { ...object, height: undefined, asset: { ...object.asset, legacyShape } };
+  commit({ ...scene, objects: scene.objects.map(item => item.id === object.id ? next : item) });
 }
 function renameObject(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -5000,13 +5085,34 @@ function flushView() {
   const time = snapshotRuntime ? viewport.getWorldTime() : props.modelValue.time;
   commit({ ...props.modelValue, objects, time, atmosphere: atmosphereValue, view: viewport.getView(), ...(life && snapshotRuntime ? { life: { ...life, time: Math.min(86400, viewport.getLifeTime()) } } : {}) }, atmosphereChanged);
 }
-async function requestSave() {
+async function flushEdits() {
   finishCameraGesture();
-  if (performanceDraft.value) { notice.value = translate("请先完成或取消正在绘制的路线，再保存场景。"); return; }
-  if (terrainColorDraft.value && !applyTerrainColor(terrainColorDraft.value)) return;
-  if (viewport?.finishTerrainStroke() === false) return;
+  if (performanceDraft.value) { notice.value = translate("请先完成或取消正在绘制的路线，再保存场景。"); return false; }
+  if (terrainColorDraft.value && !applyTerrainColor(terrainColorDraft.value)) return false;
+  if (viewport?.finishTerrainStroke() === false) return false;
   await nextTick();
-  flushView(); await nextTick(); emit("save");
+  flushView();
+  await nextTick();
+  return !disposed;
+}
+async function requestSave() {
+  if (await flushEdits()) emit("save");
+}
+async function saveSceneToAssets() {
+  const { chooseAssetFolder, exportAssets } = props;
+  if (!chooseAssetFolder || !exportAssets || locked.value || aiController.value || !viewport) return;
+  const { signal } = operationController;
+  let savingAsset = false;
+  try {
+    if (!await flushEdits()) return;
+    const folder = await chooseAssetFolder(`白模场景${fileSceneName()}-${exportStamp()}`);
+    if (!folder || disposed || locked.value || aiController.value) return;
+    savingAsset = true;
+    busy.value = translate("正在保存白模场景");
+    const target = await exportAssets(folder, exportSceneAssetEntries(latestScene(), props.loadModel, signal), signal);
+    if (!disposed) notice.value = t`白模场景已保存到素材库“${target}”`;
+  } catch (error) { if (!signal.aborted) fail(error); }
+  finally { if (!disposed && savingAsset) busy.value = ""; }
 }
 function requestClose() {
   cancelCameraGesture();
@@ -5188,9 +5294,11 @@ watch([terrainBrush, terrainPainting, terrainRadius, terrainStrength, terrainFlo
 watch([sceneBrushSettings, sceneBrushPainting, sceneBrushSelecting], syncEditing);
 watch(terrainMinRadius, min => { terrainRadius.value = Math.max(min, terrainRadius.value); });
 watch(navigationEnabled, enabled => viewport?.setNavigationEnabled(enabled));
-watch(modelKey, () => { thinkingLevel.value = ""; });
+watch(modelKey, () => { localThinkingLevel.value = ""; });
+watch(preferredModelKey, key => {
+  if (key && !modelOptions.value.has(key)) emit("loadModels");
+});
 watch(worldSize, value => { worldSizeInput.value = String(value); });
-watch(reasoningLevels, levels => { if (thinkingLevel.value && !levels.includes(thinkingLevel.value)) thinkingLevel.value = ""; });
 // 手柄在拖动中被收起（锁定、换面板、取消选中）：元素一卸载就收不到松手事件，这里把拖动收干净，不留半截草稿和悬着的角标。
 watch(showObjectHandles, shown => { if (!shown) abortObjectHandleDrag(); });
 watch(locked, disabled => { if (disabled) finishVoiceInput(); });
@@ -5318,7 +5426,7 @@ function hostFindGroup(name: string) {
   if (list.length === 1) return list[0]!;
   throw new Error(groups.length ? `没有分组“${name}”，现有：${groups.map(group => group.name).join("、")}` : "场景里还没有分组");
 }
-function hostModelKey(model: AiModel) { return JSON.stringify([model.providerId, model.modelId]); }
+function hostModelKey(model: Pick<AiModel, "providerId" | "modelId">) { return JSON.stringify([model.providerId, model.modelId]); }
 async function hostEnsureModels() {
   if (!props.aiModels?.length && !props.modelsLoading) emit("loadModels");
   for (let tries = 0; tries < 150 && (props.modelsLoading || !props.aiModels?.length); tries++) {
@@ -5758,10 +5866,15 @@ async function hostAgentChat(args: StudioEventInput<"editorAgentChat">): Promise
   if (!models.length) throw new Error("还没有可用的文本模型：先在 Toonflow 设置里添加模型");
   const model = args.model ? hostFindModel(args.model, models) : selectedAiModel.value ?? models[0]!;
   // 先校验再切换，校验失败不改用户对话框里选的模型。
-  const levels = model.reasoningLevels?.filter(level => Object.hasOwn(thinkingLabels, level)) ?? [];
+  const levels = model.reasoningLevels ?? [];
   if (args.thinking && !levels.includes(args.thinking)) throw new Error(`${model.label}${levels.length ? `的思考强度只能选：${levels.join("、")}` : "不支持调思考强度，去掉thinking"}`);
-  if (modelKey.value !== hostModelKey(model)) { modelKey.value = hostModelKey(model); await nextTick(); }
-  if (args.thinking) thinkingLevel.value = args.thinking;
+  const requestedModel = hostModelKey(model);
+  const previousLevel = reasoningPreferences?.get(model) ?? (modelKey.value === requestedModel ? localThinkingLevel.value : undefined);
+  const requestedLevel = args.thinking ?? resolveReasoningLevel(levels, previousLevel);
+  if (!preferredModelKey.value && modelKey.value !== requestedModel) {
+    localModelKey.value = requestedModel;
+    await nextTick();
+  }
   finishVoiceInput();
   if (args.newSession) newSession();
   // 默认按场景对话（能搭景改物体）；演绎面板开着时界面上会变成只改演绎的对话，这里先收起。
@@ -5784,7 +5897,7 @@ async function hostAgentChat(args: StudioEventInput<"editorAgentChat">): Promise
   const session = activeSession.value;
   const count = session.messages.length;
   const adoptions = aiAdoptions;
-  await runAi();
+  await runAi(undefined, { modelKey: requestedModel, thinkingLevel: requestedLevel });
   const reply = session.messages.length > count ? session.messages.findLast(message => message.role === "assistant") : undefined;
   if (!reply || reply.error) {
     // 界面失败时会把这句话放回输入框等用户重发；外部调用的不留在用户的输入框里。
@@ -5859,13 +5972,9 @@ async function hostSessions({ action, id, name, limit = 10, n }: StudioEventInpu
       idle();
       if (locked.value) throw hostBusyError();
       if (!canCompact.value) throw new Error("这段对话还短，不用压缩");
-      if (!selectedAiModel.value) {
-        const model = (await hostEnsureModels())[0];
-        if (!model) throw new Error("还没有可用的文本模型");
-        modelKey.value = hostModelKey(model);
-        await nextTick();
-      }
-      await compactNow();
+      const model = selectedAiModel.value ?? (await hostEnsureModels())[0];
+      if (!model) throw new Error("还没有可用的文本模型");
+      await compactNow(hostModelKey(model));
       return { summary: activeSession.value.summary?.slice(0, 2000) ?? "" };
     }
   }
@@ -5980,7 +6089,9 @@ defineExpose({ flushView, stageProbe: () => viewport?.createStageProbe(), hostRe
     // 分好镜还没导出时，右上角导出按钮呼吸提示。
     .exportHint { animation: exportHint 1.6s ease-in-out infinite; }
     @media (prefers-reduced-motion: reduce) { .exportHint { animation: none; color: var(--el-color-primary); } }
-    .worldActions { gap: 3px; > button { width: 32px; height: 32px; padding: 6px; border-radius: 8px; } .saveStatus { max-width: 180px; padding-inline: 6px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-text-color-regular); font-size: 11px; }   .closeStudio { margin-left: 3px; } }
+    .worldActions { gap: 3px; > button { width: 32px; height: 32px; padding: 6px; border-radius: 8px; } .saveStatus { max-width: 180px; padding-inline: 6px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-text-color-regular); font-size: 11px; }   .closeStudio { margin-left: 3px; }
+      .saveSceneAsset { width: auto; gap: 5px; padding-inline: 8px; color: var(--el-color-primary); font-size: 12px; white-space: nowrap; }
+    }
   }
 
   .studioNotice { position: absolute; z-index: 10; top: 68px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(540px, calc(100% - 140px)); padding: 9px 12px; border-radius: var(--el-border-radius-base); background: color-mix(in srgb, var(--el-color-warning) 10%, var(--studioGlassBackground)); color: var(--el-text-color-regular); box-shadow: var(--studioShadow); }
@@ -6127,6 +6238,7 @@ defineExpose({ flushView, stageProbe: () => viewport?.createStageProbe(), hostRe
   &.splitLayout .worldDock { top: auto; bottom: calc(var(--performanceBottom) + 12px); transform: none; max-height: calc(100% - var(--performanceBottom) - 64px); > button { min-height: 36px; padding-block: 6px; > span { display: none; } } }
   .editPanel.performancePanel { max-height: calc(100% - 96px - var(--performanceBottom)); }
   .performancePointCard { position: absolute; z-index: 9; }
+  .legacyAnimationPanel { position: absolute; z-index: 9; top: 74px; left: clamp(62px, 9vw, 140px); width: min(288px, calc(100% - 82px)); max-height: max(82px, calc(100% - var(--performanceBottom) - 86px)); box-sizing: border-box; }
   .drawRouteHud { position: absolute; z-index: 11; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 180px); padding: 5px 7px; border-radius: 12px;
     .drawRouteState { display: inline-flex; align-items: center; gap: 6px; padding-inline: 5px 7px; color: var(--el-text-color-regular); font-size: 12px; white-space: nowrap; }
     > button { min-height: 30px; padding: 5px 8px; border-radius: 7px; color: var(--el-text-color-regular); font-size: 12px; background: var(--studioControlBackground); }
@@ -6207,7 +6319,7 @@ defineExpose({ flushView, stageProbe: () => viewport?.createStageProbe(), hostRe
 @keyframes worldContentEnter { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
 @media (max-width: 1100px) { .sceneStudio .worldHeader .worldActions .saveStatus { display: none; } }
 @media (max-width: 700px) { .sceneStudio {
-  .worldHeader { inset: 12px 10px auto; gap: 8px; .worldInfo { font-size: 12px; } .worldActions { gap: 0; padding-inline: 4px; > button { width: 29px; padding: 5px; }   } }
+  .worldHeader { inset: 12px 10px auto; gap: 8px; .worldInfo { font-size: 12px; } .worldActions { gap: 0; padding-inline: 4px; > button, .saveSceneAsset { width: 29px; padding: 5px; } .saveSceneAsset > span { display: none; } } }
 
   .worldDock { left: 8px; width: 48px; padding-inline: 3px; > button { width: 42px; min-height: 46px; padding-block: 6px; } }
   .selectionToolbar > strong { max-width: 100px; }

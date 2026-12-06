@@ -11,6 +11,7 @@ import modelContextLimits from "@/utils/ai/modelContextLimits";
 import { assertApiUrl } from "@/utils/conf/credentialSettings";
 import { credentialFetch } from "@/utils/conf/credentialFetch";
 import type { CredentialTransportFailure } from "@/utils/conf/credentialFetch";
+import { agentThinkingLevels } from "@/agent/runtime/types";
 
 export { fetchProviderModels, providerModelCredentials } from "@/utils/ai/models";
 
@@ -26,27 +27,93 @@ export const providerSchema = z.object({
 });
 
 const builtinModels: Model<Api>[] = getBuiltinProviders().flatMap(provider => getBuiltinModels(provider));
+// OpenAI 官方模型页明确列出的别名和快照，补充目录缺少的协议条目。
+const officialOpenAiXhighModels = new Set([
+  "gpt-5.2", "gpt-5.2-2025-12-11",
+  "gpt-5.4", "gpt-5.4-2026-03-05",
+  "gpt-5.4-mini", "gpt-5.4-mini-2026-03-17",
+  "gpt-5.4-nano", "gpt-5.4-nano-2026-03-17",
+  "gpt-5.5", "gpt-5.5-2026-04-23",
+]);
+const officialOpenAiMaxModels = new Set([
+  "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+  "gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra",
+]);
+const officialOpenAiRequiredReasoningModels = new Set([
+  "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol",
+]);
 
 export function getBuiltinModelCandidates(modelId: string) {
   return builtinModels.filter(model => model.id === modelId);
 }
 
-export const nodeThinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+type TextProtocol = z.infer<typeof providerSchema>["protocol"];
+
+export const nodeThinkingLevels = agentThinkingLevels;
 type NodeThinkingLevel = typeof nodeThinkingLevels[number];
 
-function getNodeModelReasoning(providerId: string, modelId: string, protocol: Api) {
-  const matches = getBuiltinModelCandidates(modelId).filter(candidate => candidate.api === protocol);
-  const exact = matches.find(candidate => candidate.provider === providerId);
+export function getAgentProtocol(protocol: TextProtocol): TextProtocol {
+  const preferences = conf.get("settings", {}).agentPreferences as { textProtocol?: string } | undefined;
+  const preference = preferences?.textProtocol;
+  return protocol !== "anthropic-messages" && (preference === "openai-completions" || preference === "openai-responses") ? preference : protocol;
+}
+
+export function getModelReasoning(providerId: string, modelId: string, protocol: TextProtocol, baseUrl: string) {
+  const builtin = getBuiltinModelCandidates(modelId);
+  const matches = builtin.filter(candidate => candidate.api === protocol);
+  const url = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;
+  const origin = url?.origin;
+  const exact = matches.find(candidate => candidate.provider === providerId)
+    ?? matches.find(candidate => origin && URL.canParse(candidate.baseUrl) && new URL(candidate.baseUrl).origin === origin);
+  if (!exact && protocol !== "anthropic-messages" && url
+    && (url.pathname === "/" || url.pathname.replace(/\/+$/, "") === "/v1")
+    && !url.username && !url.password && !url.search && !url.hash) {
+    if (origin === "https://api.openai.com") {
+      const requiresReasoning = officialOpenAiRequiredReasoningModels.has(modelId);
+      const supportsMax = requiresReasoning || officialOpenAiMaxModels.has(modelId);
+      if (supportsMax || officialOpenAiXhighModels.has(modelId)) {
+        const thinkingLevelMap: ThinkingLevelMap = {
+          off: requiresReasoning ? null : "none", minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: supportsMax ? "max" : null,
+        };
+        return { reasoningLevels: nodeThinkingLevels.filter(level => thinkingLevelMap[level] !== null), thinkingLevelMap, compat: undefined };
+      }
+      if (protocol === "openai-completions" && builtin.some(candidate => candidate.provider === "openai" && candidate.api === "openai-responses" && !candidate.reasoning)) {
+        const reasoningLevels: readonly NodeThinkingLevel[] = [];
+        const thinkingLevelMap: ThinkingLevelMap = {};
+        return { reasoningLevels, thinkingLevelMap, compat: undefined };
+      }
+    } else if (origin === "https://ai-gateway.vercel.sh" && (modelId === "openai/gpt-5.4" || modelId === "openai/gpt-5.5-pro")) {
+      // Vercel 的 Chat Completions 也可转发 Pro，档位按对应 OpenAI 模型文档限定。
+      const supportsOff = modelId === "openai/gpt-5.4";
+      const thinkingLevelMap: ThinkingLevelMap = {
+        off: supportsOff ? "none" : null, minimal: null, low: supportsOff ? "low" : null, medium: "medium", high: "high", xhigh: "xhigh", max: null,
+      };
+      return { reasoningLevels: nodeThinkingLevels.filter(level => thinkingLevelMap[level] !== null), thinkingLevelMap, compat: undefined };
+    }
+  }
   const candidates = exact ? [exact] : matches;
-  const supported = candidates.map(candidate => candidate.reasoning ? getSupportedThinkingLevels(candidate) : []);
-  const reasoningLevels = candidates.length ? nodeThinkingLevels.filter(level => candidates.every((candidate, index) =>
-    supported[index]?.some(value => value === level) && candidate.thinkingLevelMap?.[level] === candidates[0]?.thinkingLevelMap?.[level]))
-    : ["off", "low", "medium", "high"] as const;
+  const adaptiveThinking = protocol === "anthropic-messages" && candidates.length > 0
+    && candidates.every(({ compat }) => compat && "forceAdaptiveThinking" in compat && compat.forceAdaptiveThinking === true);
+  const compat = exact?.compat ?? (adaptiveThinking ? { forceAdaptiveThinking: true } : undefined);
+  const supported = candidates.map(candidate => {
+    if (!candidate.reasoning) return [];
+    const settings = candidate.compat;
+    const levels = getSupportedThinkingLevels(candidate);
+    if (protocol !== "openai-completions" || !settings || !("supportsReasoningEffort" in settings) || settings.supportsReasoningEffort !== false) return levels;
+    // 这些兼容格式会通过独立于 reasoning_effort 的字段传递档位。
+    if (["ant-ling", "chat-template", "openrouter", "string-thinking"].includes(settings.thinkingFormat ?? "")) return levels;
+    return levels.filter(level => level === "off");
+  });
+  // ACT: 未收录型号保留基础档。已收录型号在同协议的档位或映射有分歧时不作猜测。
+  const reasoningLevels: readonly NodeThinkingLevel[] = candidates.length ? nodeThinkingLevels.filter(level => {
+    if ((level === "xhigh" || level === "max") && protocol === "anthropic-messages" && !adaptiveThinking) return false;
+    return candidates.every((candidate, index) => supported[index]?.includes(level) && candidate.thinkingLevelMap?.[level] === candidates[0]?.thinkingLevelMap?.[level]);
+  }) : ["off", "low", "medium", "high"];
   const thinkingLevelMap: ThinkingLevelMap = {};
   for (const level of nodeThinkingLevels) {
-    thinkingLevelMap[level] = reasoningLevels.some(value => value === level) ? candidates[0]?.thinkingLevelMap?.[level] : null;
+    thinkingLevelMap[level] = reasoningLevels.includes(level) ? candidates[0]?.thinkingLevelMap?.[level] : null;
   }
-  return { reasoningLevels, thinkingLevelMap, compat: exact?.compat };
+  return { reasoningLevels, thinkingLevelMap, compat };
 }
 
 export function getModelLimits(providerId: string, model: z.infer<typeof providerSchema>["models"][number]) {
@@ -80,7 +147,7 @@ export function getConfiguredModel(providerId: string, modelId: string) {
   if (baseUrl.pathname === "/") baseUrl.pathname = "/v1";
   const limits = getModelLimits(providerId, model);
   return { provider, model: { ...model, contextWindow: limits.contextWindow, maxOutputTokens: limits.maxTokens }, baseUrl: baseUrl.href.replace(/\/+$/, ""),
-    ...getNodeModelReasoning(providerId, model.id, provider.protocol) };
+    ...getModelReasoning(providerId, model.id, provider.protocol, provider.apiUrl) };
 }
 
 export function listAiModels() {
@@ -90,12 +157,15 @@ export function listAiModels() {
     const parsed = providerSchema.extend({ id: z.string().min(1), label: z.string() }).safeParse(item);
     if (!parsed.success || !parsed.data.apiKey.trim()) return [];
     const provider = parsed.data;
+    const agentProtocol = getAgentProtocol(provider.protocol);
     return provider.models.filter(model => model.id.trim()).map(model => {
       const limits = getModelLimits(provider.id, model);
+      const reasoning = getModelReasoning(provider.id, model.id, provider.protocol, provider.apiUrl);
+      const agentReasoning = agentProtocol === provider.protocol ? reasoning : getModelReasoning(provider.id, model.id, agentProtocol, provider.apiUrl);
       return {
         providerId: provider.id, providerLabel: provider.label, protocol: provider.protocol, modelId: model.id, label: model.label,
         contextWindow: limits.contextWindow, maxOutputTokens: limits.maxTokens,
-        reasoningLevels: getNodeModelReasoning(provider.id, model.id, provider.protocol).reasoningLevels,
+        reasoningLevels: reasoning.reasoningLevels.filter(level => agentReasoning.reasoningLevels.includes(level)),
       };
     });
   }), () => "text", model => model);
@@ -168,14 +238,15 @@ export function streamAi(
   thinkingLevel?: NodeThinkingLevel,
 ) {
   const { provider, model: configuredModel, baseUrl } = configured;
-  if (thinkingLevel && thinkingLevel !== "off" && !configured.reasoningLevels.some(level => level === thinkingLevel)) {
+  if (thinkingLevel && thinkingLevel !== "off" && !configured.reasoningLevels.includes(thinkingLevel)) {
     throw Object.assign(new Error("所选模型不支持此思考强度"), { status: 400 });
   }
-  const reasoning = thinkingLevel && thinkingLevel !== "off" ? thinkingLevel : undefined;
+  const useReasoning = thinkingLevel !== undefined && configured.reasoningLevels.includes(thinkingLevel);
+  const reasoning = useReasoning && thinkingLevel !== "off" ? thinkingLevel : undefined;
   const model: Model<typeof provider.protocol> = {
     id: configuredModel.id, name: configuredModel.label, provider: "toonflow", api: provider.protocol, baseUrl,
-    reasoning: !!thinkingLevel && configured.reasoningLevels.length > 0,
-    ...(thinkingLevel ? { thinkingLevelMap: configured.thinkingLevelMap, compat: configured.compat } : {}), input: ["text", "image"],
+    reasoning: useReasoning,
+    ...(useReasoning ? { thinkingLevelMap: configured.thinkingLevelMap, compat: configured.compat } : {}), input: ["text", "image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: configuredModel.contextWindow,
     maxTokens: configuredModel.maxOutputTokens,

@@ -1,4 +1,5 @@
 import * as assets from "@/utils/assets";
+import * as canvasTexts from "@/utils/assets/canvasTexts";
 import * as desktop from "@/utils/desktop";
 import * as providerDebug from "@/utils/media/debug";
 import * as mediaGeneration from "@/utils/media/generation";
@@ -36,6 +37,7 @@ import * as mentionFiles from "@/agent/mentionFiles";
 
 export default {
   assets,
+  canvasTexts,
   desktop,
   providerDebug,
   mediaGeneration,

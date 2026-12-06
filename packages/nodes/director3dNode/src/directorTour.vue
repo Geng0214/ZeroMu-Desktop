@@ -41,7 +41,7 @@ const steps = [
     target: ".stageToolbar",
     placement: "bottom",
     title: "调整视角",
-    description: "导演视角：左键拖动环绕、右键拖动平移、滚轮缩放。选择对象后使用移动、旋转、缩放工具。第一人称取景模式支持拖动转向、WASD 移动与滚轮调焦，也可点击画面锁定鼠标。",
+    description: "场景视角支持左键拖动环绕、右键拖动平移和滚轮缩放。选择对象后使用移动、旋转、缩放工具。第一人称取景模式支持拖动转向、WASD 移动与滚轮调焦，也可点击画面锁定鼠标。",
   },
   {
     target: ".referenceHeader",

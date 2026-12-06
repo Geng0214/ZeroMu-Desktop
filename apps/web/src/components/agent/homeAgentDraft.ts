@@ -7,7 +7,7 @@ export type HomeAgentDraft = {
   text: string;
   attachments: AgentAttachment[];
   model: string;
-  reasoningEffort: string;
+  reasoningEffort?: string;
 };
 
 export const homeAgentDraft = shallowRef<HomeAgentDraft>();

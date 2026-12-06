@@ -1,45 +1,10 @@
-import { z } from "@toonflow/nodes-scaffold/runtime";
+import { sceneSchema, type CameraView, type SceneDocument } from "@toonflow/nodes-scaffold/legacyPrevisDocument";
 import { createJsonScene, deployJsonObject, disposeObjectTree, getObjectByThreeJsonId, registerObject, type SceneRuntime } from "threejson/core";
 import { AmbientLight, Box3, DirectionalLight, GridHelper, HemisphereLight, Mesh, MeshStandardMaterial, MeshBasicMaterial, MeshPhongMaterial, MeshLambertMaterial, Object3D, PCFSoftShadowMap, PlaneGeometry, ShadowMaterial, Sphere, Vector3 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { createMannequin, mannequinJoints } from "./mannequin";
 
-const coordinate = z.number().min(-10000).max(10000);
-const vector = z.strictObject({ x: coordinate, y: coordinate, z: coordinate });
-const color = z.string().regex(/^#[\da-f]{6}$/i);
-// ACT: 场景只接入基础几何体和内置人偶，不接受可执行脚本、HTML 或外部资源配置。
-export const sceneSchema = z.strictObject({
-  version: z.literal("next"),
-  sceneConfig: z.strictObject({
-    scene: z.strictObject({ background: color }),
-    camera: z.strictObject({ position: vector, fov: z.number().min(10).max(120), near: z.number().min(0.01).max(10), far: z.number().min(20).max(10000) }),
-    controls: z.strictObject({ target: vector }),
-    lights: z.array(z.strictObject({
-      type: z.enum(["ambient", "directional", "point", "spot", "hemisphere"]),
-      color, intensity: z.number().min(0).max(100), position: vector.optional(), target: vector.optional(),
-    })).max(16),
-  }),
-  objectList: z.array(z.strictObject({
-    threeJsonId: z.string().trim().min(1).max(100), name: z.string().max(100).optional(),
-    visible: z.boolean().optional(),
-    objType: z.enum(["box", "sphere", "cylinder", "cone", "ring", "torus", "capsule", "plane", "mannequin"]),
-    geometry: z.record(z.string().regex(/^[a-zA-Z]+$/), z.union([z.number().min(0).max(10000), z.boolean()]))
-      .refine(value => Object.entries(value).every(([key, size]) => !/segments/i.test(key) || (typeof size === "number" && Number.isInteger(size) && size >= 1 && size <= 64)), "细分段数必须是 1～64 的整数"),
-    position: vector,
-    rotation: z.strictObject({ rotationX: coordinate, rotationY: coordinate, rotationZ: coordinate }).optional(),
-    scale: z.strictObject({ scaleX: coordinate, scaleY: coordinate, scaleZ: coordinate }).optional(),
-    pose: z.partialRecord(z.enum(mannequinJoints), vector).describe("仅 mannequin：关节相对父关节的局部 XYZ 旋转，弧度，省略为自然站姿").optional(),
-    hiddenParts: z.array(z.enum(mannequinJoints)).max(mannequinJoints.length).describe("仅 mannequin：不显示指定关节及其下游部位，省略为完整人偶").optional(),
-    material: z.strictObject({
-      type: z.enum(["standard", "basic", "phong", "lambert"]), color,
-      roughness: z.number().min(0).max(1).optional(), metalness: z.number().min(0).max(1).optional(),
-      opacity: z.number().min(0).max(1).optional(), transparent: z.boolean().optional(), wireframe: z.boolean().optional(),
-    }),
-  }).refine(object => object.objType === "mannequin" || (!object.pose && !object.hiddenParts), "仅人偶支持关节姿态和部位隐藏")).max(200).refine(objects => new Set(objects.map(object => object.threeJsonId)).size === objects.length, "物体 ID 不能重复"),
-});
-export type SceneDocument = z.infer<typeof sceneSchema>;
-export const cameraViewSchema = sceneSchema.shape.sceneConfig.pick({ camera: true, controls: true });
-export type CameraView = z.infer<typeof cameraViewSchema>;
+export { sceneSchema, cameraViewSchema, type SceneDocument, type CameraView } from "@toonflow/nodes-scaffold/legacyPrevisDocument";
 
 export function createMannequinObject(id: string): SceneDocument["objectList"][number] {
   return {

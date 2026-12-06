@@ -116,7 +116,7 @@
       <teleport v-for="target in draftMentionTargets" :key="target.key" :to="target.element"><mentionThumbnail v-bind="mentionThumbnailProps(target.mention)" :directory="directory"><icon-photo :size="14" /></mentionThumbnail></teleport>
       <mentionContent ref="draftMentionPreview" :mentions="draftMentions" :directory="directory" removable @remove="removeDraftMention" />
       <div class="senderActions">
-        <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" agentLayout :active="active" :disabled="disabled || preparingHomeDraft" @openSettings="openModelSettings?.()" />
+        <modelPopover ref="modelControl" v-model="selectedModel" :legacySelection="legacySelection" syncModelSelection agentLayout :active="active" :disabled="disabled || preparingHomeDraft" @openSettings="openModelSettings?.()" />
         <el-button v-if="planMode" class="planButton" text size="small" :loading="changingPlan" :disabled="locked || remoteRunning || !!editingId" title="退出计划模式（/plan off）" aria-label="退出计划模式" @click="changePlanMode(false)">计划<icon-x :size="12" aria-hidden="true" /></el-button>
         <input ref="attachmentInput" type="file" accept="image/*,video/*,text/plain,.txt" multiple hidden @change="selectAttachments" />
         <el-button class="composerAction" text circle :disabled="locked || busy" aria-label="添加附件" title="添加图片、视频或文本" @click="attachmentInput?.click()"><icon-paperclip :size="17" /></el-button>
@@ -166,7 +166,7 @@ import { modelChoices, agentPreferences } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { AgentAttachment, AgentComposerCommand, AgentConversation, AgentMessage } from "./types";
 import type { HomeAgentDraft } from "./homeAgentDraft";
-import { agentThinkingLevels, type AgentDeliveryMode, type AgentEvent, type AgentGoal, type AgentGoalCommand, type AgentGoalRef, type AgentMention } from "@toonflow/server/agent/types";
+import type { AgentDeliveryMode, AgentEvent, AgentGoal, AgentGoalCommand, AgentGoalRef, AgentMention } from "@toonflow/server/agent/types";
 import { createConversationStream, readAgentEvents } from "./replyStream";
 import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import chatBubble from "./chatBubble.vue";
@@ -180,7 +180,7 @@ import "x-sender/lib/XSender.css";
 const props = defineProps<{ active: boolean; initialSession: AgentConversation | null; sessionFile?: string; disabled: boolean; ensureSession: () => Promise<string>; homeDraft?: HomeAgentDraft }>();
 const emit = defineEmits<{ session: [file: string]; sent: [prompt: string]; event: [event: AgentEvent]; homeDraftReady: []; branch: [anchor: { entryId?: string; replyTo?: string }]; automation: [request: { timer: boolean; prompt: string }] }>();
 const workspaceStore = useWorkspaceStore();
-const directory = workspaceStore.project?.directory;
+const directory = workspaceStore.activeDirectory;
 const attachmentDirectory = workspaceStore.independentCanvas ? ".agent/attachments" : "assets/chat";
 let initialHomeDraft = props.homeDraft;
 const preparingHomeDraft = ref(!!initialHomeDraft);
@@ -294,10 +294,12 @@ let insertingMentions = false;
 const senderHeight = ref(44);
 const senderMaxHeight = ref(Math.max(44, window.innerHeight / 2));
 let senderResize: { pointerId: number; y: number; height: number } | undefined;
-const selectedModel = ref(initialHomeDraft?.model ?? (props.initialSession?.providerId && props.initialSession.modelId
-  ? JSON.stringify([props.initialSession.providerId, props.initialSession.modelId]) : ""));
-const initialThinkingLevel = initialHomeDraft?.reasoningEffort ?? props.initialSession?.thinkingLevel;
-const reasoningEffort = ref<string>(agentThinkingLevels.find(level => level === initialThinkingLevel) ?? "off");
+const legacySelection = initialHomeDraft ?? {
+  model: props.initialSession?.providerId && props.initialSession.modelId ? JSON.stringify([props.initialSession.providerId, props.initialSession.modelId]) : "",
+  reasoningEffort: props.initialSession?.thinkingLevel,
+};
+const selectedModel = ref(legacySelection.model);
+const modelControl = ref<InstanceType<typeof modelPopover>>();
 const selectedModelChoice = computed(() => modelChoices.value.find(item => item.value === selectedModel.value));
 watch([locked, () => props.active], ([locked, active]) => {
   if (!active || locked) {
@@ -472,7 +474,7 @@ async function executeComposerCommand(name: AgentComposerCommand, argument: stri
     if (!await changePlanMode(value ? value !== "off" : !planMode.value)) return;
     if (value && value !== "on" && value !== "off") {
       await nextTick();
-      void sendMessage(undefined, false, argument);
+      void sendMessage(undefined, { actionPrompt: argument });
     }
   } else if (name === "goal") {
     if (!await executeGoalCommand(argument, fromMenu)) return;
@@ -485,7 +487,8 @@ async function executeComposerCommand(name: AgentComposerCommand, argument: stri
 
 async function compactConversation(instructions: string) {
   const model = selectedModelChoice.value;
-  if (busy.value || remoteRunning.value) return false;
+  const picker = modelControl.value;
+  if (busy.value || remoteRunning.value || !picker) return false;
   if (!directory || !model || !props.sessionFile || !messages.value.length) {
     ElMessage.info("请先选择模型并打开有历史消息的对话");
     return false;
@@ -495,9 +498,10 @@ async function compactConversation(instructions: string) {
   busy.value = true;
   compacting.value = true;
   try {
+    const thinkingLevel = await picker.getThinkingLevel(model, requestController.signal);
     const response = await fetch("/api/agent", {
       method: "POST", headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-      body: JSON.stringify({ directory, prompt: "", providerId: model.providerId, modelId: model.modelId, thinkingLevel: reasoningEffort.value, sessionFile: props.sessionFile, compact: instructions }),
+      body: JSON.stringify({ directory, prompt: "", providerId: model.providerId, modelId: model.modelId, thinkingLevel, sessionFile: props.sessionFile, compact: instructions }),
       signal: requestController.signal,
     });
     for await (const event of readAgentEvents(response, requestController.signal)) applyEvent(event);
@@ -563,7 +567,7 @@ async function applyGoal(command: AgentGoalCommand) {
     if (!model) ElMessage.info("目标已保存，选择模型后可以启动");
     else {
       await nextTick();
-      if (props.active) void sendMessage(undefined, false, next.objective, { id: next.id, revision: next.revision });
+      if (props.active) void sendMessage(undefined, { actionPrompt: next.objective, goalStart: { id: next.id, revision: next.revision } });
     }
   }
   return true;
@@ -646,7 +650,7 @@ async function prepareHomeDraft(instance: xSender, draft: HomeAgentDraft) {
     return;
   }
   const canvasReady = await (waitForHomeAgentCanvas?.().then(() => true, () => false) ?? true);
-  if (sender !== instance || workspaceStore.project?.directory !== directory) return;
+  if (sender !== instance || workspaceStore.activeDirectory !== directory) return;
   preparingHomeDraft.value = false;
   emit("homeDraftReady");
   if (!props.active) return;
@@ -654,7 +658,7 @@ async function prepareHomeDraft(instance: xSender, draft: HomeAgentDraft) {
     ElMessage.warning("画布尚未就绪，创作指令已保留，可稍后发送");
     return;
   }
-  await sendMessage(undefined, true);
+  await sendMessage(undefined, { homeDraft: draft });
 }
 
 async function copyMessage(content: string) {
@@ -805,7 +809,7 @@ async function sendCanvasResult(event: Extract<AgentEvent, { type: "canvasCall" 
   }
 }
 
-async function sendMessage(source?: AgentMessage, fromHome = false, actionPrompt?: string, goalStart?: AgentGoalRef) {
+async function sendMessage(source?: AgentMessage, { homeDraft, actionPrompt, goalStart }: { homeDraft?: HomeAgentDraft; actionPrompt?: string; goalStart?: AgentGoalRef } = {}) {
   const instance = sender;
   const editing = source && editingId.value === source.id;
   const prompt = (actionPrompt ?? (source && !editing ? source.content : getDraftContent())).trim();
@@ -820,15 +824,27 @@ async function sendMessage(source?: AgentMessage, fromHome = false, actionPrompt
   if (source && (source.role !== "user" || resendIndex < 0)) return;
   const resendFrom = source ? source.entryId ?? messages.value.slice(resendIndex + 1).find(item => item.role === "user" && item.entryId)?.entryId : undefined;
   if (locked.value || busy.value || !instance || (!prompt && !attachments.length)) return;
-  const model = selectedModelChoice.value;
+  const model = homeDraft ? modelChoices.value.find(item => item.value === homeDraft.model) : selectedModelChoice.value;
   if (!directory) return ElMessage.warning("请先选择工作空间");
+  if (homeDraft && !model) return ElMessage.warning("草稿中选择的模型已不可用，请重新选择后发送");
   if (!model && !modelChoices.value.length && openModelSettings) return openModelSettings();
   if (!model) return ElMessage.warning("请先选择模型");
+  const picker = modelControl.value;
+  if (!homeDraft && !picker) return;
 
   const requestController = new AbortController();
   const canvasContext = createCanvasContext?.();
   controller = requestController;
   busy.value = true;
+  let thinkingLevel;
+  try {
+    thinkingLevel = homeDraft ? homeDraft.reasoningEffort : await picker?.getThinkingLevel(model, requestController.signal);
+  } catch (error) {
+    if (!requestController.signal.aborted) ElMessage.error(error instanceof Error ? error.message : "无法读取模型思考档位");
+    busy.value = false;
+    controller = undefined;
+    return;
+  }
   compacting.value = false;
   instance.disable();
   const reply = reactive<AgentMessage>({ id: crypto.randomUUID(), role: "assistant", content: "", parts: [], streaming: true });
@@ -857,7 +873,7 @@ async function sendMessage(source?: AgentMessage, fromHome = false, actionPrompt
     const response = await fetch("/api/agent", {
       method: "POST",
       headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-toonflow-workspace": "1" },
-      body: JSON.stringify({ prompt, mentions, attachments: attachments.map(({ name, path, mimeType }) => ({ name, path, mimeType })), directory, providerId: model.providerId, modelId: model.modelId, thinkingLevel: reasoningEffort.value, sessionFile: props.sessionFile, planMode: !props.sessionFile && planMode.value ? true : undefined, goalStart, resendFrom, canvas: canvasContext ? { id: canvasContext.id, tools: canvasContext.tools } : undefined }),
+      body: JSON.stringify({ prompt, mentions, attachments: attachments.map(({ name, path, mimeType }) => ({ name, path, mimeType })), directory, providerId: model.providerId, modelId: model.modelId, thinkingLevel, sessionFile: props.sessionFile, planMode: !props.sessionFile && planMode.value ? true : undefined, goalStart, resendFrom, canvas: canvasContext ? { id: canvasContext.id, tools: canvasContext.tools } : undefined }),
       signal: requestController.signal,
     });
     for await (const event of readAgentEvents(response, requestController.signal)) {
@@ -914,13 +930,13 @@ async function sendMessage(source?: AgentMessage, fromHome = false, actionPrompt
       }
     }
     if (source && !accepted) throw new Error("服务端未确认重发，请重新打开对话后重试");
-    if (fromHome && !accepted && !forwarded) throw new Error("服务端未确认发送，请重试");
+    if (homeDraft && !accepted && !forwarded) throw new Error("服务端未确认发送，请重试");
     receivedReply = accepted;
     emit("sent", mentionPlainText(prompt, mentions) || attachments[0]?.name || "新对话");
   } catch (error) {
     const responseMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
     const message = requestController.signal.aborted ? "已停止生成" : responseMessage || (error instanceof Error ? error.message : "发送失败，请重试");
-    const restored = fromHome && !accepted && !forwarded && sender === instance
+    const restored = homeDraft && !accepted && !forwarded && sender === instance
       && await instance.reset({ chatNode: plainTextNodes(prompt) }).then(() => sender === instance, () => false);
     if (restored) {
       messages.value = messages.value.filter(item => item !== userMessage && item !== reply);
@@ -947,7 +963,7 @@ async function sendMessage(source?: AgentMessage, fromHome = false, actionPrompt
     controller = undefined;
   }
   if (receivedReply && approvedPlan && !requestController.signal.aborted && props.active && props.sessionFile && createCanvasContext?.()?.id === canvasContext?.id) {
-    await sendMessage(undefined, false, "请执行刚刚批准的计划。");
+    await sendMessage(undefined, { actionPrompt: "请执行刚刚批准的计划。" });
   }
 }
 

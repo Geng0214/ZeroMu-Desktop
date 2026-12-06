@@ -1,13 +1,27 @@
 <template>
   <nodeSkeleton v-bind="nodeProps" class="trumanMapNode" :topVisible="false" :fullscreenVisible="false">
-    <button type="button" class="sceneCover nodrag nopan" :disabled="saving || closing || referenceLoading" :aria-label="data.previsReferenceSource ? '回看白模快照' : '打开白模预演'" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop @click.stop="openFromCover">
-      <icon-cube-3d-sphere :size="46" stroke="1.2" />
-      <span>{{ data.previsReferenceSource ? referenceLoading ? '正在载入快照' : '回看白模快照' : sceneLoading ? '正在载入场景' : '打开场景编辑器' }}</span>
+    <div v-if="snapshotVideoUrl" class="videoReference nopan" @dblclick.stop>
+      <videoPlayer ref="snapshotPlayer" :src="snapshotVideoUrl" :poster="coverImage" :initialDuration="mediaPreview?.duration" :frameCapture="false" lazy label="机位快照视频" />
+      <button type="button" class="referenceAction nodrag nopan" :disabled="referenceLoading" aria-label="打开快照回看" title="打开快照回看" @pointerdown.stop @mousedown.stop @keydown.stop @click.stop="openFromCover">
+        <icon-cube-3d-sphere :size="16" aria-hidden="true" />
+      </button>
+    </div>
+    <button v-else type="button" class="sceneCover nodrag nopan" :disabled="saving || closing || referenceLoading" :aria-label="referenceSource ? '回看白模快照' : '打开白模预演'" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop @click.stop="openFromCover">
+      <img v-if="coverImage" class="coverMedia" :src="coverImage" :alt="referenceSource ? '机位快照预览' : '白模场景预览'" :draggable="false" @error="rejectCover(coverImage)" />
+      <template v-else>
+        <icon-cube-3d-sphere :size="46" stroke="1.2" />
+        <span>{{ referenceSource ? referenceLoading ? '正在载入快照' : '回看白模快照' : sceneLoading ? '正在载入场景' : '打开场景编辑器' }}</span>
+      </template>
     </button>
     <p v-if="errorMessage && !editing" class="nodeError" role="alert">{{ errorMessage }}</p>
   </nodeSkeleton>
   <el-dialog v-if="editing || closing" :modelValue="editing" class="trumanMapDialog" fullscreen appendToBody :destroyOnClose="true" :showClose="false" :closeOnClickModal="false" :closeOnPressEscape="false" :beforeClose="closeEditor" @closed="closing = false">
-    <sceneStudio ref="editor" v-model="document" :loadModel="loadModel" :prepareAsset="prepareAsset" :importModel="importModel" :saving="saving" :productionBusy="productionBusy" :statusMessage="statusMessage" :error="errorMessage" :aiModels="aiModels" :modelsLoading="modelsLoading" :generateAi="generateAi" :saveAi="saveAi" :generateText="generateText" :listSkills="listSkills" :conversationStore="conversationStore" :canSnapshotRuntime="canSnapshotRuntime" :exportCanvas="project ? undefined : exportCanvas" :exportAssets="project?.saveAssets" :chooseAssetFolder="project?.chooseAssetFolder" :upstreamText="upstreamText" @loadModels="loadModels" @save="saveScene" @close="project ? closeProject() : closeEditor()">
+    <sceneStudio :key="document.legacyVariants?.activeId" ref="editor" v-model="document" :loadModel="loadModel" :prepareAsset="prepareAsset" :importModel="importModel" :saving="saving" :productionBusy="productionBusy" :statusMessage="statusMessage" :error="errorMessage" :aiModels="aiModels" :modelsLoading="modelsLoading" :generateAi="generateAi" :saveAi="saveAi" :generateText="generateText" :listSkills="listSkills" :conversationStore="conversationStore" :canSnapshotRuntime="canSnapshotRuntime" :exportCanvas="project ? undefined : exportCanvas" :exportAssets="project?.saveAssets" :chooseAssetFolder="project?.chooseAssetFolder" :upstreamText="upstreamText" @loadModels="loadModels" @save="saveScene" @close="project ? closeProject() : closeEditor()">
+      <template v-if="document.legacyVariants" #animationPlan="{ blocked }">
+        <select class="animationPlanSelect" aria-label="动画方案" title="动画方案" :disabled="blocked" :value="document.legacyVariants.activeId" @change="changeLegacyPlan">
+          <option v-for="plan in document.legacyVariants.items" :key="plan.id" :value="plan.id">{{ plan.name }}</option>
+        </select>
+      </template>
       <template v-if="productionBridge && !project" #production="{ busy, cameraId, segmentId }">
         <previsProduction :blocked="busy" :cameraId="cameraId" :segmentId="segmentId" :getContext="getProductionContext" :bindShot="bindProductionShot"
           :createAndBind="productionBridge.createShot ? createProductionShot : undefined" :saveReference="captureProductionShot"
@@ -25,14 +39,19 @@ import { ElDialog } from "element-plus";
 import { translate } from "@toonflow/i18n/vue";
 import { useVueFlow } from "@vue-flow/core";
 import { IconCube3dSphere } from "@tabler/icons-vue";
-import { nodeSkeleton, useNode, uploadNodeFile, type DirectorCapture, type DirectorProductionBridge, type NodeHandle, type WorkspaceFiles, type NodeAiModel, z } from "@toonflow/nodes-scaffold/runtime";
+import { nodeSkeleton, useNode, uploadNodeFile, type DirectorCapture, type DirectorCaptureJob, type DirectorProductionBridge, type NodeHandle, type NodeMediaValue, type WorkspaceFiles, type NodeAiModel, z } from "@toonflow/nodes-scaffold/runtime";
 import { useNodePersistence, useNodeProject, type NodePersistenceContext } from "@toonflow/nodes-scaffold/nodeDocument";
+import videoPlayer from "@toonflow/nodes-scaffold/videoPlayer";
 import sceneStudio from "./sceneStudio.vue";
 import previsProduction from "./previsProduction.vue";
 import previsReference from "./previsReference.vue";
 import { readPrevisSnapshot, renderPrevisReference, type FrozenPrevis } from "./previsCapture";
+import { renderSceneCover } from "./sceneCover";
+import { importLegacyPrevis, importLegacyReference } from "./legacyPrevis";
+import { legacyAnchorCameraId, legacyAnchorSegmentId } from "./legacyMotion";
 import { compressPromptImages, imageTypes } from "./promptImages";
 import { builtinAssets, downloadAsset, validateModel } from "./assetLibrary";
+import { createImportedModelAsset, isGlbAssetPath, maxModelBytes } from "./sceneAsset";
 import { resolveAssetModel } from "./assetModelResolver";
 import { createSceneDocument, type SceneDocument, type SceneAsset, type SceneAnchor } from "./sceneDocument";
 import { sceneToolNames, snapshotSceneAnchor } from "./aiScene";
@@ -55,7 +74,10 @@ defineOptions({
   // 声明支持被宿主当独立项目打开（useNodeProject）：宿主据此拒绝旧版本，而不是挂上去干等。
   nodeProject: true,
 });
-const { id, node, nodeProps, files, nodeEvent, nodeTools, ai } = useNode({ label: "白模预演" });
+const { id, node, nodeProps, previewReady, files, nodeEvent, nodeTools, ai } = useNode({ label: "白模预演" });
+const legacyNode = node.type === "remote-director3dNode";
+if (legacyNode && node.data.label && ["导演台", "3D导演台", "3D 导演台"].includes(node.data.label)) node.data.label = "白模预演";
+if (legacyNode && node.data.label === "旧版导演台 · 历史参考") node.data.label = "白模预演 · 历史参考";
 const getPersistence = useNodePersistence();
 // 白模预演把本节点当独立项目全屏打开：没有画布，导出存进全局素材库，关闭即退出项目。
 const project = useNodeProject();
@@ -157,14 +179,19 @@ let publicDraft: { draft: ReturnType<typeof makeWorldDraft>; context: WorldConte
 function clearPublicDraft() { publicDraft?.draft.dispose(); publicDraft = undefined; }
 const controller = new AbortController();
 const data = computed(() => node.data as typeof node.data & {
-  /** 场景文件 assets/节点ID/scene.json：画布 JSON 只存这个路径。 */
+  /** 场景文件由画布存放，节点数据只记录它的路径。 */
   trumanMapPath?: string;
   /** 复制粘贴带来的整份场景：新节点挂上画布就写进自己的目录，然后移除。 */
   trumanMapSnapshot?: SceneDocument;
   trumanMapRecovery?: { path: string; createdAt: number };
   previsReferenceSource?: string;
   previsReferenceJobs?: { captureId: string; mediaPath: string; mediaHash: string }[];
+  modelPath?: string;
+  modelSnapshot?: unknown;
+  productionReferenceSource?: string;
+  productionCaptureJobs?: DirectorCaptureJob[];
 });
+const referenceSource = computed(() => data.value.previsReferenceSource ?? (legacyNode ? data.value.productionReferenceSource : undefined));
 const document = computed({
   get: () => currentDocument.value,
   set: (value: SceneDocument) => {
@@ -191,9 +218,17 @@ let sceneWrites: Promise<void> = Promise.resolve();
 // 多次写盘共用开始时的工作区，切换项目后不会写进另一个目录。
 let sceneFiles: WorkspaceFiles | undefined;
 function getSceneFiles() { return sceneFiles ??= files.getWorkspaceFiles(); }
-function sceneFilePath() {
+function sceneFilePaths() {
   if (!id || /[\\/]/.test(id) || id === "." || id === "..") throw new Error("节点 ID 不能作为文件夹名称");
-  return `assets/${id}/scene.json`;
+  const legacy = `assets/${id}/scene.json`;
+  return getSceneFiles().independentCanvasId ? [`media/${id}/scene.json`, legacy] : [legacy];
+}
+function sceneFilePath() {
+  const allowed = sceneFilePaths();
+  const path = data.value.trumanMapPath;
+  if (path === undefined) return allowed[0]!;
+  if (!allowed.includes(path)) throw new Error("场景文件路径无效");
+  return path;
 }
 function isMissingFile(error: unknown) {
   const response = (error as { response?: { status?: number; data?: { data?: { code?: string } } } }).response;
@@ -222,7 +257,7 @@ async function writeSceneText(text: string) {
   const targetFiles = getSceneFiles();
   const path = sceneFilePath();
   const prepareDirectory = async () => {
-    for (const directory of ["assets", `assets/${id}`]) {
+    for (const directory of [path.split("/")[0]!, path.slice(0, path.lastIndexOf("/"))]) {
       await retryBusy(() => targetFiles.mkdir(directory)).catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
         if (error.response?.data?.data?.code !== "EEXIST") throw error;
       });
@@ -259,33 +294,51 @@ function scheduleSceneWrite() {
   }, 500);
 }
 
+async function loadLegacyScene(signal: AbortSignal) {
+  const { modelPath, modelSnapshot } = data.value;
+  if (modelSnapshot) return importLegacyPrevis(toRaw(modelSnapshot), toRaw(data.value));
+  if (!modelPath) return createSceneDocument();
+  if (modelPath !== `${files.nodeDirectory(id)}/model.json` && modelPath !== `assets/${id}/model.json`) throw new Error("旧白模场景文件路径无效");
+  const model = await retryBusy(() => {
+    signal.throwIfAborted();
+    return getSceneFiles().readJson(modelPath);
+  });
+  signal.throwIfAborted();
+  return importLegacyPrevis(model, toRaw(data.value));
+}
+
+async function readScene(signal: AbortSignal): Promise<{ scene: SceneDocument; path?: string; text?: string }> {
+  const { trumanMapSnapshot: snapshot, trumanMapPath: path } = data.value;
+  if (snapshot) return { scene: parseSceneDocument(toRaw(snapshot)) };
+  for (const candidate of path === undefined ? sceneFilePaths() : [sceneFilePath()]) {
+    let text: string;
+    try {
+      text = await retryBusy(() => {
+        signal.throwIfAborted();
+        return getSceneFiles().readText(candidate);
+      });
+    } catch (error) {
+      if (!isMissingFile(error)) throw error;
+      if (path !== undefined) throw new Error(`找不到场景文件 ${path}，请检查工作目录里的素材是否被删除或移动`);
+      continue;
+    }
+    signal.throwIfAborted();
+    return { scene: parseSceneDocument(JSON.parse(text)), path: candidate, text };
+  }
+  return { scene: legacyNode ? parseSceneDocument(await loadLegacyScene(signal)) : createSceneDocument() };
+}
+
 function loadScene(): Promise<SceneDocument> {
   if (sceneLoaded) return Promise.resolve(currentDocument.value);
   sceneLoad ??= (async () => {
     sceneLoading.value = true;
     try {
-      const snapshot = data.value.trumanMapSnapshot;
-      const path = data.value.trumanMapPath;
-      let scene = createSceneDocument();
-      if (snapshot) scene = parseSceneDocument(toRaw(snapshot));
-      else {
-        const canonical = sceneFilePath();
-        if (path !== undefined && path !== canonical) throw new Error("场景文件路径无效");
-        let text: string | undefined;
-        try { text = await retryBusy(() => getSceneFiles().readText(canonical)); }
-        catch (error) {
-          if (!isMissingFile(error)) throw error;
-          if (path !== undefined) throw new Error(`找不到场景文件 ${path}，请检查工作目录里的素材是否被删除或移动`);
-        }
-        if (text !== undefined) {
-          scene = parseSceneDocument(JSON.parse(text));
-          storedSceneText = text;
-          data.value.trumanMapPath = canonical;
-        }
-      }
+      const { scene, path, text } = await readScene(controller.signal);
       if (!disposed && !sceneLoaded) {
+        storedSceneText = text;
+        if (path) data.value.trumanMapPath = path;
         currentDocument.value = scene;
-        storedScene = storedSceneText === undefined ? undefined : scene;
+        storedScene = text === undefined ? undefined : scene;
         sceneLoaded = true;
       }
       return currentDocument.value;
@@ -297,15 +350,71 @@ function loadScene(): Promise<SceneDocument> {
   return sceneLoad;
 }
 // 粘贴来的节点带着整份场景快照：挂上画布就写进自己的目录，画布里不留大数据。
-if (data.value.trumanMapSnapshot && !data.value.previsReferenceSource) loadScene().then(() => flushSceneWrite()).catch(reportError);
+if (data.value.trumanMapSnapshot && !referenceSource.value) loadScene().then(() => flushSceneWrite()).catch(reportError);
+
+const sceneCoverUrl = ref("");
+const snapshotPlayer = ref<InstanceType<typeof videoPlayer>>();
+const referenceMedia = shallowRef<{ captureId: string; file: NodeMediaValue }>();
+const mediaPreview = files.useMediaPreview(computed(() => referenceMedia.value?.captureId === referenceSource.value ? referenceMedia.value?.file : undefined));
+const canvasReady = computed(() => productionBridge?.ready ?? true);
+const failedCoverUrls = shallowRef(new Set<string>());
+const coverImage = computed(() => {
+  const preview = mediaPreview.value;
+  const candidates = referenceSource.value
+    ? [preview?.thumbnailUrl, preview?.mimeType.startsWith("image/") ? preview.originalUrl : undefined]
+    : [sceneCoverUrl.value];
+  return candidates.find(url => url && !failedCoverUrls.value.has(url));
+});
+const snapshotVideoUrl = computed(() => {
+  const preview = mediaPreview.value;
+  if (referenceSource.value && preview?.mimeType.startsWith("video/")) return preview.originalUrl;
+});
+
+function rejectCover(url?: string) {
+  if (url) failedCoverUrls.value = new Set([...failedCoverUrls.value, url]);
+}
+
+function setSceneCover(url = "") {
+  if (sceneCoverUrl.value) URL.revokeObjectURL(sceneCoverUrl.value);
+  sceneCoverUrl.value = url;
+}
+
+watch([previewReady, referenceSource, editing, closing, currentDocument, () => data.value.trumanMapPath, () => data.value.modelPath], async ([visible, captureId, open, closingEditor], _previous, onCleanup) => {
+  if (project || !visible || captureId || open || closingEditor) return;
+  const task = new AbortController();
+  onCleanup(() => task.abort());
+  try {
+    const targetFiles = getSceneFiles();
+    const scene = sceneLoaded ? currentDocument.value : (await readScene(task.signal)).scene;
+    const image = await renderSceneCover(scene, (asset, signal) => loadSceneModel(asset, targetFiles, signal), task.signal);
+    if (!task.signal.aborted) setSceneCover(image ? URL.createObjectURL(image) : "");
+  } catch {
+    if (!task.signal.aborted) setSceneCover();
+  }
+}, { immediate: true });
+
+watch([previewReady, referenceSource, canvasReady], async ([visible, captureId, ready], _previous, onCleanup) => {
+  if (referenceMedia.value?.captureId !== captureId) referenceMedia.value = undefined;
+  if (!visible || !ready || !captureId || referenceMedia.value || !productionBridge || !z.uuid().safeParse(captureId).success) return;
+  let cancelled = false;
+  onCleanup(() => { cancelled = true; });
+  try {
+    const capture = await (productionBridge.captureMedia?.(captureId) ?? productionBridge.capture(captureId));
+    if (!cancelled && capture.status === "completed" && capture.file) {
+      referenceMedia.value = { captureId, file: { url: capture.file.path, mimeType: capture.file.mimeType } };
+    }
+  } catch {
+    // 封面读取失败时仍可点击原入口，由回看窗口给出具体原因。
+  }
+}, { immediate: true });
 
 function openFromCover() {
-  if (data.value.previsReferenceSource) void openPrevisReference().catch(reportError);
+  if (referenceSource.value) void openPrevisReference().catch(reportError);
   else void openEditor();
 }
 
 async function openEditor() {
-  if (data.value.previsReferenceSource) { reportError(new Error("固定白模快照请通过回看打开")); return; }
+  if (referenceSource.value) { reportError(new Error("固定白模快照请通过回看打开")); return; }
   if (editing.value) return;
   errorMessage.value = "";
   try {
@@ -313,8 +422,34 @@ async function openEditor() {
     persistence = getPersistence?.();
     if (!persistence) throw new Error("当前宿主未提供画布保存能力，请更新 Toonflow 后重试");
     await loadScene();
+    if (legacyNode && storedSceneText === undefined) {
+      await flushSceneWrite();
+      await persistence.save(controller.signal);
+    }
     if (!disposed) editing.value = true;
   } catch (error) { reportError(error); }
+}
+
+async function selectLegacyPlan(id: string) {
+  const status = editor.value?.hostStatus();
+  if (status?.busy || status?.agent || saving.value || productionBusy.value || agentRunning || publicBusy) throw new Error("请等待当前白模操作完成");
+  editor.value?.flushView();
+  const scene = document.value;
+  const variants = scene.legacyVariants;
+  if (!variants || variants.activeId === id) return;
+  const selected = variants.items.find(item => item.id === id);
+  if (!selected) throw new Error("找不到所选动画方案");
+  const objects = new Set(scene.objects.map(object => object.id));
+  const life = selected.life && { ...selected.life, tracks: selected.life.tracks?.filter(track => objects.has(track.objectId)) };
+  document.value = parseSceneDocument({ ...scene, cameras: selected.cameras, life, film: selected.film,
+    legacyVariants: { activeId: id, items: variants.items.map(item => item.id === variants.activeId ? { ...item, cameras: scene.cameras, life: scene.life, film: scene.film } : item) },
+  });
+  if (!await saveScene(false)) throw new Error(errorMessage.value || "无法保存动画方案");
+}
+
+function changeLegacyPlan(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  void selectLegacyPlan(select.value).catch(error => { select.value = document.value.legacyVariants?.activeId ?? ""; reportError(error); });
 }
 
 async function loadModel(asset: SceneAsset) {
@@ -386,7 +521,7 @@ function currentScene() {
 function canSnapshotRuntime() { return !agentRunning && (!publicDraft || !sceneLoaded || publicDraft.signature !== sceneSignature(currentScene())); }
 function sceneSignature(scene: SceneDocument) { const { view, ...content } = scene; return JSON.stringify(content); }
 async function getWorldContext(signal: AbortSignal): Promise<WorldContext> {
-  if (data.value.previsReferenceSource) throw new Error("固定白模快照仅用于只读回看");
+  if (referenceSource.value) throw new Error("固定白模快照仅用于只读回看");
   signal.throwIfAborted();
   const targetFiles = files.getWorkspaceFiles();
   const targetPersistence = getPersistence?.();
@@ -421,7 +556,7 @@ function requireProduction() {
 
 async function runProduction<T>(action: (bridge: DirectorProductionBridge) => Promise<T>) {
   const bridge = requireProduction();
-  if (data.value.previsReferenceSource) throw new Error("固定白模快照仅用于只读回看");
+  if (referenceSource.value) throw new Error("固定白模快照仅用于只读回看");
   const studio = editor.value?.hostStatus();
   if (productionBusy.value || agentRunning || publicBusy || studio?.busy || studio?.agent) throw new Error("请等待当前白模制作、导出或 AI 任务完成");
   productionBusy.value = true;
@@ -471,13 +606,15 @@ function productionCaptureResult(capture: DirectorCapture) {
 }
 
 async function deliverProductionReference(bridge: DirectorProductionBridge, capture: DirectorCapture) {
-  if (capture.source !== "previs" || capture.nodeId !== id || !capture.mediaType) throw new Error("找不到这个白模节点的固定参考");
+  if (capture.nodeId !== id || !capture.mediaType) throw new Error("找不到这个白模节点的固定参考");
   const captureId = capture.directorShotId;
   const signal = controller.signal;
   if (capture.status === "pending") {
     let pending = data.value.previsReferenceJobs?.find(item => item.captureId === captureId);
+    const previous = data.value.productionCaptureJobs?.find(item => item.captureId === captureId);
+    if (!pending && previous?.mediaPath && previous.mediaHash) pending = { captureId, mediaPath: previous.mediaPath, mediaHash: previous.mediaHash };
     if (!pending) {
-      const snapshot = readPrevisSnapshot(capture.snapshot);
+      const snapshot = readPrevisSnapshot(capture.source === "previs" ? capture.snapshot : importLegacyReference(capture.snapshot, capture.mediaType));
       const targetFiles = files.getWorkspaceFiles();
       const file = await renderPrevisReference(snapshot, capture.mediaType, asset => loadSceneModel(asset, targetFiles, signal), signal);
       const mediaHash = await sha256(await file.arrayBuffer());
@@ -491,10 +628,9 @@ async function deliverProductionReference(bridge: DirectorProductionBridge, capt
     capture = await bridge.finish(captureId, pending.mediaPath, pending.mediaHash);
   }
   if (capture.status !== "completed" || !capture.file) throw new Error("固定白模参考未完成保存");
-  if (data.value.previsReferenceJobs?.some(item => item.captureId === captureId)) {
-    const remaining = data.value.previsReferenceJobs.filter(item => item.captureId !== captureId);
-    if (remaining.length) data.value.previsReferenceJobs = remaining;
-    else delete data.value.previsReferenceJobs;
+  if (data.value.previsReferenceJobs?.some(item => item.captureId === captureId) || data.value.productionCaptureJobs?.some(item => item.captureId === captureId)) {
+    data.value.previsReferenceJobs = data.value.previsReferenceJobs?.filter(item => item.captureId !== captureId);
+    data.value.productionCaptureJobs = data.value.productionCaptureJobs?.filter(item => item.captureId !== captureId);
     await bridge.flush();
   }
   return productionCaptureResult(capture);
@@ -530,7 +666,7 @@ async function closeForProduction() {
 function showProductionShot(captureId: string, mediaType?: ProductionMedia) {
   return runProduction(async bridge => {
     const capture = await bridge.capture(captureId);
-    if (capture.source !== "previs" || capture.nodeId !== id || capture.status !== "completed" || !capture.file) throw new Error("请先保存当前白模节点的固定参考");
+    if (capture.nodeId !== id || capture.status !== "completed" || !capture.file) throw new Error("请先保存当前白模节点的固定参考");
     if (!mediaType && !bridge.view) throw new Error("当前工作区未提供固定参考回看");
     await closeForProduction();
     if (mediaType) await bridge.prepare(captureId, mediaType);
@@ -542,17 +678,18 @@ function viewProductionShot(captureId: string) { return showProductionShot(captu
 function prepareProductionShot(captureId: string, mediaType: ProductionMedia) { return showProductionShot(captureId, mediaType); }
 
 async function openPrevisReference() {
-  const captureId = data.value.previsReferenceSource;
+  const captureId = referenceSource.value;
   if (!captureId || !z.uuid().safeParse(captureId).success) throw new Error("白模快照编号无效");
   if (referenceLoading.value) throw new Error("白模快照正在载入");
+  snapshotPlayer.value?.pause();
   referenceLoading.value = true;
   errorMessage.value = "";
   try {
     const capture = await requireProduction().capture(captureId);
     const file = capture.file;
     const mediaType = capture.mediaType;
-    if (capture.source !== "previs" || capture.status !== "completed" || !file || !mediaType) throw new Error("找不到已完成的白模快照");
-    const snapshot = readPrevisSnapshot(capture.snapshot);
+    if (capture.status !== "completed" || !file || !mediaType) throw new Error("找不到已完成的白模快照");
+    const snapshot = readPrevisSnapshot(capture.source === "previs" ? capture.snapshot : importLegacyReference(capture.snapshot, mediaType));
     const targetFiles = files.getWorkspaceFiles();
     controller.signal.throwIfAborted();
     reference.value = { captureId, name: capture.name || "白模镜头", mediaType, snapshot,
@@ -747,11 +884,10 @@ ${upstreamText.value}` : ""}`;
     draft = makeWorldDraft(input.document, assets, context, "scene", input.selectedId, false, input.anchor, { ...input, performanceOnly: lifeOnly }, fast ? "stage" : "full", capsule);
     // 演绎通道：舞台简报直接附在消息末尾（和stageRead同一份），模型不用先读一轮。
     const brief = lifeOnly ? `\n\n当前舞台（已经读好，就是stageRead的结果）：\n${JSON.stringify(draft.stageBrief())}` : "";
-    const thinkingLevel = input.thinkingLevel ?? (fast ? (["low", "minimal", "off"] as const).find(level => selectedModel.reasoningLevels?.includes(level)) : undefined);
     const hostContext = await hostAgentContext(context.directory, path => context.files.readText(path), signal);
     const systemPrompt = [createHolodeckPrompt("scene", input.lifeGroupId, lifeOnly, { fast, briefAttached: lifeOnly }), fast ? "" : hostReplyStyle, hostContext].filter(Boolean).join("\n\n");
     const result = await runHolodeckAgent({
-      directory: context.directory, providerId: selectedModel.providerId, modelId: selectedModel.modelId, thinkingLevel,
+      directory: context.directory, providerId: selectedModel.providerId, modelId: selectedModel.modelId, thinkingLevel: input.thinkingLevel,
       mode: fast ? "stage" : lifeOnly ? "performance" : "scene", skill: input.skill,
       prompt: prompt + brief, images: await compressPromptImages(images, signal), systemPrompt,
       tools: draft.agentTools, takeSteering: input.takeSteering, signal, onStatus: input.onStatus, onProgress: input.onProgress,
@@ -987,8 +1123,8 @@ async function awaitHostJob(job: HostJob, signal?: AbortSignal, ms = hostWaitMs)
   return job.result ?? { done: true };
 }
 async function runEditorEvent(name: EditorEventName, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-  if (data.value.previsReferenceSource) {
-    if (name === "editorState") return { open: !!reference.value, readOnly: true, captureId: data.value.previsReferenceSource };
+  if (referenceSource.value) {
+    if (name === "editorState") return { open: !!reference.value, readOnly: true, captureId: referenceSource.value };
     if (name === "editorClose") { reference.value = undefined; return { closed: true, saved: true, readOnly: true }; }
     throw new Error("固定白模快照仅用于只读回看，请用 openPrevisReference 打开");
   }
@@ -1077,6 +1213,29 @@ nodeTools.register({
   name: "openPrevisReference", description: "打开该节点引用的原始固定白模参考及三维快照，只读回看。",
   parameters: z.strictObject({}), execute: () => openPrevisReference(),
 });
+if (legacyNode) nodeTools.register({
+  name: "openDirector", description: "打开已有场景的白模预演编辑器，或只读打开该节点的机位快照。",
+  parameters: z.strictObject({ anchorId: z.string().min(1).optional() }),
+  async execute({ anchorId }) {
+    if (referenceSource.value) return openPrevisReference();
+    const studio = await ensureEditor();
+    if (anchorId) {
+      const camera = document.value.cameras?.find(item => item.legacyAnchorId === anchorId || item.id === legacyAnchorCameraId(anchorId));
+      if (camera?.shots?.some(shot => shot.id === legacyAnchorSegmentId)) studio.focusProductionShot(camera.id, legacyAnchorSegmentId);
+    }
+    return { opened: true, anchorId };
+  },
+});
+nodeTools.register({
+  name: "legacyAnimationPlan", description: "查看当前节点保留的历史动画方案，或按编号切换到一个可编辑的方案。",
+  parameters: z.strictObject({ id: z.string().min(1).optional() }),
+  async execute({ id }) {
+    if (referenceSource.value) throw new Error("快照只读，请打开原场景编辑动画方案");
+    if (id) { await ensureEditor(); await selectLegacyPlan(id); }
+    const variants = (await loadScene()).legacyVariants;
+    return { activeId: variants?.activeId, plans: variants?.items.map(({ id, name }) => ({ id, name })) ?? [] };
+  },
+});
 
 async function prepareAsset(asset: SceneAsset, signal: AbortSignal): Promise<SceneAsset> {
   if (asset.kind === "primitive" || asset.path) return { ...asset };
@@ -1098,15 +1257,15 @@ async function prepareAsset(asset: SceneAsset, signal: AbortSignal): Promise<Sce
 async function importModel(file: File, signal: AbortSignal): Promise<SceneAsset> {
   const targetFiles = workspace;
   if (!targetFiles) throw new Error("请先选择工作目录");
-  if (!/\.glb$/i.test(file.name) || file.size > 50 * 1024 * 1024) throw new Error("请选择不超过 50 MB 的自包含 GLB 模型");
+  if (!isGlbAssetPath(file.name) || file.size > maxModelBytes) throw new Error("请选择不超过 50 MB 的自包含 GLB 模型");
   const content = await file.arrayBuffer();
-  validateModel(content);
+  const asset = await createImportedModelAsset(content, file.name);
   signal.throwIfAborted();
   controller.signal.throwIfAborted();
   const path = await uploadNodeFile(targetFiles, id, new File([content], "model.glb", { type: "model/gltf-binary" }));
   signal.throwIfAborted();
   controller.signal.throwIfAborted();
-  return { id: crypto.randomUUID(), name: file.name.replace(/\.glb$/i, "").slice(0, 160) || "模型", category: "本地", kind: "model", path, bytes: content.byteLength };
+  return { ...asset, path };
 }
 
 async function saveAi() {
@@ -1114,14 +1273,14 @@ async function saveAi() {
   controller.signal.throwIfAborted();
   return saveScene();
 }
-function saveScene(): Promise<boolean> {
+function saveScene(snapshotRuntime = true): Promise<boolean> {
   if (saving.value) return sceneSave ?? Promise.resolve(false);
   saveAfterClose = false;
   saving.value = true;
   errorMessage.value = "";
   sceneSave = (async () => {
     try {
-      editor.value?.flushView();
+      if (snapshotRuntime) editor.value?.flushView();
       parseSceneDocument(document.value);
       if (!persistence) throw new Error("当前画布已关闭，请重新打开场景");
       await flushSceneWrite();
@@ -1170,16 +1329,17 @@ watch(saving, value => { if (!value && saveAfterClose && !disposed) void saveSce
 
 // 宿主保存画布、删除节点前都会等这里：把还在防抖里的场景写进文件，写失败就让宿主的保存也报错。
 nodeEvent.on("save", async () => {
-  if (data.value.previsReferenceSource) return;
+  if (referenceSource.value) return;
   if (!saving.value && !productionBusy.value) editor.value?.flushView();
   await flushSceneWrite();
 });
 // 复制节点：整份场景作为快照随节点走（跨画布、跨项目粘贴也能用），新节点载入时写进它自己的目录。
 nodeEvent.on("copy", async () => {
-  if (data.value.previsReferenceSource) return { trumanMapPath: undefined, trumanMapSnapshot: undefined, previsReferenceJobs: undefined };
+  if (referenceSource.value) return { trumanMapPath: undefined, trumanMapSnapshot: undefined, previsReferenceJobs: undefined };
   if (!saving.value) editor.value?.flushView();
   const scene = await loadScene();
-  return { trumanMapPath: undefined, trumanMapSnapshot: scene, previsReferenceJobs: undefined };
+  return { trumanMapPath: undefined, trumanMapSnapshot: scene, previsReferenceJobs: undefined,
+    ...(legacyNode ? { modelPath: undefined, modelSnapshot: undefined, productionCaptureJobs: undefined } : {}) };
 });
 const upstreamText = ref("");
 nodeEvent.on("input:in", (values: { dataType: string | string[]; value: unknown }[]) => {
@@ -1188,6 +1348,7 @@ nodeEvent.on("input:in", (values: { dataType: string | string[]; value: unknown 
 nodeEvent.on("delete", () => { if (saving.value || productionBusy.value || agentRunning || publicBusy) throw new Error("场景正在保存或执行任务，请稍后删除节点"); });
 onBeforeUnmount(() => {
   disposed = true;
+  setSceneCover();
   clearPublicDraft();
   controller.abort();
   if (sceneWriteTimer) flushSceneWrite().catch(error => console.error("TrumanMap 场景写盘失败：", error));
@@ -1195,9 +1356,34 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
+.animationPlanSelect {
+  max-width: min(160px, 19vw);
+  height: 30px;
+  padding: 0 5px;
+  color: inherit;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  font: inherit;
+  text-overflow: ellipsis;
+}
 .trumanMapNode {
   width: 320px;
-  .sceneCover { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; width: 100%; min-height: 180px; padding: 0; overflow: hidden; border: 0; border-radius: var(--el-border-radius-base); color: var(--el-text-color-secondary); background: var(--el-fill-color-light); cursor: pointer;
+  .videoReference {
+    position: relative;
+    :deep(.videoPlayer) { height: 180px; }
+    :deep(.posterButton), :deep(.posterButton img), :deep(.videoPreview) { height: 100%; }
+    .referenceAction {
+      position: absolute; top: 6px; right: 6px; display: grid; place-items: center;
+      width: 28px; height: 28px; padding: 0; border: 1px solid var(--el-border-color);
+      border-radius: var(--el-border-radius-base); background: var(--el-bg-color-overlay); color: var(--el-text-color-primary); cursor: pointer;
+      &:hover { color: var(--el-color-primary); }
+      &:focus-visible { outline: 2px solid var(--el-color-primary); }
+      &:disabled { opacity: 0.6; cursor: wait; }
+    }
+  }
+  .sceneCover { position: relative; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; width: 100%; min-height: 180px; padding: 0; overflow: hidden; border: 0; border-radius: var(--el-border-radius-base); color: var(--el-text-color-secondary); background: var(--el-fill-color-light); cursor: pointer;
+    .coverMedia { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
     span { font: inherit; font-size: 12px; padding-bottom: 12px; }
     &:hover { background: var(--el-fill-color); color: var(--el-color-primary); }
     &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }

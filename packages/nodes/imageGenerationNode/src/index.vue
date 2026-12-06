@@ -3,7 +3,6 @@
     v-bind="nodeProps"
     v-model:bottomVisible="node.selected"
     :bottomWidth="720">
-    <input ref="fileInput" type="file" accept="image/*" hidden aria-label="选择图片" :disabled="generating || deleting || uploading" @change="replaceOutput" />
     <div v-loading="generating || uploading" class="imageContent nopan" :aria-busy="generating || uploading">
       <img
         v-if="previewUrl"
@@ -28,12 +27,7 @@
         <span class="emptyHint">{{ previewFailed ? (originalUrl ? '图片无法加载，请重试' : '原图无法读取，请重新上传图片') : '正在加载图片…' }}</span>
       </div>
       <img v-else-if="inpaintGuideUrl" class="imagePreview" :src="inpaintGuideUrl" alt="局部重绘标注图" draggable="false" />
-      <div v-else class="mediaEmpty">
-        <el-button class="uploadButton nodrag" text :disabled="generating || deleting || uploading" aria-label="上传图片" @dblclick.stop @click.stop="fileInput?.click()">
-          <span class="uploadPrompt"><icon-upload :size="32" stroke="1.5" aria-hidden="true" /><span>上传图片</span></span>
-        </el-button>
-        <span class="emptyHint">或连接输入生成</span>
-      </div>
+      <mediaInputActions v-else kind="image" :disabled="generating || deleting || uploading" @file="replaceOutput" />
     </div>
     <template #bottom>
       <nodeComposer title="图片创作" :referenceCount="refList.length">
@@ -49,38 +43,23 @@
           <promptInput v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :minHeight="160" placeholder="描述想生成的画面，输入 @ 引用参考" :expandedLayout="expanded" />
         </template>
         <template #footer>
-          <el-select
-            v-model="data.model"
-            class="modelSelect"
-            filterable
-            :loading="modelsLoading"
-            :disabled="generating || deleting"
-            placeholder="选择模型"
-            aria-label="生成模型"
-            noDataText="请先在设置中添加图片模型"
-            placement="top-start"
-            @visible-change="(visible) => visible && loadModels().catch((error) => showNodeError(error, '模型读取失败'))">
-            <template v-if="selectedModel" #prefix><modelIcon :model="selectedModel.modelId" :label="selectedModel.label" aria-hidden="true" /></template>
-            <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
-              <el-option
-                v-for="item in provider.models"
-                :key="item.modelId"
-                :label="item.label"
-                :value="JSON.stringify([item.providerId, item.modelId])">
-                <modelIcon class="optionIcon" :model="item.modelId" :label="item.label" aria-hidden="true" /><span>{{ item.label }}</span>
-              </el-option>
-            </el-option-group>
-          </el-select>
+          <modelPicker v-model="modelSelection" class="modelSelect" :models="models" :loading="modelsLoading" :disabled="generating || deleting" @open="refreshModels">
+            <template #empty>请先在设置中添加图片模型</template>
+          </modelPicker>
           <span class="footerDivider" aria-hidden="true" />
           <generationSettings
-            v-model:quality="data.quality"
-            v-model:count="data.n"
-            v-model:size="data.size"
-            v-model:ratio="data.ratio"
+            :quality="imageSettings.quality"
+            :count="imageSettings.n"
+            :size="imageSettings.size"
+            :ratio="imageSettings.ratio"
             :sizes="sizeOptions"
             :ratios="ratioOptions"
             :model="selectedModel"
-            :disabled="generating || deleting || !selectedModel" />
+            :disabled="generating || deleting || !selectedModel"
+            @update:quality="data.quality = $event"
+            @update:count="data.n = $event"
+            @update:size="updateImageSize"
+            @update:ratio="data.ratio = $event" />
           <div class="footerActions">
             <cameraControl v-model="data.camera" :disabled="generating || deleting || uploading" />
             <el-button
@@ -104,12 +83,13 @@
 </template>
 
 <script setup lang="ts">
-import { modelIcon } from "@toonflow/nodes-scaffold/modelIcon";
+import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
+import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { imageNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
-import { ElButton, ElSelect, ElOption, ElOptionGroup, ElLoading, ElImageViewer } from "element-plus";
-import { IconUpload, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
-import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, supportsImageSize, groupNodeModels, nodeSkeleton, nodeComposer, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
+import { ElButton, ElLoading, ElImageViewer } from "element-plus";
+import { IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
+import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, supportsImageSize, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import promptInput from "@toonflow/nodes-scaffold/promptInput";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
 import generationSettings from "./components/generationSettings.vue";
@@ -146,7 +126,6 @@ const referenceHint = computed(() => refList.value.some(item => item.dataType ==
 const models = ref<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const uploading = ref(false);
-const fileInput = ref<HTMLInputElement>();
 let disposed = false;
 const deleting = ref(false);
 const previewVisible = ref(false);
@@ -164,24 +143,15 @@ const generationState = useNodeGeneration(outputs, () => generationController?.a
 const { generating } = generationState;
 let generation: Promise<void> | undefined;
 let modelsRequest: Promise<void> | undefined;
-const selectedModel = computed(() => models.value.find((item) => JSON.stringify([item.providerId, item.modelId]) === data.value.model));
+const legacyModel = computed({ get: () => data.value.model, set: model => { data.value.model = model; } });
+const modelSelection = useMediaModelSelection("image", models, legacyModel, refreshModels);
+const selectedModel = computed(() => models.value.find(item => JSON.stringify([item.providerId, item.modelId]) === modelSelection.value));
+const editedSizeModel = ref("");
 const sizeOptions = computed(() => selectedModel.value?.imageSizes ?? []);
 const ratioOptions = computed(() => selectedModel.value?.imageRatios ?? []);
 const imageReferences = computed(() => refList.value.flatMap(item => item.dataType === "IMAGE" && item.value && item.value.url !== data.value.inpaint?.source ? [{ path: item.value.url, mimeType: item.value.mimeType }] : []));
-const capabilityError = computed(() => selectedModel.value ? getMediaCapabilityError(selectedModel.value, "image", { size: data.value.size || undefined, ratio: data.value.ratio || undefined, quality: data.value.quality || undefined, n: data.value.n, images: data.value.inpaint && Array.isArray(data.value.inpaint.images) ? buildInpaintRequest({ prompt: "", images: imageReferences.value }, data.value.inpaint).images : imageReferences.value, videos: refList.value.filter(item => item.dataType === "VIDEO"), audios: refList.value.filter(item => item.dataType === "AUDIO") }) : undefined);
-watch(
-  selectedModel,
-  (choice) => {
-    if (modelsLoading.value || !choice) return;
-    // ACT: 现有分辨率使用 K 单位；出现其他单位时再统一换算，未知名称排在数值选项之后。
-    if (data.value.size && !supportsImageSize(choice, data.value.size)) data.value.size = "";
-    if (!ratioOptions.value.includes(data.value.ratio)) data.value.ratio = "";
-    if (data.value.quality && !choice.imageQualities?.includes(data.value.quality as "low" | "medium" | "high")) data.value.quality = "";
-    if (!Number.isInteger(data.value.n) || data.value.n < 1 || data.value.n > (choice.maxImageCount ?? 1)) data.value.n = 1;
-  },
-  { flush: "sync" }
-);
-const modelGroups = computed(() => groupNodeModels(models.value));
+const imageSettings = computed(() => readImageSettings(selectedModel.value, editedSizeModel.value === modelSelection.value));
+const capabilityError = computed(() => selectedModel.value ? imageCapabilityError(selectedModel.value, imageSettings.value) : undefined);
 const generationPrompt = computed(() =>
   [
     data.value.prompt.trim(),
@@ -210,17 +180,14 @@ function handlePreviewError() {
   else previewFailed.value = true;
 }
 
-onMounted(() => loadModels().catch((error) => showNodeError(error, "模型读取失败")));
+onMounted(refreshModels);
 onScopeDispose(() => {
   disposed = true;
   generationController?.abort();
 });
 
-async function replaceOutput(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file || generating.value || deleting.value || uploading.value || disposed) return;
+async function replaceOutput(file: File) {
+  if (outputFile.value || generating.value || deleting.value || uploading.value || disposed) return;
   if (!file.type.startsWith("image/")) return void showNodeError("请选择图片文件", "图片替换失败");
   if (!file.size || file.size > 100 * 1024 * 1024) return void showNodeError("图片不能为空且不能超过 100 MB", "图片替换失败");
   uploading.value = true;
@@ -253,15 +220,47 @@ function loadModels() {
   return modelsRequest;
 }
 
-async function startGeneration() {
-  if (data.value.inpaint && data.value.n !== 1) throw new Error("局部重绘每次生成一张图片，请将数量设为 1");
-  const choice = selectedModel.value;
+function refreshModels() {
+  void loadModels().catch(error => showNodeError(error, "模型读取失败"));
+}
+
+function updateImageSize(value: string) {
+  editedSizeModel.value = modelSelection.value;
+  data.value.size = value;
+}
+
+function readImageSettings(model?: NodeMediaModel, keepEditedSize = false) {
+  const { size, ratio, n, quality = "" } = data.value;
+  if (!model) return { size, ratio, n, quality };
+  return {
+    size: keepEditedSize || !size || supportsImageSize(model, size) ? size : "",
+    ratio: model.imageRatios?.includes(ratio) ? ratio : "",
+    n: Number.isInteger(n) && n >= 1 && n <= (model.maxImageCount ?? 1) ? n : 1,
+    quality: model.imageQualities?.some(value => value === quality) ? quality : "",
+  };
+}
+
+function imageCapabilityError(model: NodeMediaModel, { size, ratio, n, quality }: ReturnType<typeof readImageSettings>) {
+  return getMediaCapabilityError(model, "image", {
+    size: size || undefined, ratio: ratio || undefined, quality: quality || undefined, n,
+    images: data.value.inpaint && Array.isArray(data.value.inpaint.images) ? buildInpaintRequest({ prompt: "", images: imageReferences.value }, data.value.inpaint).images : imageReferences.value,
+    videos: refList.value.filter(item => item.dataType === "VIDEO"), audios: refList.value.filter(item => item.dataType === "AUDIO"),
+  });
+}
+
+type ImageGenerationSelection = { providerId: string; modelId: string; size: string; ratio: string };
+
+async function startGeneration(selection?: ImageGenerationSelection) {
+  const choice = selection ? models.value.find(item => item.providerId === selection.providerId && item.modelId === selection.modelId) : selectedModel.value;
   if (generating.value) throw new Error("图片正在生成，请等待完成");
   if (uploading.value) throw new Error("图片正在替换，请等待完成");
   if (deleting.value) throw new Error("节点正在删除");
   if (referenceHint.value) throw new Error(referenceHint.value);
   if (!choice) throw new Error("请先选择图片模型");
-  if (capabilityError.value) throw new Error(capabilityError.value);
+  const settings = selection ? { ...readImageSettings(choice), size: selection.size, ratio: selection.ratio } : imageSettings.value;
+  if (data.value.inpaint && settings.n !== 1) throw new Error("局部重绘每次生成一张图片，请将数量设为 1");
+  const error = imageCapabilityError(choice, settings);
+  if (error) throw new Error(error);
   if (!generationPrompt.value) throw new Error("请输入生成提示词");
   if (refList.value.some(item => item.value === undefined)) throw new Error("引用节点暂无内容，请先补充引用内容");
   const workspace = files.getWorkspaceFiles();
@@ -270,10 +269,10 @@ async function startGeneration() {
     providerId: choice.providerId,
     modelId: choice.modelId,
     prompt: appendCameraPrompt(generationPrompt.value, data.value.camera),
-    size: data.value.size || undefined,
-    ratio: data.value.ratio || undefined,
-    n: data.value.n,
-    quality: data.value.quality || undefined,
+    size: settings.size || undefined,
+    ratio: settings.ratio || undefined,
+    n: settings.n,
+    quality: settings.quality || undefined,
     outputDirectory: files.nodeDirectory(id),
     images: imageReferences.value,
   };
@@ -349,14 +348,15 @@ nodeTools.register({
 });
 
 function getConfig() {
+  const { size, ratio, n, quality } = imageSettings.value;
   return {
     config: {
       providerId: selectedModel.value?.providerId ?? "",
       modelId: selectedModel.value?.modelId ?? "",
-      size: data.value.size,
-      ratio: data.value.ratio,
-      n: data.value.n,
-      quality: data.value.quality || undefined,
+      size,
+      ratio,
+      n,
+      quality: quality || undefined,
       camera: readCameraSettings(data.value.camera),
     },
     models: models.value,
@@ -377,7 +377,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "setConfig",
-  description: "修改此图片生成节点的模型、分辨率或比例；先用 getConfig 查询可选能力，providerId 与 modelId 必须同时提供；不修改提示词、不启动生成",
+  description: "切换图片节点共用的模型，或设置此节点的分辨率、比例和数量；先用 getConfig 查询可选能力，providerId 与 modelId 必须同时提供；不启动生成",
   parameters: z.strictObject({
     providerId: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
@@ -398,7 +398,7 @@ nodeTools.register({
     if (args.size && !supportsImageSize(choice, args.size)) throw new Error(`当前模型未声明支持尺寸 ${args.size}，请使用 getConfig 返回的档位或像素范围`);
     if (args.ratio && !choice.imageRatios?.includes(args.ratio)) throw new Error(`当前模型未声明支持比例 ${args.ratio}`);
     if (args.n !== undefined && args.n > (choice.maxImageCount ?? 1)) throw new Error(`当前模型一次最多生成 ${choice.maxImageCount ?? 1} 张`);
-    data.value.model = JSON.stringify([choice.providerId, choice.modelId]);
+    if (args.modelId !== undefined) modelSelection.value = JSON.stringify([choice.providerId, choice.modelId]);
     if (args.size !== undefined) data.value.size = args.size;
     if (args.ratio !== undefined) data.value.ratio = args.ratio;
     if (args.n !== undefined) data.value.n = args.n;
@@ -421,11 +421,15 @@ nodeTools.register({
 
 nodeTools.register({
   name: "generateImage",
-  description: "启动此节点的后台图片生成，使用当前提示词、模型、分辨率、比例和参考图片；立即返回已开始，用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
-  parameters: z.strictObject({}),
-  execute(_args, { signal }) {
+  description: "启动此节点的后台图片生成，使用当前提示词和参考图片；可为本次生成指定模型、分辨率和比例。用 getGenerationStatus 查询结果，cancelGeneration 停止生成",
+  parameters: z.strictObject({
+    selection: z.strictObject({ providerId: z.string().min(1), modelId: z.string().min(1), size: z.string().max(64), ratio: z.string().max(64) }).optional(),
+  }),
+  async execute({ selection }, { signal }) {
     signal?.throwIfAborted();
-    return startGeneration();
+    if (selection && !models.value.some(item => item.providerId === selection.providerId && item.modelId === selection.modelId)) await loadModels();
+    signal?.throwIfAborted();
+    return startGeneration(selection);
   },
 });
 </script>
@@ -440,15 +444,7 @@ nodeTools.register({
   gap: 4px;
   min-height: 0;
   height: 100%;
-  .uploadButton {
-    height: auto;
-    min-height: 76px;
-    padding: 12px 24px;
-    color: var(--el-text-color-regular);
-    &:hover { color: var(--el-color-primary); }
-    .uploadPrompt { display: grid; justify-items: center; gap: 10px; font-size: 13px; }
-  }
-  .emptyHint { color: var(--el-text-color-secondary); font-size: 12px; }
+  .emptyHint { color: var(--el-text-color-secondary); font-size: var(--ui-canvas-node-copy-size, 12px); }
 }
 
 .imageContent {

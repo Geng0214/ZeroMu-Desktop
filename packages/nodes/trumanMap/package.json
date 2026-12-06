@@ -4,7 +4,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./promptImages": "./src/promptImages.ts"
+    "./assetPreview": "./src/assetPreview.ts",
+    "./modelPreview": "./src/modelPreview.ts",
+    "./promptImages": "./src/promptImages.ts",
+    "./sceneAsset": "./src/sceneAsset.ts",
+    "./sceneCover": "./src/sceneCover.ts",
+    "./scenePreview": "./src/scenePreview.ts"
   },
   "scripts": {
     "dev": "bun --bun vite build --watch",

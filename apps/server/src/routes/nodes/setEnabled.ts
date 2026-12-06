@@ -18,7 +18,7 @@ export default router.put("/", validateFields({ name: z.string().regex(/^[a-z][a
     throw err;
   });
   if (!file?.isFile()) return res.status(404).json(error("节点不存在", null, 404));
-  const markerPath = resolve(nodesDirectory, `${name}.disabled`);
+  const markerPath = resolve(nodesDirectory, `${u.nodePlugins.nodeAvailabilityName(name)}.disabled`);
   const marker = await lstat(markerPath).catch((err: NodeJS.ErrnoException) => {
     if (err.code === "ENOENT") return null;
     throw err;

@@ -39,7 +39,8 @@
       </div>
     </div>
     <handle id="video" type="target" :position="Position.Left" :isValidConnection="validateConnection" aria-label="视频输入">
-      <icon-circle-dashed :size="16" aria-hidden="true" />
+      <icon-circle-dashed class="dashedHandleIcon" :size="16" aria-hidden="true" />
+      <icon-circle class="solidHandleIcon" :size="16" aria-hidden="true" />
     </handle>
   </section>
 </template>
@@ -47,7 +48,7 @@
 <script setup lang="ts">
 import { computed, inject, onScopeDispose, ref, watch } from "vue";
 import { Handle, Position, useVueFlow, type NodeProps } from "@vue-flow/core";
-import { IconCircleDashed, IconPlayerPlay, IconScissors } from "@tabler/icons-vue";
+import { IconCircle, IconCircleDashed, IconPlayerPlay, IconScissors } from "@tabler/icons-vue";
 import { useNodeInputs } from "@toonflow/nodes-scaffold/nodeInputs";
 import { validateConnection, type NodeHandle } from "@toonflow/nodes-scaffold/connection";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
@@ -62,7 +63,7 @@ const { findNode } = useVueFlow();
 const getCanvasContext = inject<() => { id: string } | undefined>("canvas");
 const inputs = useNodeInputs();
 const workspace = useWorkspaceStore();
-const files = useWorkspaceFiles(() => workspace.project?.directory);
+const files = useWorkspaceFiles(() => workspace.activeDirectory);
 const production = useProductionStore();
 const importing = ref(false);
 const importError = ref("");
@@ -184,10 +185,14 @@ onScopeDispose(() => { disposed = true; sourceUrls.value = {}; });
 
   .nodeCard {
     overflow: hidden;
-    border: 1px solid var(--el-border-color);
+    border: 1px solid var(--ui-canvas-node-border, var(--el-border-color));
     border-radius: 8px;
-    background: var(--el-bg-color-overlay);
+    background: var(--ui-canvas-node-surface, var(--el-bg-color-overlay));
     box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
+  }
+
+  &.selected .nodeCard {
+    border-color: var(--ui-canvas-node-active, var(--el-border-color));
   }
 
   .nodeHeader {
@@ -198,8 +203,9 @@ onScopeDispose(() => { disposed = true; sourceUrls.value = {}; });
     padding: 0 10px;
     border-bottom: 1px solid var(--el-border-color);
     background: var(--el-fill-color-light);
-    color: var(--el-text-color-secondary);
+    color: var(--ui-canvas-node-heading, var(--el-text-color-secondary));
     font-size: 12px;
+    font-weight: var(--ui-canvas-node-title-weight, inherit);
   }
 
   .nodeTitle {
@@ -231,6 +237,10 @@ onScopeDispose(() => { disposed = true; sourceUrls.value = {}; });
   .emptyPreview {
     color: var(--el-text-color-secondary);
     font-size: 12px;
+  }
+
+  html:not(.dark) & .emptyPreview {
+    color: #d5e0d3;
   }
 
   .openEditor {
@@ -321,6 +331,14 @@ onScopeDispose(() => { disposed = true; sourceUrls.value = {}; });
     height: 16px;
     border: 0;
     background: transparent;
+    color: var(--ui-canvas-port-color, inherit);
+
+    &:hover, &.connecting {
+      color: var(--ui-canvas-node-active, inherit);
+    }
+
+    .dashedHandleIcon { display: var(--ui-canvas-port-dashed-display, block); }
+    .solidHandleIcon { display: var(--ui-canvas-port-solid-display, none); }
   }
 }
 </style>

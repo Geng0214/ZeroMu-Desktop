@@ -6,19 +6,21 @@ import { previsSnapshotSchema, relativePathSchema, type AssetVersion } from "./s
 
 const digest = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 const identifier = z.string().min(1).max(160);
+const anchorIdentifier = z.string().min(1).max(256);
 const seconds = z.number().finite().min(0).max(86400);
 const segment = z.looseObject({ id: identifier, start: seconds, end: seconds, front: z.number().int().min(0).max(1000000).optional(),
   frame: z.looseObject({ focalLength: z.number().finite().min(12).max(200) }),
 }).refine(shot => shot.end > shot.start, "白模镜头段时间范围无效");
-const camera = z.looseObject({ id: identifier, name: z.string().min(1).max(160), enabled: z.boolean().optional(), shots: z.array(segment).max(64).optional() })
+const camera = z.looseObject({ id: identifier, name: z.string().min(1).max(160), enabled: z.boolean().optional(), legacyRole: z.enum(["anchor", "motion"]).optional(), legacyAnchorId: anchorIdentifier.optional(), shots: z.array(segment).max(64).optional() })
   .refine(value => new Set(value.shots?.map(shot => shot.id)).size === (value.shots?.length ?? 0), "白模镜头段编号重复");
+const legacyAnchors = z.array(z.object({ id: z.string().min(1) })).max(1000);
 const previsDocumentSchema = z.looseObject({
   version: z.literal(1),
   objects: z.array(z.looseObject({ asset: z.looseObject({
     kind: z.enum(["primitive", "model"]), path: relativePathSchema.optional(), url: z.string().optional(), sha256: z.string().optional(),
     kiln: z.looseObject({ glbSha256: z.string() }).optional(),
   }) })),
-  cameras: z.array(camera).max(24).refine(value => new Set(value.map(item => item.id)).size === value.length, "白模机位编号重复").optional(),
+  cameras: z.array(camera).max(125).refine(value => new Set(value.map(item => item.id)).size === value.length, "白模机位编号重复").optional(),
   film: z.looseObject({ format: z.enum(["16:9", "2.39:1", "1.85:1", "4:3", "9:16", "1:1"]).optional() }).optional(),
   time: z.looseObject({ date: z.string(), hour: z.number(), paused: z.boolean() }).optional(),
   life: z.looseObject({ enabled: z.boolean().optional(), time: z.number().optional() }).optional(),
@@ -72,11 +74,15 @@ export async function readFrozenPrevisRenderHash(directory: string, version: Ass
   return previsRenderHash(parsePrevisDocument(JSON.parse(bytes.toString("utf8"))), models.map(model => model.hash));
 }
 
-function getPrevisSegments(document: PrevisDocument) {
+function getPrevisSegments(document: PrevisDocument, legacyAnchorIds: Set<string>) {
   const segments = (document.cameras ?? []).flatMap(camera => (camera.shots ?? []).map(shot => {
-    const target: PrevisSegment = { anchorId: stableId(JSON.stringify(["previs", camera.id, shot.id])), cameraId: camera.id, segmentId: shot.id,
-      name: camera.name, focalLength: shot.frame.focalLength, intervals: [] };
-    return { camera, shot, target };
+    // ACT: 旧机位可以独立截取完整镜头段，同时沿用原编号连接现有制作镜头。
+    const isolated = camera.legacyRole === "anchor" && shot.id === "legacyAnchor";
+    const originalId = camera.legacyAnchorId ?? camera.id;
+    const anchorId = isolated && legacyAnchorIds.delete(originalId) ? originalId : stableId(JSON.stringify(["previs", camera.id, shot.id]));
+    const target: PrevisSegment = { anchorId, cameraId: camera.id, segmentId: shot.id,
+      name: camera.name, focalLength: shot.frame.focalLength, intervals: isolated ? [{ start: shot.start, end: shot.end }] : [] };
+    return { camera, shot, target, isolated };
   }));
   const times = [...new Set(segments.flatMap(({ shot }) => [shot.start, shot.end]))].sort((a, b) => a - b);
   // ACT: 与白模成片按 front、开始时间和机位顺序取胜相同。按镜头段收集连续上画区间，插切两侧不会跨越别的机位合成一段。
@@ -86,7 +92,7 @@ function getPrevisSegments(document: PrevisDocument) {
     const end = times[index + 1];
     if (end === undefined) break;
     const winner = ranked.find(({ shot }) => shot.start <= start && shot.end > start);
-    if (!winner) continue;
+    if (!winner || winner.isolated) continue;
     const intervals = winner.target.intervals;
     const last = intervals.at(-1);
     if (last?.end === start) last.end = end;
@@ -95,7 +101,7 @@ function getPrevisSegments(document: PrevisDocument) {
   return segments.map(item => item.target);
 }
 
-export async function readPrevisDirector(directory: string, canvasId: string, node: { id: string; data: Record<string, unknown> }) {
+export async function readPrevisDirector(directory: string, canvasId: string, node: { id: string; type: string; data: Record<string, unknown> }) {
   const expectedPaths = directorNodeFilePaths(directory, canvasId, node.id, "scene.json");
   const path = node.data.trumanMapPath ?? expectedPaths[0]!;
   if (typeof path !== "string" || !expectedPaths.includes(path)) fail("白模场景文件路径无效");
@@ -126,7 +132,9 @@ export async function readPrevisDirector(directory: string, canvasId: string, no
   }
   const fileHashes = [digest(bytes), ...hashes.values()];
   const sceneHash = digest(JSON.stringify(["previs", fileHashes]));
-  const targets = getPrevisSegments(document).map(({ intervals, ...target }) => ({ ...target, intervals: intervals.map(interval => ({
+  const originals = node.type === "remote-director3dNode" ? legacyAnchors.safeParse(node.data.anchors).data : undefined;
+  const legacyAnchorIds = new Set(originals?.map(anchor => anchor.id));
+  const targets = getPrevisSegments(document, legacyAnchorIds).map(({ intervals, ...target }) => ({ ...target, intervals: intervals.map(interval => ({
     ...interval, stateHash: digest(JSON.stringify([sceneHash, target.anchorId, interval.start, interval.end])),
   })) }));
   return { files, fileHashes, sceneHash, renderHash: previsRenderHash(document, fileHashes.slice(1)), aspect: document.film?.format ?? "16:9", targets };

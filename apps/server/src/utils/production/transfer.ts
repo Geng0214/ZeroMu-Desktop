@@ -1,4 +1,5 @@
-import { canvasDisplayName, projectCanvasFolder, projectPath } from "@/utils/workspace/projectLayout";
+import { canvasContentName, projectPath } from "@/utils/workspace/projectLayout";
+import { isNativeCanvasDirectory } from "@/utils/workspace/canvases";
 import { createHash } from "node:crypto";
 import { basename, extname, join } from "node:path";
 import { mkdir, withFileAccess, writeAtomic } from "@toonflow/file";
@@ -60,7 +61,7 @@ async function prepareReceipt(directory: string, source: ProductionTransferSourc
   const verifiedSource = { ...source, prompt: task?.request.prompt ?? source.prompt, request: task?.request ?? source.request, modelLabel: task ? JSON.stringify([task.request.providerId, task.request.modelId]) : source.modelLabel, contentHash };
   const receipt: TransferReceipt = { transferId, inputFingerprint, createdAt: Date.now(), source: verifiedSource, target, status: "pending", files: [] };
   if (target.kind === "shot") { receipt.candidateId = transferId; return receipt; }
-  receipt.canvasId = target.canvasId ?? (projectCanvasFolder(directory) ? "canvases/" : "") + "studioCanvas" + transferId + ".json";
+  receipt.canvasId = canvasContentName;
   receipt.nodeId = transferId;
   const references = referenceFiles(verifiedSource);
   for (const [index, file] of [{ path: source.path, mimeType: source.mimeType }, ...references].entries()) {
@@ -97,8 +98,8 @@ async function appendCanvas(directory: string, receipt: TransferReceipt) {
   const target = (await resolveWorkspacePath(directory, canvasId, true)).path;
   const release = lockWorkspaceFiles([target]);
   try {
-    const existing = await readProjectFile(directory, canvasId).catch((cause: NodeJS.ErrnoException) => { if (cause.code !== "ENOENT" || receipt.target.kind !== "canvas" || receipt.target.canvasId) throw cause; return undefined; });
-    const document = canvasDocument(existing ?? Buffer.from(JSON.stringify({ toonflowCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } })));
+    const existing = await readProjectFile(directory, canvasId);
+    const document = canvasDocument(existing);
     const prior = document.nodes.find(node => node.id === receipt.nodeId);
     if (prior) { if (prior.data.productionTransferId !== receipt.transferId) fail("目标画布的节点标识冲突"); return; }
     await freezeFiles(directory, receipt);
@@ -114,13 +115,11 @@ async function appendCanvas(directory: string, receipt: TransferReceipt) {
     document.nodes.forEach(node => node.selected = false);
     document.nodes.push({ id: receipt.nodeId!, type: `remote-${source.mediaType}Node`, position: origin, selected: true, data }, ...references);
     if (source.mediaType !== "audio") document.edges.push(...references.map((node, index) => ({ id: stableId(`${transferId}:edge${index}`), source: node.id, target: receipt.nodeId, sourceHandle: referenceFiles(source)[index]!.kind, targetHandle: "in" })));
-    if (existing) {
-      const backup = (await resolveWorkspacePath(directory, projectPath(directory, `projectBackups/transfer${transferId}.json`), true)).path;
-      await mkdir(join(directory, projectPath(directory, "projectBackups")), { recursive: true });
-      await writeAtomic(backup, existing, { exclusive: true }).catch((cause: NodeJS.ErrnoException) => { if (cause.code !== "EEXIST") throw cause; });
-    }
+    const backup = (await resolveWorkspacePath(directory, projectPath(directory, `projectBackups/transfer${transferId}.json`), true)).path;
+    await mkdir(join(directory, projectPath(directory, "projectBackups")), { recursive: true });
+    await writeAtomic(backup, existing, { exclusive: true }).catch((cause: NodeJS.ErrnoException) => { if (cause.code !== "EEXIST") throw cause; });
     await readProject(directory);
-    await writeAtomic(target, JSON.stringify(document, null, 2), { exclusive: !existing });
+    await writeAtomic(target, JSON.stringify(document, null, 2));
   } finally { release(); }
 }
 
@@ -140,6 +139,9 @@ export async function transferResult(directory: string, rawSource: unknown, rawT
     let receipt = await readReceipt(directory, path);
     if (receipt && (receipt.transferId !== transferId || receipt.inputFingerprint !== inputFingerprint)) fail("同一传递标识的输入已变化，请保留原记录并重新选择结果");
     if (receipt?.status === "completed") { await verifyReceipt(directory, receipt); return receipt; }
+    if (target.kind === "canvas" && (target.canvasId !== canvasContentName || (receipt && receipt.canvasId !== canvasContentName) || !await isNativeCanvasDirectory(directory))) {
+      fail("请在画布库创建画布，再传递结果到该画布");
+    }
     if (!receipt) {
       receipt = await prepareReceipt(directory, source, target, transferId, inputFingerprint);
       await mkdir(folder, { recursive: true });
@@ -147,8 +149,6 @@ export async function transferResult(directory: string, rawSource: unknown, rawT
     }
     if (target.kind === "canvas") {
       await appendCanvas(directory, receipt);
-      const project = await readProject(directory);
-      if (project && !project.canvases.some(canvas => canvas.canvasId === receipt.canvasId)) await updateProject(directory, project.revision, { type: "registerCanvas", canvasId: receipt.canvasId!, name: canvasDisplayName(receipt.canvasId!, !!projectCanvasFolder(directory)) });
     } else {
       const project = await readProject(directory);
       if (!project) fail("请先建立制作记录并选择有效镜头", 404);

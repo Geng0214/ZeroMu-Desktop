@@ -9,12 +9,14 @@ const router = Router();
 export default router.get("/", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const canConfigure = u.workspace.isLocalWorkspaceRequest(req);
+  const includeCompatibility = req.query.includeCompatibility === "true";
   const files = await readdir(u.nodePlugins.nodesDirectory, { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
     if (err.code === "ENOENT") return [];
     throw err;
   });
   const nodes = await Promise.all(files
-    .filter((file) => file.isFile() && /^[a-z][a-zA-Z0-9]*\.umd\.js$/.test(file.name))
+    .filter((file) => file.isFile() && /^[a-z][a-zA-Z0-9]*\.umd\.js$/.test(file.name)
+      && (includeCompatibility || file.name !== `${u.nodePlugins.previsCompatibilityNode}.umd.js`))
     .sort((left, right) => left.name.localeCompare(right.name))
     .map(async (file) => {
       const name = file.name.slice(0, -7);
@@ -27,7 +29,7 @@ export default router.get("/", async (req, res) => {
         loadError: "",
         ...metadata,
         url: `/api/nodes/files?name=${name}`,
-        enabled: !files.some((entry) => entry.name === `${name}.disabled`),
+        enabled: !files.some((entry) => entry.name === `${u.nodePlugins.nodeAvailabilityName(name)}.disabled`),
         config: canConfigure ? u.nodePlugins.getNodeConfig(metadata) : {},
         canConfigure,
       };
