@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>零幕 ZEROMU · 下载 Windows 版 | AI 影像与漫剧创作工作台</title>
+<meta name="description" content="零幕 ZEROMU 是本地运行的 AI 影像与漫剧创作工作台。在画布上组织角色、场景与镜头，接入自己的模型渠道，从一句话推进到第一幕。下载 Windows x64 安装包。" />
+<meta name="theme-color" content="#0B191D" />
+<meta property="og:title" content="零幕 ZEROMU · 从零开始，创造第一幕" />
+<meta property="og:description" content="本地运行的 AI 影像与漫剧创作工作台。下载 Windows x64 安装包。" />
+<meta property="og:image" content="assets/homePreview.jpg" />
+<link rel="icon" type="image/svg+xml" href="assets/zeromuApp.svg" />
+<style>
+  :root {
+    --inkDeep: #0B191D;
+    --ink: #12343B;
+    --inkSoft: #17323A;
+    --mint: #29D7B0;
+    --mintDim: #1FA88A;
+    --text: #EAF3F2;
+    --textDim: #9BAFB2;
+    --textFaint: #6E8589;
+    --line: rgba(255, 255, 255, 0.09);
+    --panel: rgba(255, 255, 255, 0.035);
+    --panelHover: rgba(255, 255, 255, 0.06);
+    --radius: 14px;
+    --maxWidth: 1080px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background: var(--inkDeep);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    font-size: 16px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: inherit; text-decoration: none; }
+
+  .glow {
+    position: absolute;
+    inset: -20% 0 auto 0;
+    height: 760px;
+    background:
+      radial-gradient(58% 46% at 50% 8%, rgba(41, 215, 176, 0.16), transparent 70%),
+      radial-gradient(40% 34% at 82% 26%, rgba(18, 52, 59, 0.9), transparent 72%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrap {
+    position: relative;
+    z-index: 1;
+    max-width: var(--maxWidth);
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* 顶部导航 */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    backdrop-filter: blur(14px);
+    background: rgba(11, 25, 29, 0.72);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .navInner {
+    max-width: var(--maxWidth);
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  .brandMark {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: block;
+  }
+
+  .brandText { font-size: 16px; }
+
+  .brandText span {
+    color: var(--textFaint);
+    font-weight: 500;
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    margin-left: 6px;
+  }
+
+  .navLinks {
+    display: flex;
+    gap: 22px;
+    margin-left: auto;
+    font-size: 14px;
+    color: var(--textDim);
+  }
+
+  .navLinks a:hover { color: var(--text); }
+
+  .navCta {
+    font-size: 14px;
+    padding: 7px 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(41, 215, 176, 0.42);
+    color: var(--mint);
+    white-space: nowrap;
+  }
+
+  .navCta:hover { background: rgba(41, 215, 176, 0.1); }
+
+  /* Hero */
+  .hero {
+    position: relative;
+    padding: 76px 0 8px;
+    text-align: center;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--mint);
+    border: 1px solid rgba(41, 215, 176, 0.24);
+    background: rgba(41, 215, 176, 0.07);
+    padding: 5px 14px;
+    border-radius: 999px;
+  }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--mint);
+  }
+
+  h1 {
+    font-size: clamp(34px, 6vw, 60px);
+    line-height: 1.18;
+    letter-spacing: -0.01em;
+    margin: 22px 0 0;
+    font-weight: 700;
+  }
+
+  .heroLead {
+    max-width: 640px;
+    margin: 20px auto 0;
+    font-size: 17px;
+    color: var(--textDim);
+  }
+
+  .downloadRow {
+    margin-top: 34px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .btnPrimary {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--mint);
+    color: #07181B;
+    font-weight: 700;
+    font-size: 16px;
+    padding: 15px 26px;
+    border-radius: 12px;
+    border: 0;
+    cursor: pointer;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+    box-shadow: 0 10px 30px rgba(41, 215, 176, 0.18);
+  }
+
+  .btnPrimary:hover {
+    background: #3EE9C4;
+    transform: translateY(-1px);
+    box-shadow: 0 14px 36px rgba(41, 215, 176, 0.26);
+  }
+
+  .btnPrimary small {
+    font-weight: 500;
+    font-size: 12px;
+    opacity: 0.62;
+  }
+
+  .btnGhost {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 20px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    color: var(--textDim);
+    font-size: 15px;
+  }
+
+  .btnGhost:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.22); }
+
+  .metaLine {
+    margin-top: 16px;
+    font-size: 13px;
+    color: var(--textFaint);
+    display: flex;
+    gap: 8px 18px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .shotFrame {
+    margin-top: 52px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--panel);
+    box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.9);
+  }
+
+  .shotFrame img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .shotHint {
+    font-size: 12px;
+    color: var(--textFaint);
+    margin-top: 12px;
+  }
+
+  /* 通用区块 */
+  section { padding: 84px 0 0; }
+
+  .sectionHead { max-width: 660px; }
+
+  h2 {
+    font-size: clamp(24px, 3.4vw, 32px);
+    line-height: 1.3;
+    margin: 0 0 12px;
+    font-weight: 700;
+    letter-spacing: -0.005em;
+  }
+
+  .sectionLead { margin: 0; color: var(--textDim); font-size: 16px; }
+
+  .grid3 {
+    margin-top: 38px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 22px 22px 24px;
+  }
+
+  .card h3 {
+    font-size: 16px;
+    margin: 0 0 8px;
+    font-weight: 650;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .card p { margin: 0; font-size: 14.5px; color: var(--textDim); }
+
+  .iconTile {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: rgba(41, 215, 176, 0.12);
+    color: var(--mint);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    flex: none;
+  }
+
+  /* 三步上手 */
+  .steps {
+    margin-top: 38px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    counter-reset: step;
+  }
+
+  .step {
+    position: relative;
+    padding: 24px 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: linear-gradient(180deg, var(--panelHover), var(--panel));
+  }
+
+  .stepNum {
+    font-size: 12px;
+    letter-spacing: 0.16em;
+    color: var(--mint);
+    font-weight: 700;
+  }
+
+  .step h3 { font-size: 16px; margin: 10px 0 8px; font-weight: 650; }
+  .step p { margin: 0; font-size: 14.5px; color: var(--textDim); }
+
+  /* 注意事项 / 安装 */
+  .split {
+    margin-top: 38px;
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .notice {
+    background: rgba(255, 196, 92, 0.055);
+    border: 1px solid rgba(255, 196, 92, 0.22);
+    border-radius: var(--radius);
+    padding: 22px;
+  }
+
+  .notice h3 {
+    margin: 0 0 10px;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #FFD08A;
+  }
+
+  .notice p { margin: 0 0 10px; font-size: 14.5px; color: #D8C7A9; }
+  .notice p:last-child { margin-bottom: 0; }
+
+  .notice code {
+    background: rgba(0, 0, 0, 0.35);
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-size: 13px;
+    color: #FFE2B8;
+  }
+
+  .spec { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+
+  .specRow {
+    display: flex;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 13px 18px;
+    font-size: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .specRow:last-child { border-bottom: 0; }
+  .specRow span:first-child { color: var(--textFaint); }
+  .specRow span:last-child { color: var(--text); text-align: right; }
+
+  /* FAQ */
+  .faq { margin-top: 34px; border-top: 1px solid var(--line); }
+
+  details {
+    border-bottom: 1px solid var(--line);
+    padding: 18px 0;
+  }
+
+  summary {
+    cursor: pointer;
+    font-size: 15.5px;
+    font-weight: 600;
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: center;
+  }
+
+  summary::-webkit-details-marker { display: none; }
+
+  summary::after {
+    content: "+";
+    color: var(--mint);
+    font-weight: 400;
+    font-size: 20px;
+    line-height: 1;
+    flex: none;
+  }
+
+  details[open] summary::after { content: "–"; }
+
+  details p {
+    margin: 12px 0 0;
+    font-size: 14.5px;
+    color: var(--textDim);
+    max-width: 760px;
+  }
+
+  /* 底部 CTA */
+  .endCta {
+    margin-top: 84px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 46px 32px;
+    text-align: center;
+    background:
+      radial-gradient(70% 120% at 50% 0%, rgba(41, 215, 176, 0.12), transparent 68%),
+      var(--panel);
+  }
+
+  .endCta h2 { margin-bottom: 10px; }
+  .endCta p { color: var(--textDim); margin: 0 0 26px; }
+
+  footer {
+    margin-top: 64px;
+    border-top: 1px solid var(--line);
+    padding: 30px 0 46px;
+    font-size: 13px;
+    color: var(--textFaint);
+  }
+
+  .footInner {
+    max-width: var(--maxWidth);
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 26px;
+    align-items: center;
+  }
+
+  .footInner a:hover { color: var(--textDim); }
+  .footSpacer { margin-left: auto; }
+
+  @media (max-width: 860px) {
+    .navLinks { display: none; }
+    .grid3, .steps, .split { grid-template-columns: 1fr; }
+    .hero { padding-top: 52px; }
+    section { padding-top: 64px; }
+    .navCta { margin-left: auto; }
+    .endCta { padding: 34px 22px; }
+  }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+
+<nav class="nav">
+  <div class="navInner">
+    <a class="brand" href="#top">
+      <img class="brandMark" src="assets/zeromuApp.svg" alt="零幕图标" width="34" height="34" />
+      <span class="brandText">零幕<span>ZEROMU</span></span>
+    </a>
+    <div class="navLinks">
+      <a href="#features">功能</a>
+      <a href="#start">上手</a>
+      <a href="#install">安装说明</a>
+      <a href="#faq">常见问题</a>
+    </div>
+    <a class="navCta" href="#download">下载 Windows 版</a>
+  </div>
+</nav>
+
+<main class="wrap" id="top">
+  <section class="hero" style="padding-bottom: 0;">
+    <span class="eyebrow"><span class="dot"></span>Windows x64 · 版本 <span data-version>2.0.40</span></span>
+    <h1>从零开始，<br />创造第一幕。</h1>
+    <p class="heroLead">
+      零幕是一台本地运行的 AI 影像与漫剧创作工作台。在画布上组织角色、场景与镜头，
+      接上你自己的模型渠道，把一个念头一步步推进成第一幕。
+    </p>
+
+    <div class="downloadRow" id="download">
+      <a class="btnPrimary" data-download href="#">
+        下载 Windows 安装包
+        <small>约 85 MB</small>
+      </a>
+      <a class="btnGhost" href="#install">安装说明</a>
+    </div>
+
+    <div class="metaLine">
+      <span>Windows 10 / 11 · 64 位</span>
+      <span>无需注册账号</span>
+      <span>项目与素材保存在你自己的电脑上</span>
+    </div>
+
+    <div class="shotFrame">
+      <img src="assets/homePreview.jpg" alt="零幕首页界面：画布入口、创作输入框与项目列表" loading="lazy" />
+    </div>
+    <p class="shotHint">零幕桌面客户端首页 · 从一句话开始，也可以直接打开已有画布</p>
+  </section>
+
+  <section id="features">
+    <div class="sectionHead">
+      <h2>不是又一个对话框，是一张能生长的画布</h2>
+      <p class="sectionLead">
+        分镜、角色、场景、镜头、生成结果都挂在同一张画布上。你看见的是整部片子的结构，
+        而不是一长串聊天记录。
+      </p>
+    </div>
+
+    <div class="grid3">
+      <div class="card">
+        <h3><span class="iconTile">画</span>节点式创作画布</h3>
+        <p>把剧本、角色设定、场景、分镜与生成节点连成流程，任意环节都能单独重跑、替换或复用。</p>
+      </div>
+      <div class="card">
+        <h3><span class="iconTile">角</span>角色与场景资产</h3>
+        <p>角色、场景、素材统一管理，同一角色在不同镜头里保持设定一致，不必每条提示词重新描述。</p>
+      </div>
+      <div class="card">
+        <h3><span class="iconTile">模</span>接入你自己的模型</h3>
+        <p>通过模型渠道连接第三方 API，或在本机挂载本地推理服务。用哪个模型、花多少额度，由你决定。</p>
+      </div>
+      <div class="card">
+        <h3><span class="iconTile">技</span>内置技能仓库</h3>
+        <p>分镜、角色、广告、动画、特效等成套创作技能随客户端提供，在画布 Agent 里直接调用。</p>
+      </div>
+      <div class="card">
+        <h3><span class="iconTile">本</span>本地运行，数据在你手里</h3>
+        <p>桌面端加载本机界面，后台只监听回环地址。工作空间就是磁盘上的一个文件夹，随时备份、迁移。</p>
+      </div>
+      <div class="card">
+        <h3><span class="iconTile">更</span>客户端内更新</h3>
+        <p>新版本在客户端内提示并增量更新，安装目录与用户数据分离，升级不会动你的项目。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="sectionHead">
+      <h2>三步，从下载到第一幕</h2>
+      <p class="sectionLead">第一次打开前需要准备一个可用的模型渠道，这是它和"开箱即聊天"的工具最大的不同。</p>
+    </div>
+
+    <div class="steps">
+      <div class="step">
+        <span class="stepNum">STEP 01</span>
+        <h3>下载并安装</h3>
+        <p>运行安装程序，选择安装目录。桌面会生成零幕图标，安装包约 85 MB。</p>
+      </div>
+      <div class="step">
+        <span class="stepNum">STEP 02</span>
+        <h3>配置模型渠道</h3>
+        <p>在「设置 → 模型」里填入你要用的服务商 API 地址与密钥，或登记本机推理服务。</p>
+      </div>
+      <div class="step">
+        <span class="stepNum">STEP 03</span>
+        <h3>选择工作空间</h3>
+        <p>指定一个空文件夹作为创作空间，然后新建画布，把第一个镜头跑出来。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="sectionHead">
+      <h2>安装说明与系统要求</h2>
+      <p class="sectionLead">安装包目前未做商业代码签名，Windows 会先拦一次，按下面的步骤放行即可。</p>
+    </div>
+
+    <div class="split">
+      <div class="notice">
+        <h3>⚠ 出现"Windows 已保护你的电脑"怎么办</h3>
+        <p>这是 Windows 对未签名安装程序的默认提示，并不代表文件有问题。确认你是从本页下载的安装包后：</p>
+        <p>
+          点击提示框里的 <code>更多信息</code> → 再点右下角 <code>仍要运行</code>，安装即可继续。
+          如果浏览器下载时也弹了警告，选择 <code>保留</code>。
+        </p>
+        <p>安装完成后，首次启动仍可能弹一次同类提示，处理方式相同。</p>
+      </div>
+
+      <div class="spec">
+        <div class="specRow"><span>操作系统</span><span>Windows 10 / 11（64 位）</span></div>
+        <div class="specRow"><span>安装包</span><span>zeromu-<span data-version>2.0.40</span>-Setup.exe</span></div>
+        <div class="specRow"><span>体积</span><span>约 85 MB</span></div>
+        <div class="specRow"><span>网络</span><span>生成内容需联网访问你配置的模型渠道</span></div>
+        <div class="specRow"><span>磁盘</span><span>建议预留 2 GB 以上（含素材与生成结果）</span></div>
+        <div class="specRow"><span>macOS</span><span>构建中，暂未提供公开下载</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="sectionHead">
+      <h2>常见问题</h2>
+    </div>
+
+    <div class="faq">
+      <details open>
+        <summary>需要注册账号吗？</summary>
+        <p>不需要。零幕没有账号体系，安装后直接在本机使用，创作记录也只在你自己的电脑上。</p>
+      </details>
+      <details>
+        <summary>为什么打开后模型都用不了？</summary>
+        <p>零幕本身不附带模型额度，需要你在「设置 → 模型」里填写自己已有的服务商 API 地址与密钥，或配置本地推理服务。没有渠道时界面会照常打开，但生成节点会提示"模型暂不可用"。</p>
+      </details>
+      <details>
+        <summary>我的项目文件存在哪？会随着更新丢失吗？</summary>
+        <p>工作空间就是你指定的一个普通文件夹，和你用资源管理器打开的是同一个位置。程序目录与用户数据分开存放，客户端升级只替换程序，不动你的工作空间。</p>
+      </details>
+      <details>
+        <summary>用零幕要额外付钱吗？</summary>
+        <p>零幕本身不按订阅收费。生成内容消耗的是你在模型渠道里配置的额度，费用归对应的服务商。使用本地推理服务时，成本是你自己的显卡和电费。</p>
+      </details>
+      <details>
+        <summary>安装包为什么没有签名？</summary>
+        <p>当前版本是面向早期用户的验收版，尚未购买商业代码签名证书，所以 Windows 会给出"未知发布者"提示。请只从本页提供的地址下载，不要从第三方网盘或转载站点获取。</p>
+      </details>
+      <details>
+        <summary>有 Mac 版吗？</summary>
+        <p>macOS 版本在做，尚未完成签名与公证，暂时不对外提供下载。可以先把这份 Windows 版推荐给用 Windows 的同伴。</p>
+      </details>
+    </div>
+  </section>
+
+  <div class="endCta">
+    <h2>每一个好故事，都有一个起点</h2>
+    <p>选一个方向，把它变成你的第一部作品。</p>
+    <a class="btnPrimary" data-download href="#">
+      下载 Windows 安装包
+      <small>约 85 MB</small>
+    </a>
+  </div>
+</main>
+
+<footer>
+  <div class="footInner">
+    <span>零幕 ZEROMU · 从零开始，创造第一幕。</span>
+    <a class="footSpacer" data-github href="https://github.com/Geng0214/ZeroMu-Desktop" target="_blank" rel="noreferrer">GitHub</a>
+    <a href="#install">安装说明</a>
+    <a href="#faq">常见问题</a>
+  </div>
+</footer>
+
+<script>
+  // 发布时只需要改这三行：版本号、安装包直链、备用链接。
+  // downloadUrl 留空时，按钮自动跳到 GitHub 最新 Release 页面。
+  const release = {
+    version: "2.0.40",
+    fileName: "zeromu-2.0.40-Setup.exe",
+    downloadUrl: "",
+    fallbackUrl: "https://github.com/Geng0214/ZeroMu-Desktop/releases/latest"
+  };
+
+  const downloadHref = release.downloadUrl || release.fallbackUrl;
+
+  document.querySelectorAll("[data-version]").forEach(node => {
+    node.textContent = release.version;
+  });
+
+  document.querySelectorAll("[data-download]").forEach(node => {
+    node.href = downloadHref;
+    if (release.downloadUrl) {
+      node.setAttribute("download", release.fileName);
+    }
+  });
+</script>
+</body>
+</html>
