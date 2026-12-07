@@ -44,3 +44,6 @@ Thumbs.db
 # Local agent workspace state (memory, previews)
 /.workbuddy/
 /.workbuddy-ai/
+
+# 本地调试配置：含本机绝对路径，不应进仓库
+/.claude/
