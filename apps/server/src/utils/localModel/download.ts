@@ -72,13 +72,13 @@ export async function listLocalModels() {
   return Promise.all(localModels.map(async model => ({ ...(await localModelStatus(model.id)), model })));
 }
 
-async function downloadSource(model: LocalModelDefinition, source: LocalModelSource, signal: AbortSignal) {
+async function downloadSource(model: LocalModelDefinition, source: LocalModelSource, signal: AbortSignal, range?: string) {
   let address = new URL(source.url);
   let response: Response | undefined;
   for (let redirect = 0; redirect < 5; redirect++) {
     signal.throwIfAborted();
     if (address.protocol !== "https:" || !allowedHosts.includes(address.hostname)) invalid("模型下载发生了不受支持的跳转", 502);
-    response = await fetch(address, { redirect: "manual", signal });
+    response = await fetch(address, { redirect: "manual", signal, ...(range ? { headers: { Range: range } } : {}) });
     if (![301, 302, 303, 307, 308].includes(response.status)) break;
     const location = response.headers.get("location");
     await response.body?.cancel();
@@ -87,6 +87,79 @@ async function downloadSource(model: LocalModelDefinition, source: LocalModelSou
   }
   if (!response?.ok || !response.body) invalid("模型下载失败，请稍后重新下载", 502);
   return response;
+}
+
+// ACT: 大模型单连接容易被镜像限速，按体积切成多段并发拉取；小模型仍走单连接。
+function segmentCount(bytes: number) {
+  return bytes >= 96 * 1024 ** 2 ? 8 : bytes >= 24 * 1024 ** 2 ? 4 : 1;
+}
+
+async function supportsRange(model: LocalModelDefinition, source: LocalModelSource, signal: AbortSignal) {
+  const response = await downloadSource(model, source, signal, "bytes=0-0");
+  const supported = response.status === 206;
+  await response.body?.cancel();
+  return supported;
+}
+
+async function downloadSingle(model: LocalModelDefinition, source: LocalModelSource, signal: AbortSignal, path: string, resetIdle: () => void) {
+  const response = await downloadSource(model, source, signal);
+  const handle = await open(path, "wx", 0o600);
+  const hash = createHash("sha256");
+  let received = 0;
+  try {
+    for await (const chunk of response.body!) {
+      signal.throwIfAborted();
+      resetIdle();
+      received += chunk.length;
+      if (received > model.bytes) invalid("模型下载大小与固定版本不符", 502);
+      let written = 0;
+      while (written < chunk.length) written += (await handle.write(chunk.subarray(written))).bytesWritten;
+      hash.update(chunk);
+      setState(model.id, { phase: "downloading", received });
+    }
+  } finally { await handle.close().catch(() => {}); }
+  if (received !== model.bytes || hash.digest("hex") !== model.sha256) invalid(`${source.label} 返回的模型校验失败`, 502);
+}
+
+async function downloadParallel(model: LocalModelDefinition, source: LocalModelSource, signal: AbortSignal, temporary: string, resetIdle: () => void, parts: string[]) {
+  const count = segmentCount(model.bytes);
+  const step = Math.ceil(model.bytes / count);
+  const pieces = Array.from({ length: count }, (_, index) => {
+    const start = index * step;
+    return { start, end: Math.min(start + step, model.bytes) - 1, received: 0, path: `${temporary}.part${index}` };
+  });
+  parts.push(...pieces.map(piece => piece.path));
+  let total = 0;
+  await Promise.all(pieces.map(async piece => {
+    const response = await downloadSource(model, source, signal, `bytes=${piece.start}-${piece.end}`);
+    if (response.status !== 206) invalid("当前线路不支持分段下载", 502);
+    const handle = await open(piece.path, "wx", 0o600);
+    try {
+      for await (const chunk of response.body!) {
+        signal.throwIfAborted();
+        resetIdle();
+        let written = 0;
+        while (written < chunk.length) written += (await handle.write(chunk.subarray(written))).bytesWritten;
+        piece.received += chunk.length;
+        total += chunk.length;
+        if (total > model.bytes) invalid("模型下载大小与固定版本不符", 502);
+        setState(model.id, { phase: "downloading", received: total });
+      }
+    } finally { await handle.close().catch(() => {}); }
+    if (piece.received !== piece.end - piece.start + 1) invalid("模型分片长度不符", 502);
+  }));
+  // 分片顺序拼接并统一校验摘要，任何一段损坏都会被摘要拦住。
+  const hash = createHash("sha256");
+  const handle = await open(temporary, "wx", 0o600);
+  try {
+    for (const piece of pieces) {
+      const data = await readFile(piece.path);
+      hash.update(data);
+      let written = 0;
+      while (written < data.length) written += (await handle.write(data.subarray(written))).bytesWritten;
+    }
+  } finally { await handle.close().catch(() => {}); }
+  if (hash.digest("hex") !== model.sha256) invalid(`${source.label} 返回的模型校验失败`, 502);
 }
 
 async function downloadModel(model: LocalModelDefinition, signal: AbortSignal) {
@@ -108,12 +181,15 @@ async function downloadModel(model: LocalModelDefinition, signal: AbortSignal) {
     verified.delete(model.id);
   }
   const temporary = join(directory, `download${crypto.randomUUID().replaceAll("-", "")}.onnx`);
-  const handle = await open(temporary, "wx", 0o600);
+  const parts: string[] = [];
+  const cleanupParts = async () => {
+    while (parts.length) await unlink(parts.pop()!).catch(() => {});
+  };
   try {
     let lastError: unknown;
     for (const source of model.sources) {
       signal.throwIfAborted();
-      // ACT: 单个镜像长时间没有新数据时主动断开并换下一个线路，避免卡在慢源上无法自愈。
+      // 单个镜像长时间没有新数据时主动断开并换下一个线路，避免卡在慢源上无法自愈。
       const sourceController = new AbortController();
       const forward = () => sourceController.abort();
       signal.addEventListener("abort", forward, { once: true });
@@ -124,43 +200,32 @@ async function downloadModel(model: LocalModelDefinition, signal: AbortSignal) {
       };
       try {
         resetIdle();
-        const response = await downloadSource(model, source, sourceController.signal);
-        const hash = createHash("sha256");
-        let received = 0;
-        for await (const chunk of response.body!) {
-          signal.throwIfAborted();
-          resetIdle();
-          received += chunk.length;
-          if (received > model.bytes) invalid("模型下载大小与固定版本不符", 502);
-          let written = 0;
-          while (written < chunk.length) written += (await handle.write(chunk.subarray(written))).bytesWritten;
-          hash.update(chunk);
-          setState(model.id, { phase: "downloading", received });
+        if (segmentCount(model.bytes) > 1 && await supportsRange(model, source, sourceController.signal)) {
+          await downloadParallel(model, source, sourceController.signal, temporary, resetIdle, parts);
+        } else {
+          await downloadSingle(model, source, sourceController.signal, temporary, resetIdle);
         }
-        if (received !== model.bytes || hash.digest("hex") !== model.sha256) invalid(`${source.label} 返回的模型校验失败`, 502);
         lastError = undefined;
         break;
       } catch (error) {
         signal.throwIfAborted();
         lastError = sourceController.signal.aborted && !signal.aborted
           ? new Error(`${source.label} 下载超时，请换一个网络环境后重试`) : error;
-        await handle.truncate(0);
-        await handle.sync();
+        await cleanupParts();
+        await unlink(temporary).catch(() => {});
       } finally {
         clearTimeout(idle);
         signal.removeEventListener("abort", forward);
       }
     }
     if (lastError) throw lastError;
-    await handle.sync();
-    await handle.close();
     signal.throwIfAborted();
     await copyFile(temporary, modelPath(model), constants.COPYFILE_EXCL);
     verified.delete(model.id);
     if (!await modelReady(model)) invalid("模型安装未完成", 500);
     setState(model.id, { phase: "ready", received: model.bytes });
   } finally {
-    await handle.close().catch(() => {});
+    await cleanupParts();
     await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
     });
