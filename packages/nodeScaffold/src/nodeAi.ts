@@ -5,7 +5,8 @@ import { EventSourceParserStream } from "eventsource-parser/stream";
 import type { MediaGenerationRequest, MediaModel, MediaTaskRecord, MediaTaskSource } from "@toonflow/tools-scaffold/runtime";
 import type { NodeOutput } from "./values";
 import { modelCache } from "./modelCache";
-export { invalidateNodeModels } from "./modelCache";
+import { readNodeModels, subscribeNodeModels } from "./modelCatalog";
+export { invalidateNodeModels, readNodeModels, subscribeNodeModels } from "./modelCatalog";
 
 export type NodeThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type NodeAiModel = {
@@ -35,6 +36,7 @@ export function useModelReasoningPreferences() {
 }
 
 export type NodeMediaModel = Omit<MediaModel, "mode"> & {
+  routeId?: string;
   mode?: (string | string[])[];
 };
 export type NodeMediaType = NodeMediaModel["type"];
@@ -82,6 +84,82 @@ export type NodeVideoRequest = Omit<MediaGenerationRequest, "size"> & { director
 export type NodeVideoResult = { path: string; mimeType: string; mediaType: "video" };
 export type NodeAudioRequest = Pick<MediaGenerationRequest, "providerId" | "modelId" | "prompt" | "voice" | "speed" | "format"> & { directory: string; outputDirectory: string };
 export type NodeAudioResult = { path: string; mimeType: string; mediaType: "audio" };
+
+// ===== 与上游对齐的模型身份、报价与任务 API（供 @toonflow/node-shared 使用） =====
+
+export type NodeModelMemory = { get(type: string): string; set(type: string, key: string): void };
+
+/** 宿主未提供记忆能力时读取为空、写入忽略，节点回退到首个可用模型。 */
+export function useNodeModelMemory(type: string) {
+  const memory = inject<NodeModelMemory | undefined>("nodeModelMemory", undefined);
+  return { get: () => memory?.get(type) ?? "", set: (key: string) => memory?.set(type, key) };
+}
+
+type ModelIdentity = { providerId: string; modelId: string; routeId?: string };
+
+export function getNodeModelIdentity(model: ModelIdentity) {
+  return { providerId: model.providerId, modelId: model.providerId === "multiTenant" ? model.routeId ?? model.modelId : model.modelId };
+}
+
+export function getNodeModelKey(model: ModelIdentity) {
+  const identity = getNodeModelIdentity(model);
+  return JSON.stringify([identity.providerId, identity.modelId]);
+}
+
+export function findNodeModel<T extends ModelIdentity>(models: readonly T[], selection: string | Pick<ModelIdentity, "providerId" | "modelId">): T | undefined {
+  let identity: Pick<ModelIdentity, "providerId" | "modelId">;
+  if (typeof selection === "string") {
+    let value: unknown;
+    try { value = JSON.parse(selection); } catch { return; }
+    if (!Array.isArray(value) || value.length !== 2 || !value.every(item => typeof item === "string")) return;
+    identity = { providerId: value[0], modelId: value[1] };
+  } else identity = selection;
+  if (!identity || typeof identity.providerId !== "string" || !identity.providerId
+    || typeof identity.modelId !== "string" || !identity.modelId) return;
+  return models.find(model => model.providerId === identity.providerId && (model.modelId === identity.modelId
+    || identity.providerId === "multiTenant" && model.routeId === identity.modelId));
+}
+
+export function useNodeModelSelection<T extends ModelIdentity>(models: MaybeRefOrGetter<readonly T[]>, selection: Ref<string>) {
+  const selected = computed(() => findNodeModel(toValue(models), selection.value));
+  watch(selected, model => {
+    if (!model || model.providerId !== "multiTenant") return;
+    const key = getNodeModelKey(model);
+    if (selection.value !== key) selection.value = key;
+  }, { immediate: true, flush: "sync" });
+  return selected;
+}
+
+/** videoDurations 仅用于报价：参考视频提交前会被截取时，按截取后的时长估价。 */
+export type NodeMediaPriceRequest = (NodeImageRequest & { mediaType: "image" })
+  | (NodeVideoRequest & { mediaType: "video"; videoDurations?: number[] })
+  | (NodeAudioRequest & { mediaType: "audio" });
+export type NodeMediaPrice = { price: string; tips: string; totalAmount?: number };
+
+export function getMediaPriceKey(input: NodeMediaPriceRequest) {
+  // 保存目录不参与计价；重绘的临时输出目录、对象属性顺序也不改变同一次报价。
+  return JSON.stringify({ ...input, outputDirectory: undefined }, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+}
+
+export type NodeMediaResult = NodeImageResult | NodeVideoResult | NodeAudioResult;
+export type NodeMediaTaskStatus = {
+  taskId: string;
+  state?: "running" | "interrupted" | "succeeded" | "failed" | "cancelled";
+  resumable?: boolean;
+  providerData?: unknown;
+  nodeId?: string;
+  canvasPath?: string;
+  result?: { code: number; data: NodeMediaResult[] | null; message: string };
+};
+export type NodeMediaTaskOptions = {
+  taskId?: string;
+  nodeId?: string;
+  canvasPath?: string;
+  onStatus?: (status: NodeMediaTaskStatus) => void | Promise<void>;
+  isCancelled?: () => boolean;
+};
 export type NodeAiRequest = {
   providerId: string;
   modelId: string;
@@ -225,7 +303,12 @@ async function requestModel(input: NodeAiRequest, context: Context, model: Model
   return stream;
 }
 
-export function useNodeAi(source?: () => MediaTaskSource, onTask?: (taskId: string) => void) {
+export function useNodeAi(
+  sourceOrOptions?: (() => MediaTaskSource) | { source?: () => MediaTaskSource; onModelsChanged?: () => unknown },
+  onTask?: (taskId: string) => void,
+) {
+  const options = typeof sourceOrOptions === "function" ? { source: sourceOrOptions } : sourceOrOptions ?? {};
+  const source = options.source;
   const controller = new AbortController();
   type NodeAiBridge = { canGenerate?: boolean; getModels(signal?: AbortSignal): Promise<NodeAiModel[]>; getMediaModels(signal?: AbortSignal): Promise<NodeMediaModel[]> };
   const frameHost = globalThis as typeof globalThis & { toonflowNodeHost?: { nodeAiBridge?: NodeAiBridge } };
@@ -234,15 +317,64 @@ export function useNodeAi(source?: () => MediaTaskSource, onTask?: (taskId: stri
   const canGenerate = !generationDisabled && (globalThis.origin !== "null" || nodeAiBridge?.canGenerate === true);
   onScopeDispose(() => controller.abort());
   const requestSignal = (signal?: AbortSignal) => signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+  // ACT: 只在确实加载过某类模型后才响应变更，避免未使用的节点被动请求。
+  const loadedTypes = new Set<"language" | "media">();
+  const unsubscribe = subscribeNodeModels(type => {
+    if (!loadedTypes.has(type) || controller.signal.aborted || !options.onModelsChanged) return;
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted) return options.onModelsChanged?.();
+    }).catch(() => {});
+  });
+  onScopeDispose(unsubscribe);
 
   async function getModels(signal?: AbortSignal) {
+    loadedTypes.add("language");
     if (globalThis.origin === "null" && !nodeAiBridge) throw new Error("节点模型列表未连接到宿主");
     return nodeAiBridge ? nodeAiBridge.getModels(requestSignal(signal)) : readModels<NodeAiModel>("/api/ai/models", requestSignal(signal));
   }
 
-  async function getMediaModels(signal?: AbortSignal) {
+  async function getMediaModels(signal?: AbortSignal, fresh = false) {
+    loadedTypes.add("media");
     if (globalThis.origin === "null" && !nodeAiBridge) throw new Error("节点媒体模型列表未连接到宿主");
-    return nodeAiBridge ? nodeAiBridge.getMediaModels(requestSignal(signal)) : readModels<NodeMediaModel>("/api/ai/media/models", requestSignal(signal));
+    return nodeAiBridge ? nodeAiBridge.getMediaModels(requestSignal(signal)) : readNodeModels<NodeMediaModel>("media", requestSignal(signal), fresh);
+  }
+
+  // ACT: 报价走零幕本地计费策略；没有匹配单价时返回 null，节点不展示价格而不是报错。
+  async function getMediaPrice(input: NodeMediaPriceRequest, signal?: AbortSignal): Promise<NodeMediaPrice | null> {
+    const callSignal = requestSignal(signal);
+    callSignal.throwIfAborted();
+    const { mediaType, ...request } = input;
+    const quote = await readResult<{ kind?: string; money?: { currency: string; amount: string }; rate?: { unitPrice: string; unit: string } }>(await fetch("/api/ai/media/costs/quote", {
+      method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+      body: JSON.stringify({ mediaType, request }), signal: AbortSignal.timeout(15000),
+    }));
+    if (!quote || quote.kind !== "estimated" || !quote.money) return null;
+    const totalAmount = Number(quote.money.amount);
+    return {
+      price: `${quote.money.currency} ${quote.money.amount}`,
+      tips: quote.rate ? `单价 ${quote.rate.unitPrice} / ${quote.rate.unit}` : "",
+      ...(Number.isFinite(totalAmount) ? { totalAmount } : {}),
+    };
+  }
+
+  async function cancelMedia(directory: string, taskId: string) {
+    await readResult(await fetch("/api/ai/media/tasks/cancel", {
+      method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+      body: JSON.stringify({ id: taskId, directory }), signal: AbortSignal.timeout(10000),
+    }));
+  }
+
+  async function resumeMedia(directory: string, taskId: string, signal?: AbortSignal, options?: NodeMediaTaskOptions) {
+    const callSignal = requestSignal(signal);
+    callSignal.throwIfAborted();
+    const resumed = await readResult<MediaTaskRecord>(await fetch("/api/ai/media/tasks/resume", {
+      method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+      body: JSON.stringify({ id: taskId, directory }), signal: callSignal,
+    }));
+    const task = await waitForMediaTask(directory, taskId, resumed, callSignal);
+    if (!task?.results.length) throw new Error(`任务 ${taskId}：${task?.error || "生成未完成"}；请在任务中心查看，勿重复提交。`);
+    await options?.onStatus?.({ taskId, state: task.status === "failed" ? "failed" : "succeeded" });
+    return task.results.map(item => ({ ...item, ...(task.error ? { warning: task.error } : {}) }));
   }
 
   async function getMediaTask(directory: string, id: string, signal: AbortSignal) {
@@ -273,7 +405,7 @@ export function useNodeAi(source?: () => MediaTaskSource, onTask?: (taskId: stri
     return waitForMediaTask(directory, id, await getMediaTask(directory, id, callSignal), callSignal);
   }
 
-  async function generateMedia<T extends "image" | "video" | "audio">(mediaType: T, input: NodeImageRequest | NodeVideoRequest | NodeAudioRequest, signal?: AbortSignal) {
+  async function generateMedia<T extends "image" | "video" | "audio">(mediaType: T, input: NodeImageRequest | NodeVideoRequest | NodeAudioRequest, signal?: AbortSignal, taskOptions?: NodeMediaTaskOptions) {
     if (!canGenerate) throw new Error("当前节点环境已关闭生成");
     const callSignal = requestSignal(signal);
     callSignal.throwIfAborted();
@@ -284,22 +416,24 @@ export function useNodeAi(source?: () => MediaTaskSource, onTask?: (taskId: stri
       method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
       body: JSON.stringify({ id, directory, mediaType, request, source: source?.() ?? { kind: "node" } }), signal: callSignal,
     }));
+    await taskOptions?.onStatus?.({ taskId: id, state: "running", nodeId: taskOptions?.nodeId, canvasPath: taskOptions?.canvasPath });
     const task = await waitForMediaTask(directory, id, initial, callSignal);
     if (!task) throw new Error(`找不到任务 ${id}，请在任务中心核对提交记录。`);
     if (!task.results.length) throw new Error(`任务 ${id}：${task.error || "生成未完成"}；请在任务中心查看，勿重复提交。`);
+    await taskOptions?.onStatus?.({ taskId: id, state: task.status === "failed" ? "failed" : "succeeded", nodeId: taskOptions?.nodeId, canvasPath: taskOptions?.canvasPath });
     return task.results.map(item => ({ ...item, ...(task.error ? { warning: task.error } : {}) })) as { taskId?: string; path: string; mimeType: string; mediaType: T; warning?: string }[];
   }
 
-  function generateImage(input: NodeImageRequest, signal?: AbortSignal) {
-    return generateMedia("image", input, signal);
+  function generateImage(input: NodeImageRequest, signal?: AbortSignal, taskOptions?: NodeMediaTaskOptions) {
+    return generateMedia("image", input, signal, taskOptions);
   }
 
-  function generateVideo(input: NodeVideoRequest, signal?: AbortSignal) {
-    return generateMedia("video", input, signal);
+  function generateVideo(input: NodeVideoRequest, signal?: AbortSignal, taskOptions?: NodeMediaTaskOptions) {
+    return generateMedia("video", input, signal, taskOptions);
   }
 
-  function generateAudio(input: NodeAudioRequest, signal?: AbortSignal) {
-    return generateMedia("audio", input, signal);
+  function generateAudio(input: NodeAudioRequest, signal?: AbortSignal, taskOptions?: NodeMediaTaskOptions) {
+    return generateMedia("audio", input, signal, taskOptions);
   }
 
   async function generate(input: NodeAiRequest): Promise<NodeAiResult> {
@@ -358,5 +492,5 @@ export function useNodeAi(source?: () => MediaTaskSource, onTask?: (taskId: stri
     return { text, ...(reasoning ? { reasoning } : {}), ...(continuation ? { continuation } : {}) };
   }
 
-  return { canGenerate, getModels, getMediaModels, generateImage, generateVideo, generateAudio, resumeMediaTask, generate };
+  return { canGenerate, getModels, getMediaModels, getMediaPrice, cancelMedia, resumeMedia, generateImage, generateVideo, generateAudio, resumeMediaTask, generate };
 }

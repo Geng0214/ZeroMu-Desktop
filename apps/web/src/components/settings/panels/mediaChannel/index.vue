@@ -122,7 +122,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import { ElMessage } from "element-plus";
 import { IconCircleCheck, IconCircleX, IconPlus, IconTrash } from "@tabler/icons-vue";
 import confirmDestructiveAction from "@/lib/confirmDestructiveAction";
-import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCache";
+import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCatalog";
 import { customProviders, modelChoices, saveSettings, syncSettings, settings } from "@/stores/settings";
 import type { MediaProvider } from "../mediaModel/types";
 import { kindLabels, protocolOptions, protocolKinds, type MediaChannelKind, type MediaChannelModel, type MediaChannelRow } from "./types";

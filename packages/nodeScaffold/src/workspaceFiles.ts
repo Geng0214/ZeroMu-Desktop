@@ -6,6 +6,8 @@ export type NodeMediaPreview = { originalUrl: string; thumbnailUrl: string; widt
 export type NodeAssetKind = "image" | "video" | "audio";
 export type SelectNodeAsset = (kind: NodeAssetKind, signal?: AbortSignal) => Promise<File | undefined>;
 
+export type PickNodeAssets = (nodeId: string, accept: string, multiple?: boolean, signal?: AbortSignal) => Promise<File[]>;
+
 export interface WorkspaceFiles {
   independentCanvasId?: string;
   getDirectory?(): string;
@@ -14,8 +16,8 @@ export interface WorkspaceFiles {
   acquireUrl?(path: string, mimeType: string): { url: Promise<string>; readonly size?: number; release(): void };
   previewUrl?(path: string, mimeType?: string): Promise<string>;
   mediaPreview?(path: string, mimeType?: string): Promise<NodeMediaPreview>;
-  readText(path: string): Promise<string>;
-  readJson<T = unknown>(path: string): Promise<T>;
+  readText(path: string, maxBytes?: number, signal?: AbortSignal): Promise<string>;
+  readJson<T = unknown>(path: string, signal?: AbortSignal): Promise<T>;
   write(path: string, content: string | Blob | ArrayBuffer, exclusive?: boolean, signal?: AbortSignal, expectedText?: string): Promise<void>;
   writeJson(path: string, data: unknown, exclusive?: boolean): Promise<void>;
   rename(path: string, target: string): Promise<void>;
@@ -170,5 +172,9 @@ export function useNodeFiles() {
     return computed(() => info.value || (legacyUrl.value ? { originalUrl: legacyUrl.value, thumbnailUrl: toValue(file)?.mimeType.startsWith("image/") ? legacyUrl.value : "", width: 0, height: 0, bytes: legacyBytes.value, duration: 0, mimeType: toValue(file)?.mimeType || "", message: "" } : undefined));
   }
 
-  return { getWorkspaceFiles, nodeDirectory, nodeCanvasId: () => getCanvasContext?.()?.id, uploadFile, removeNodeFiles, useFileUrl, useMediaPreview };
+  // 素材库选择由宿主注入；未提供时返回 undefined，节点据此隐藏「从素材库选择」入口。
+  const pickAsset = inject<((nodeId: string, kind: "image" | "video" | "audio") => Promise<File | undefined>) | undefined>("pickNodeAsset", undefined);
+  const pickAssets = inject<PickNodeAssets | undefined>("pickNodeAssets", undefined);
+
+  return { getWorkspaceFiles, nodeDirectory, nodeCanvasId: () => getCanvasContext?.()?.id, uploadFile, removeNodeFiles, useFileUrl, useMediaPreview, pickAsset, pickAssets };
 }

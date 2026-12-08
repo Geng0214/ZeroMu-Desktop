@@ -35,7 +35,7 @@ import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { IconPlus } from "@tabler/icons-vue";
 import { translate } from "@toonflow/i18n/vue";
-import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCache";
+import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCatalog";
 import { syncSettings } from "@/stores/settings";
 import mediaChannel from "./mediaChannel/index.vue";
 

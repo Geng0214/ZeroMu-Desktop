@@ -26,7 +26,10 @@
     "./promptInput": "./src/components/promptInput.vue",
     "./videoPlayer": "./src/components/videoPlayer.vue",
     "./mediaActions": "./src/components/mediaActions.vue",
-    "./referenceItem": "./src/components/referenceItem.vue"
+    "./referenceItem": "./src/components/referenceItem.vue",
+    "./nodeModel": "./src/nodeModel.ts",
+    "./modelCatalog": "./src/modelCatalog.ts",
+    "./nodeAsr": "./src/nodeAsr.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"
@@ -54,6 +57,7 @@
     "@form-create/element-ui": "^3",
     "typescript": "~6.0.3",
     "vue-tsc": "^3.3.11",
-    "@toonflow/tools-scaffold": "workspace:*"
+    "@toonflow/tools-scaffold": "workspace:*",
+    "@toonflow/asr": "workspace:*"
   }
 }

@@ -2,7 +2,7 @@ import { locale, supportedLocales } from "@toonflow/i18n/vue";
 import { onScopeDispose, shallowRef, watch, type WatchSource } from "vue";
 import { useRouter } from "vue-router";
 import type { NodeToolInfo } from "@toonflow/tools-scaffold/runtime";
-import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCache";
+import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCatalog";
 import { saveSettings, settings } from "@/stores/settings";
 import { canvasContentName } from "@/pages/workspace/canvasFile";
 import { useWorkspaceStore } from "@/stores/workspace";

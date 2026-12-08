@@ -73,6 +73,10 @@ export interface CanvasContext extends CanvasInfo {
 }
 
 export interface MediaModel {
+  /** 模型自定义配置表单（form-create 规则），用于渲染模型专属参数。 */
+  rules?: Rule[];
+  /** 是否支持服务端报价；不支持时节点不展示价格。 */
+  supportsPrice?: boolean;
   providerId: string;
   providerLabel: string;
   modelId: string;

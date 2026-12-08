@@ -2,7 +2,3 @@
 const modelCacheKey = Symbol.for("toonflow.nodeModels");
 const modelCacheHost = globalThis as typeof globalThis & { [modelCacheKey]?: Map<string, Promise<unknown[]>> };
 export const modelCache = modelCacheHost[modelCacheKey] ??= new Map<string, Promise<unknown[]>>();
-
-export function invalidateNodeModels(type: "language" | "media") {
-  modelCache.delete(type === "language" ? "/api/ai/models" : "/api/ai/media/models");
-}

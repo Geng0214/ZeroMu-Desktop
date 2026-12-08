@@ -1,7 +1,7 @@
 import axios from "axios";
 import { computed, nextTick, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCache";
+import { invalidateNodeModels } from "@toonflow/nodes-scaffold/modelCatalog";
 import { nodeToolPermissionsSchema } from "@toonflow/tool-canvas/runtime";
 import { debounce } from "lodash-es";
 import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isShortcutAllowed, normalizeShortcut, type CanvasShortcuts } from "@/lib/canvasShortcuts";
