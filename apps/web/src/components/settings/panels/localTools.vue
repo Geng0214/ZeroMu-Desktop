@@ -93,7 +93,9 @@ async function refresh() {
   if (!props.visible) return;
   const signal = controller.signal;
   try {
-    const { data } = await axios.get<{ code: number; data: { items: LocalModelItem[] }; message?: string }>("/api/localModels/status", { signal });
+    const { data } = await axios.get<{ code: number; data: { items: LocalModelItem[] }; message?: string }>("/api/localModels/status", {
+      signal, headers: { "x-toonflow-workspace": "1" },
+    });
     if (signal.aborted) return;
     if (data.code !== 200 || !Array.isArray(data.data?.items)) throw new Error(data.message || "读取本机模型失败");
     models.value = data.data.items;
@@ -112,7 +114,8 @@ async function submit(id: string, source: string | undefined) {
   if (pending.value || !source) return;
   pending.value = id;
   try {
-    const { data } = await axios.post<{ code: number; message?: string }>("/api/localModels/download", { id, source });
+    const { data } = await axios.post<{ code: number; message?: string }>("/api/localModels/download", { id, source },
+      { headers: { "x-toonflow-workspace": "1" } });
     if (data.code !== 200) throw new Error(data.message || "操作失败");
     ElMessage.success("已开始下载模型");
     await refresh();
