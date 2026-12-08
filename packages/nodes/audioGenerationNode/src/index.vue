@@ -1,5 +1,5 @@
 <template>
-  <nodeSkeleton class="mediaNode" v-bind="nodeProps" v-model:bottomVisible="node.selected"
+  <nodeSkeleton class="mediaNode" v-bind="nodeProps" :topVisible="node.selected" v-model:bottomVisible="node.selected"
     :bottomWidth="720">
     <div class="audioContent nopan" :aria-busy="generating || uploading">
       <audio v-if="previewUrl" ref="audio" class="audioPreview nodrag nowheel" :src="previewUrl" controls preload="metadata"
@@ -15,9 +15,11 @@
       <span v-if="generating && previewUrl" class="progressText" role="status">正在生成新语音，当前仍可试听上一次结果</span>
     </div>
     <template #top>
-      <el-button class="nodrag" :icon="IconMicrophone" text :loading="separating"
-        :disabled="!outputFile || generating || deleting || uploading || separating"
-        title="分离人声与伴奏" aria-label="分离人声与伴奏" @click.stop="separateOutput">分离人声</el-button>
+      <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '6px', display: 'flex', alignItems: 'center' }">
+        <el-button class="nodrag" :icon="IconMicrophone" text :loading="separating"
+          :disabled="!outputFile || generating || deleting || uploading || separating"
+          title="分离人声与伴奏" aria-label="分离人声与伴奏" @click.stop="separateOutput">分离人声</el-button>
+      </el-card>
     </template>
     <template #bottom>
       <nodeComposer title="音频创作" :referenceCount="refList.length">
@@ -89,7 +91,7 @@ import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
 import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { audioNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, inject, onMounted, onScopeDispose, ref, watch, type Ref } from "vue";
-import { ElButton, ElMessage, ElPopover, ElForm, ElFormItem, ElInput, ElInputNumber, ElSelect, ElOption } from "element-plus";
+import { ElButton, ElCard, ElMessage, ElPopover, ElForm, ElFormItem, ElInput, ElInputNumber, ElSelect, ElOption } from "element-plus";
 import { IconPlayerStop, IconArrowUp, IconAdjustmentsHorizontal, IconChevronDown, IconMicrophone } from "@tabler/icons-vue";
 import { getMediaCapabilityError, invalidateNodeModels, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";

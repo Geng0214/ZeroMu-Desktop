@@ -1,6 +1,7 @@
 <template>
   <nodeSkeleton class="mediaNode"
     v-bind="nodeProps"
+    :topVisible="node.selected"
     v-model:bottomVisible="node.selected"
     :bottomWidth="720">
     <div v-loading="generating || uploading" class="videoContent nopan" :aria-busy="generating || uploading">
@@ -20,19 +21,21 @@
       <mediaInputActions v-else kind="video" :disabled="generating || deleting || exporting || uploading || mediaProcessing" @file="replaceOutput" />
     </div>
     <template #top>
-      <el-dropdown class="nodrag" trigger="click" :disabled="!outputFile || generating || uploading || exporting || subtitling"
-        @command="handleSubtitleCommand">
-        <el-button :icon="IconSubtitles" text :loading="subtitling" :disabled="!outputFile || generating || uploading || exporting"
-          title="字幕" aria-label="字幕">字幕</el-button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item command="extract" :icon="IconDownload">提取内嵌字幕</el-dropdown-item>
-            <el-dropdown-item command="burn" :icon="IconFileText">烧录字幕文件…</el-dropdown-item>
-            <el-dropdown-item command="interpolate" :icon="IconArrowsUpDown" divided>补帧到 2× 帧率</el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-      <input ref="subtitleInput" class="subtitleInput" type="file" accept=".srt,.vtt" aria-hidden="true" @change="pickSubtitleFile" />
+      <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '6px', display: 'flex', alignItems: 'center' }">
+        <el-dropdown class="nodrag" trigger="click" :disabled="!outputFile || generating || uploading || exporting || subtitling"
+          @command="handleSubtitleCommand">
+          <el-button :icon="IconSubtitles" text :loading="subtitling" :disabled="!outputFile || generating || uploading || exporting"
+            title="字幕" aria-label="字幕">字幕</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="extract" :icon="IconDownload">提取内嵌字幕</el-dropdown-item>
+              <el-dropdown-item command="burn" :icon="IconFileText">烧录字幕文件…</el-dropdown-item>
+              <el-dropdown-item command="interpolate" :icon="IconArrowsUpDown" divided>补帧到 2× 帧率</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <input ref="subtitleInput" class="subtitleInput" type="file" accept=".srt,.vtt" aria-hidden="true" @change="pickSubtitleFile" />
+      </el-card>
     </template>
     <template #bottom>
       <nodeComposer title="视频创作" :referenceCount="refList.length">

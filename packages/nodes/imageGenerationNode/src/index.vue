@@ -1,6 +1,7 @@
 <template>
   <nodeSkeleton class="mediaNode"
     v-bind="nodeProps"
+    :topVisible="node.selected"
     v-model:bottomVisible="node.selected"
     :bottomWidth="720">
     <div v-loading="generating || uploading" class="imageContent nopan" :aria-busy="generating || uploading">
@@ -30,12 +31,14 @@
       <mediaInputActions v-else kind="image" :disabled="generating || deleting || uploading" @file="replaceOutput" />
     </div>
     <template #top>
-      <el-button class="nodrag" :icon="IconZoomIn" text :loading="upscaling"
-        :disabled="!outputFile || generating || deleting || uploading || upscaling || removingBackground"
-        title="超分放大" aria-label="超分放大" @click.stop="upscaleVisible = true">超分放大</el-button>
-      <el-button class="nodrag" :icon="IconCut" text :loading="removingBackground"
-        :disabled="!outputFile || generating || deleting || uploading || upscaling || removingBackground"
-        title="移除背景" aria-label="移除背景" @click.stop="removeOutputBackground">移除背景</el-button>
+      <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '6px', display: 'flex', alignItems: 'center', gap: '4px' }">
+        <el-button class="nodrag" :icon="IconZoomIn" text :loading="upscaling"
+          :disabled="!outputFile || generating || deleting || uploading || upscaling || removingBackground"
+          title="超分放大" aria-label="超分放大" @click.stop="upscaleVisible = true">超分放大</el-button>
+        <el-button class="nodrag" :icon="IconCut" text :loading="removingBackground"
+          :disabled="!outputFile || generating || deleting || uploading || upscaling || removingBackground"
+          title="移除背景" aria-label="移除背景" @click.stop="removeOutputBackground">移除背景</el-button>
+      </el-card>
     </template>
     <template #bottom>
       <nodeComposer title="图片创作" :referenceCount="refList.length">
@@ -107,7 +110,7 @@ import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
 import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { imageNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
-import { ElButton, ElDialog, ElLoading, ElImageViewer, ElMessage, ElRadioButton, ElRadioGroup } from "element-plus";
+import { ElButton, ElCard, ElDialog, ElLoading, ElImageViewer, ElMessage, ElRadioButton, ElRadioGroup } from "element-plus";
 import { IconArrowUp, IconCut, IconPlayerStop, IconZoomIn } from "@tabler/icons-vue";
 import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, supportsImageSize, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import promptInput from "@toonflow/nodes-scaffold/promptInput";
