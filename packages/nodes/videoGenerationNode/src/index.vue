@@ -89,6 +89,7 @@
 </template>
 
 <script setup lang="ts">
+import { runMediaModelJob } from "@toonflow/node-shared/mediaModelJob";
 import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
 import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { videoNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
@@ -266,13 +267,13 @@ async function interpolateOutput() {
   const source = outputFile.value;
   if (!source || subtitling.value) return;
   subtitling.value = true;
+  const controller = new AbortController();
   try {
     const directory = await workspaceDirectory();
-    const outputPath = `${files.nodeDirectory(id)}/interpolated-${Date.now()}.mp4`;
-    const data = await callSubtitleApi<{ path: string; targetFps: number; outputFrames: number }>("/api/localModels/interpolate",
-      { directory, path: source.url, outputPath });
-    outputs.value.video = { dataType: "VIDEO", value: { url: data.path, mimeType: "video/mp4" } };
-    ElMessage.success(`已补帧到 ${data.targetFps.toFixed(0)} fps（${data.outputFrames} 帧）`);
+    const output = `${files.nodeDirectory(id)}/interpolated-${Date.now()}.mp4`;
+    await runMediaModelJob("video", { directory, source: source.url, output, options: { operation: "interpolate", factor: 2 } }, controller.signal);
+    outputs.value.video = { dataType: "VIDEO", value: { url: output, mimeType: "video/mp4" } };
+    ElMessage.success("已补帧到 2 倍帧率");
   } catch (error) {
     showNodeError(error, "补帧失败");
   } finally {

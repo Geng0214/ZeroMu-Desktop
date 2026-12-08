@@ -31,6 +31,12 @@ export async function requireFfmpeg(signal?: AbortSignal) {
   return tools as typeof tools & { ffmpeg: { path: string }; ffprobe: { path: string } };
 }
 
+/** 上游命名：确保 FFmpeg 可用并返回可执行文件路径。 */
+export async function prepareWorkspaceFfmpeg(signal?: AbortSignal) {
+  const tools = await requireFfmpeg(signal);
+  return { ffmpeg: tools.ffmpeg.path, ffprobe: tools.ffprobe.path };
+}
+
 export async function createWorkspaceFfmpeg(cwd: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
   await assertProductionWrite(cwd, []);

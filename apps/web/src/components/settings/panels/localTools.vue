@@ -2,31 +2,36 @@
   <div class="localToolsPanel">
     <p class="introduction">这些模型在本机运行，不上传素材，也不需要模型渠道或 API Key。下载后会核对固定摘要，之后可直接在图片、视频、音频节点里使用。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" showIcon />
-    <el-card v-for="item in models" :key="item.model.id" class="modelCard" shadow="never">
+    <el-card v-for="item in models" :key="item.id" class="modelCard" shadow="never">
       <div class="modelHeader">
         <div class="modelTitle">
-          <h3>{{ item.model.label }}</h3>
+          <h3>{{ item.displayName || item.name }}</h3>
           <el-tag :type="tagType(item)" effect="plain">{{ phaseLabel(item) }}</el-tag>
+          <span class="modelVersion">{{ item.version }}</span>
         </div>
-        <span class="modelSize">{{ formatBytes(item.model.bytes) }}</span>
+        <span class="modelSize">{{ formatBytes(item.size) }}</span>
       </div>
-      <p class="description">{{ item.model.description }}</p>
       <div class="modelActions">
-        <el-button v-if="item.phase === 'ready'" disabled>已就绪</el-button>
-        <el-button v-else-if="busy(item)" :loading="pending === item.model.id" @click="submit('cancel', item.model.id)">取消下载</el-button>
-        <el-button v-else type="primary" :icon="IconDownload" :loading="pending === item.model.id" :disabled="!!pending" @click="submit('download', item.model.id)">
-          {{ item.phase === 'failed' || item.phase === 'cancelled' ? '重新下载' : '下载模型' }}
-        </el-button>
-        <el-link :href="item.model.homepage" target="_blank" rel="noopener noreferrer" :underline="false">来源与授权</el-link>
+        <el-button v-if="item.installed" disabled>已就绪</el-button>
+        <el-button v-else-if="item.installing" loading disabled>下载中</el-button>
+        <el-dropdown v-else-if="item.sources.length > 1" trigger="click" @command="(source: string) => submit(item.id, source)">
+          <el-button type="primary" :icon="IconDownload" :loading="pending === item.id" :disabled="!!pending">下载模型</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="source in item.sources" :key="source.id" :command="source.id">{{ source.label }}</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button v-else type="primary" :icon="IconDownload" :loading="pending === item.id" :disabled="!!pending"
+          @click="submit(item.id, item.sources[0]?.id)">下载模型</el-button>
       </div>
-      <div v-if="busy(item) || item.phase === 'failed'" class="progress">
+      <div v-if="item.installing" class="progress">
         <div class="progressHeader">
-          <span>{{ phaseLabel(item) }}</span>
-          <span>{{ formatBytes(item.received) }} / {{ formatBytes(item.model.bytes) }}</span>
+          <span>下载中</span>
+          <span>{{ formatBytes(item.progress?.received ?? 0) }} / {{ formatBytes(item.size) }}</span>
         </div>
-        <el-progress :percentage="percentage(item)" :status="item.phase === 'failed' ? 'exception' : undefined" />
+        <el-progress :percentage="percentage(item)" />
       </div>
-      <el-alert v-if="item.error" :title="item.error" type="error" :closable="false" showIcon />
     </el-card>
   </div>
 </template>
@@ -37,34 +42,38 @@ import axios from "axios";
 import { ElMessage } from "element-plus";
 import { IconDownload } from "@tabler/icons-vue";
 
-type Phase = "idle" | "downloading" | "ready" | "cancelled" | "failed";
-type LocalModel = { id: string; label: string; description: string; fileName: string; bytes: number; homepage: string; license: string };
-type ModelStatus = { phase: Phase; received: number; error?: string; model: LocalModel };
+type LocalModelSource = { id: string; label: string };
+type LocalModelItem = {
+  id: string;
+  name: string;
+  displayName?: string;
+  version: string;
+  size: number;
+  sources: LocalModelSource[];
+  installed: boolean;
+  installing: boolean;
+  progress?: { phase: string; received: number; total: number };
+};
 
 const props = withDefaults(defineProps<{ visible?: boolean }>(), { visible: true });
-const models = ref<ModelStatus[]>([]);
+const models = ref<LocalModelItem[]>([]);
 const error = ref("");
 const pending = ref("");
 let timer: ReturnType<typeof setTimeout> | undefined;
 let controller = new AbortController();
 
-const downloading = computed(() => models.value.some(item => item.phase === "downloading"));
+const downloading = computed(() => models.value.some(item => item.installing));
 
-function busy(item: ModelStatus) {
-  return item.phase === "downloading";
+function phaseLabel(item: LocalModelItem) {
+  return item.installed ? "已就绪" : item.installing ? "下载中" : "未下载";
 }
 
-function percentage(item: ModelStatus) {
-  if (item.phase === "ready") return 100;
-  return item.model.bytes ? Math.min(100, Math.round(item.received / item.model.bytes * 100)) : 0;
+function tagType(item: LocalModelItem) {
+  return item.installed ? "success" : item.installing ? "warning" : "info";
 }
 
-function phaseLabel(item: ModelStatus) {
-  return { idle: "未下载", downloading: "下载中", ready: "已就绪", cancelled: "已取消", failed: "下载失败" }[item.phase];
-}
-
-function tagType(item: ModelStatus) {
-  return item.phase === "ready" ? "success" : item.phase === "failed" ? "danger" : item.phase === "downloading" ? "warning" : "info";
+function percentage(item: LocalModelItem) {
+  return item.size ? Math.min(100, Math.round((item.progress?.received ?? 0) / item.size * 100)) : 0;
 }
 
 function formatBytes(bytes: number) {
@@ -84,10 +93,10 @@ async function refresh() {
   if (!props.visible) return;
   const signal = controller.signal;
   try {
-    const { data } = await axios.get<{ code: number; data: ModelStatus[]; message?: string }>("/api/localModels/list", { signal });
+    const { data } = await axios.get<{ code: number; data: { items: LocalModelItem[] }; message?: string }>("/api/localModels/status", { signal });
     if (signal.aborted) return;
-    if (data.code !== 200 || !Array.isArray(data.data)) throw new Error(data.message || "读取本机模型失败");
-    models.value = data.data;
+    if (data.code !== 200 || !Array.isArray(data.data?.items)) throw new Error(data.message || "读取本机模型失败");
+    models.value = data.data.items;
     error.value = "";
   } catch (cause) {
     if (!signal.aborted) error.value = errorMessage(cause);
@@ -99,13 +108,13 @@ async function refresh() {
   }
 }
 
-async function submit(action: "download" | "cancel", id: string) {
-  if (pending.value) return;
+async function submit(id: string, source: string | undefined) {
+  if (pending.value || !source) return;
   pending.value = id;
   try {
-    const { data } = await axios.post<{ code: number; message?: string }>(`/api/localModels/${action}`, { id });
+    const { data } = await axios.post<{ code: number; message?: string }>("/api/localModels/download", { id, source });
     if (data.code !== 200) throw new Error(data.message || "操作失败");
-    if (action === "download") ElMessage.success("已开始下载模型");
+    ElMessage.success("已开始下载模型");
     await refresh();
   } catch (cause) {
     ElMessage.error(errorMessage(cause));
@@ -120,76 +129,73 @@ watch(() => props.visible, visible => {
   controller = new AbortController();
   void refresh();
 }, { immediate: true });
+
 onBeforeUnmount(stopPolling);
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .localToolsPanel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+}
 
-  .introduction {
-    margin: 0;
-    color: var(--el-text-color-regular);
-    font-size: 13px;
-    line-height: 1.6;
-  }
+.introduction {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--el-text-color-secondary);
+}
 
-  .modelCard {
-    :deep(.el-card__body) { padding: 12px; }
+.modelCard :deep(.el-card__body) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 
-    .modelHeader {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
+.modelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 
-      .modelTitle {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 8px;
+.modelTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
 
-        h3 { margin: 0; font-size: 14px; font-weight: 600; }
-      }
+.modelTitle h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
 
-      .modelSize { color: var(--el-text-color-secondary); font-size: 12px; }
-    }
+.modelVersion,
+.modelSize {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
 
-    .description {
-      margin: 8px 0 0;
-      color: var(--el-text-color-secondary);
-      font-size: 12px;
-      line-height: 1.6;
-    }
+.modelActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
-    .modelActions {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 12px;
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 
-      .el-button { margin-left: 0; }
-      .el-link { font-size: 12px; }
-    }
-
-    .progress {
-      margin-top: 12px;
-
-      .progressHeader {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-bottom: 6px;
-        color: var(--el-text-color-secondary);
-        font-size: 12px;
-      }
-    }
-
-    .el-alert { margin-top: 10px; }
-  }
+.progressHeader {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

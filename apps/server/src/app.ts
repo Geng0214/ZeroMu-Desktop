@@ -60,7 +60,7 @@ export async function createApp({
   }
   app.use(languageRequest);
   app.use("/a2a", express.json({ limit: "2mb" }));
-  app.use(["/api/workspaces/files/write", "/api/assets/save", "/api/localModels/upscale", "/api/localModels/removeBackground"], express.raw({ type: "application/octet-stream", limit: "100mb" }));
+  app.use(["/api/workspaces/files/write", "/api/assets/save"], express.raw({ type: "application/octet-stream", limit: "100mb" }));
   app.use(["/api/ai", "/api/agent", "/api/providers", "/api/workspaces/files/write"], express.json({ limit: "100mb" }));
   // 安装包上限仍由安装器按源文件字节数限制为 20 MB；传输层为 Base64 和 JSON 留出空间。
   app.use(["/api/nodes/install", "/api/tools/install", "/api/skills/install", "/api/agents/install"], express.json({ limit: "32mb" }));

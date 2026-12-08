@@ -35,7 +35,11 @@ import * as a2aSettings from "@/agent/a2a/settings";
 import * as personalization from "@/utils/personalization";
 import * as mentionFiles from "@/agent/mentionFiles";
 import * as browser from "@/utils/browser";
-import * as localModel from "@/utils/localModel";
+import * as localModels from "@/utils/localModel";
+import * as localModelInference from "@/utils/localModel/inference";
+import { processWorkspaceAudio } from "@/utils/localModel/audio/separation";
+import { processWorkspaceImage } from "@/utils/localModel/image/upscale";
+import { previewSubtitleFrame, processWorkspaceVideo } from "@/utils/localModel/video/processing";
 import * as mediaSubtitles from "@/utils/media/subtitles";
 
 export default {
@@ -79,6 +83,11 @@ export default {
   personalization,
   mentionFiles,
   browser,
-  localModel,
+  localModels,
+  localModelInference,
+  processWorkspaceAudio,
+  processWorkspaceImage,
+  previewSubtitleFrame,
+  processWorkspaceVideo,
   mediaSubtitles,
 };

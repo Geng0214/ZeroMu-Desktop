@@ -91,6 +91,7 @@ import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
 import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { audioNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, inject, onMounted, onScopeDispose, ref, watch, type Ref } from "vue";
+import { runMediaModelJob } from "@toonflow/node-shared/mediaModelJob";
 import { ElButton, ElCard, ElMessage, ElPopover, ElForm, ElFormItem, ElInput, ElInputNumber, ElSelect, ElOption } from "element-plus";
 import { IconPlayerStop, IconArrowUp, IconAdjustmentsHorizontal, IconChevronDown, IconMicrophone } from "@tabler/icons-vue";
 import { getMediaCapabilityError, invalidateNodeModels, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
@@ -159,17 +160,13 @@ async function separateOutput() {
   const source = outputFile.value;
   if (!source || separating.value) return;
   separating.value = true;
+  const controller = new AbortController();
   try {
     const directory = (await files.getWorkspaceFiles().list()).directory;
-    const stem = `${files.nodeDirectory(id)}/separated-${Date.now()}`;
-    const response = await fetch("/api/localModels/separate", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ directory, path: source.url, voicePath: `${stem}-voice.wav`, musicPath: `${stem}-music.wav` }),
-    });
-    const payload = await response.json().catch(() => undefined) as { code?: number; data?: { voice: string; music: string; seconds: number }; message?: string } | undefined;
-    if (!response.ok || !payload || payload.code !== 200 || !payload.data) throw new Error(payload?.message || "人声分离失败，请稍后重试");
-    outputs.value.audio = { dataType: "AUDIO", value: { url: payload.data.voice, mimeType: "audio/wav" } };
-    ElMessage.success(`已分离出人声（${payload.data.seconds.toFixed(1)} 秒），伴奏保存在 ${payload.data.music}`);
+    const output = `${files.nodeDirectory(id)}/vocals-${Date.now()}.wav`;
+    await runMediaModelJob("audio", { directory, source: source.url, output, options: { operation: "separateVocals" } }, controller.signal);
+    outputs.value.audio = { dataType: "AUDIO", value: { url: output, mimeType: "audio/wav" } };
+    ElMessage.success("已分离出人声");
   } catch (error) {
     showNodeError(error, "人声分离失败");
   } finally {
