@@ -10,20 +10,22 @@
     "typecheck": "vue-tsc"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.1",
     "@earendil-works/pi-agent-core": "0.85.1",
     "@earendil-works/pi-ai": "0.85.1",
-    "@dagrejs/dagre": "^3.1.1",
     "@form-create/element-ui": "^3",
     "@markmend/ast": "1.1.0",
     "@tabler/icons-vue": "^3.46.0",
     "@tanstack/vue-virtual": "3.13.39",
     "@tdesign-vue-next/chat": "^0.7.0",
     "@toonflow/assets": "workspace:*",
+    "@toonflow/i18n": "workspace:*",
     "@toonflow/model-icons": "workspace:*",
     "@toonflow/node-truman-map": "workspace:*",
     "@toonflow/nodes-scaffold": "workspace:*",
     "@toonflow/providers": "workspace:*",
     "@toonflow/server": "workspace:*",
+    "@toonflow/tool-browser": "workspace:*",
     "@toonflow/tool-canvas": "workspace:*",
     "@toonflow/tools-scaffold": "workspace:*",
     "@vue-flow/background": "^1.3.2",
@@ -41,8 +43,7 @@
     "vue": "^3.5.42",
     "vue-router": "^5.3.1",
     "vue-stream-markdown": "1.1.0",
-    "x-sender": "^1.4.6",
-    "@toonflow/i18n": "workspace:*"
+    "x-sender": "^1.4.6"
   },
   "devDependencies": {
     "@types/lodash-es": "^4.17.12",

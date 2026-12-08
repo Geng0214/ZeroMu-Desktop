@@ -24,6 +24,8 @@ import { z } from "zod";
 import { createMcpAgentTools } from "@/utils/mcp/servers";
 import { canvasSchemas, isNodeToolAllowed } from "@toonflow/tool-canvas/runtime";
 import { assertAgentNodeToolAllowed, getAgentNodeToolPermissions } from "@/agent/bridge/canvas";
+import { createSandboxContext } from "@toonflow/tool-sandbox/host";
+import { createBrowserContext } from "@/utils/browser";
 
 export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext): ToolContext {
   const sourceCanvas = canvas;
@@ -129,6 +131,8 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
   };
   return {
     cwd, config, files, resolvePath, writeFile: files.writeFile, canvas, question, skills: createSkillContext(cwd), assets: createAssetContext(cwd),
+    sandbox: createSandboxContext({ files, resolvePath }),
+    browser: createBrowserContext(cwd),
     ffmpeg: signal => createWorkspaceFfmpeg(cwd, signal),
     media: {
       listModels: listMediaModels,

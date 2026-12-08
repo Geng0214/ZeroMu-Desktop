@@ -36,8 +36,11 @@
     "@toonflow/mcp": "workspace:*",
     "@toonflow/providers": "workspace:*",
     "@toonflow/teams-scaffold": "workspace:*",
+    "@toonflow/tool-asset-operator": "workspace:*",
+    "@toonflow/tool-browser": "workspace:*",
     "@toonflow/tool-canvas": "workspace:*",
     "@toonflow/tool-media-generation": "workspace:*",
+    "@toonflow/tool-sandbox": "workspace:*",
     "@toonflow/tools-scaffold": "workspace:*",
     "conf": "^15.1.0",
     "eventsource-parser": "3.1.1",
@@ -46,8 +49,7 @@
     "morgan": "^1.12.1",
     "onnxruntime-node": "1.30.0",
     "wavefile": "^11.0.0",
-    "zod": "^4.6.7",
-    "@toonflow/tool-asset-operator": "workspace:*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

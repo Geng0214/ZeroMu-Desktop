@@ -2,6 +2,7 @@
   <planReview v-if="tool.name === 'exit_plan_mode'" :tool="tool" :directory="directory" />
   <generationConfirmation v-else-if="generationQuestion" :tool="tool" :directory="directory" />
   <isolatedToolView v-if="renderer" :key="`${directory}:${tool.id}:${renderer.url}`" :view="renderer" :tool="tool" :directory="directory" @copy="emit('copy', $event)" />
+  <browserPanel v-if="tool.name === 'browser'" class="browserPreview" :tools="[tool]" :directory="directory" :active="true" />
   <el-text v-if="rendererError" type="danger">工具界面加载失败，请停止后重试：{{ rendererError }}</el-text>
   <chat-reasoning v-if="tool.name !== 'exit_plan_mode'" v-model:collapsed="collapsed" class="messageReasoning toolCall" expandIconPlacement="left">
     <template #header>
@@ -35,6 +36,7 @@ import type { AgentToolCall } from "@toonflow/server/agent/types";
 import generationConfirmation from "./generationConfirmation.vue";
 import planReview from "./planReview.vue";
 import messageMarkdown from "@/components/messageMarkdown.vue";
+import browserPanel from "@toonflow/tool-browser/panel";
 const isolatedToolView = defineAsyncComponent(() => import("./isolatedToolView.vue"));
 
 const { tool, directory } = defineProps<{ tool: AgentToolCall; directory?: string }>();

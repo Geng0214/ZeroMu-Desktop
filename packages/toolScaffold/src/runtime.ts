@@ -244,6 +244,11 @@ export interface ToolContext {
   question?: QuestionContext;
   skills?: SkillContext;
   assets?: { execute: ToolDefinition["execute"] };
+  sandbox?: { execute: ToolDefinition["execute"] };
+  browser?: {
+    execute(sessionId: string, args: Record<string, unknown>, config: Record<string, unknown>, signal?: AbortSignal,
+      onUpdate?: Parameters<ToolDefinition["execute"]>[3]): ReturnType<ToolDefinition["execute"]>;
+  };
   cwd: string;
   config: Record<string, unknown>;
   files: ToolFiles;
