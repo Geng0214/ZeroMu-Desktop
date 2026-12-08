@@ -19,6 +19,21 @@
       <div v-else-if="outputFile" class="mediaEmpty" role="status"><span class="emptyHint">{{ previewInfo ? '视频文件无法读取，请重新上传' : '正在加载视频…' }}</span></div>
       <mediaInputActions v-else kind="video" :disabled="generating || deleting || exporting || uploading || mediaProcessing" @file="replaceOutput" />
     </div>
+    <template #top>
+      <el-dropdown class="nodrag" trigger="click" :disabled="!outputFile || generating || uploading || exporting || subtitling"
+        @command="handleSubtitleCommand">
+        <el-button :icon="IconSubtitles" text :loading="subtitling" :disabled="!outputFile || generating || uploading || exporting"
+          title="字幕" aria-label="字幕">字幕</el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="extract" :icon="IconDownload">提取内嵌字幕</el-dropdown-item>
+            <el-dropdown-item command="burn" :icon="IconFileText">烧录字幕文件…</el-dropdown-item>
+            <el-dropdown-item command="interpolate" :icon="IconArrowsUpDown" divided>补帧到 2× 帧率</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+      <input ref="subtitleInput" class="subtitleInput" type="file" accept=".srt,.vtt" aria-hidden="true" @change="pickSubtitleFile" />
+    </template>
     <template #bottom>
       <nodeComposer title="视频创作" :referenceCount="refList.length">
         <template #references>
@@ -76,8 +91,8 @@ import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { videoNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
 import { useVueFlow } from "@vue-flow/core";
-import { ElButton, ElLoading, ElProgress } from "element-plus";
-import { IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
+import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu, ElLoading, ElMessage, ElProgress } from "element-plus";
+import { IconArrowUp, IconArrowsUpDown, IconDownload, IconFileText, IconPlayerStop, IconSubtitles } from "@tabler/icons-vue";
 import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import promptInput from "@toonflow/nodes-scaffold/promptInput";
 import videoPlayer from "@toonflow/nodes-scaffold/videoPlayer";
@@ -201,6 +216,91 @@ const generationPrompt = computed(() =>
     .join("\n\n")
 );
 const outputFile = computed(() => outputs.value.video?.dataType === "VIDEO" ? outputs.value.video.value : undefined);
+const subtitling = ref(false);
+const subtitleInput = ref<HTMLInputElement>();
+
+async function workspaceDirectory() {
+  return (await files.getWorkspaceFiles().list()).directory;
+}
+
+async function callSubtitleApi<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const payload = await response.json().catch(() => undefined) as { code?: number; data?: T; message?: string } | undefined;
+  if (!response.ok || !payload || payload.code !== 200 || payload.data === undefined) throw new Error(payload?.message || "字幕处理失败，请稍后重试");
+  return payload.data;
+}
+
+async function extractSubtitles() {
+  const source = outputFile.value;
+  if (!source || subtitling.value) return;
+  subtitling.value = true;
+  try {
+    const directory = await workspaceDirectory();
+    const data = await callSubtitleApi<{ text: string }>("/api/mediaSubtitles/extract", { directory, path: source.url });
+    const name = `subtitles-${Date.now()}.srt`;
+    await files.getWorkspaceFiles().write(`${files.nodeDirectory(id)}/${name}`, data.text);
+    const url = URL.createObjectURL(new Blob([data.text], { type: "application/x-subrip" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    ElMessage.success("已提取字幕并保存到工作区");
+  } catch (error) {
+    showNodeError(error, "提取字幕失败");
+  } finally {
+    subtitling.value = false;
+  }
+}
+
+function handleSubtitleCommand(command: string) {
+  if (command === "extract") void extractSubtitles();
+  else if (command === "burn") subtitleInput.value?.click();
+  else if (command === "interpolate") void interpolateOutput();
+}
+
+async function interpolateOutput() {
+  const source = outputFile.value;
+  if (!source || subtitling.value) return;
+  subtitling.value = true;
+  try {
+    const directory = await workspaceDirectory();
+    const outputPath = `${files.nodeDirectory(id)}/interpolated-${Date.now()}.mp4`;
+    const data = await callSubtitleApi<{ path: string; targetFps: number; outputFrames: number }>("/api/localModels/interpolate",
+      { directory, path: source.url, outputPath });
+    outputs.value.video = { dataType: "VIDEO", value: { url: data.path, mimeType: "video/mp4" } };
+    ElMessage.success(`已补帧到 ${data.targetFps.toFixed(0)} fps（${data.outputFrames} 帧）`);
+  } catch (error) {
+    showNodeError(error, "补帧失败");
+  } finally {
+    subtitling.value = false;
+  }
+}
+
+async function pickSubtitleFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  const source = outputFile.value;
+  if (!file || !source || subtitling.value) return;
+  if (file.size > 4 * 1024 * 1024) return void showNodeError("字幕文件不能超过 4 MB", "烧录字幕失败");
+  subtitling.value = true;
+  try {
+    const directory = await workspaceDirectory();
+    const base = files.nodeDirectory(id);
+    const stamp = Date.now();
+    const subtitlePath = `${base}/subtitle-${stamp}.srt`;
+    const outputPath = `${base}/subtitled-${stamp}.mp4`;
+    await files.getWorkspaceFiles().write(subtitlePath, file);
+    const data = await callSubtitleApi<{ path: string }>("/api/mediaSubtitles/burn", { directory, path: source.url, subtitlePath, outputPath });
+    outputs.value.video = { dataType: "VIDEO", value: { url: data.path, mimeType: "video/mp4" } };
+    ElMessage.success("字幕已烧录，当前视频已替换为烧录结果");
+  } catch (error) {
+    showNodeError(error, "烧录字幕失败");
+  } finally {
+    subtitling.value = false;
+  }
+}
 const previewInfo = files.useMediaPreview(outputFile);
 const previewUrl = computed(() => previewInfo.value?.originalUrl || "");
 
@@ -475,4 +575,8 @@ nodeTools.register({
 
 }
 
+
+.subtitleInput {
+  display: none;
+}
 </style>

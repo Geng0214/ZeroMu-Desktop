@@ -29,6 +29,11 @@
       <img v-else-if="inpaintGuideUrl" class="imagePreview" :src="inpaintGuideUrl" alt="局部重绘标注图" draggable="false" />
       <mediaInputActions v-else kind="image" :disabled="generating || deleting || uploading" @file="replaceOutput" />
     </div>
+    <template #top>
+      <el-button class="nodrag" :icon="IconZoomIn" text :loading="upscaling"
+        :disabled="!outputFile || generating || deleting || uploading || upscaling"
+        title="超分放大" aria-label="超分放大" @click.stop="upscaleVisible = true">超分放大</el-button>
+    </template>
     <template #bottom>
       <nodeComposer title="图片创作" :referenceCount="refList.length">
         <template #references>
@@ -80,6 +85,18 @@
     :urlList="[originalUrl]"
     teleported
     @close="previewVisible = false" />
+  <el-dialog v-model="upscaleVisible" class="nodrag" title="超分放大" width="360" append-to-body>
+    <p class="upscaleHint">使用本机 Real-ESRGAN 放大当前图片，结果替换此节点输出；首次使用需要下载约 64 MB 模型。</p>
+    <el-radio-group v-model="upscaleScale" :disabled="upscaling">
+      <el-radio-button :value="2">2×</el-radio-button>
+      <el-radio-button :value="3">3×</el-radio-button>
+      <el-radio-button :value="4">4×</el-radio-button>
+    </el-radio-group>
+    <template #footer>
+      <el-button :disabled="upscaling" @click="upscaleVisible = false">取消</el-button>
+      <el-button type="primary" :loading="upscaling" @click="upscaleOutput">开始放大</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -87,8 +104,8 @@ import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
 import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { imageNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
-import { ElButton, ElLoading, ElImageViewer } from "element-plus";
-import { IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
+import { ElButton, ElDialog, ElLoading, ElImageViewer, ElMessage, ElRadioButton, ElRadioGroup } from "element-plus";
+import { IconArrowUp, IconPlayerStop, IconZoomIn } from "@tabler/icons-vue";
 import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, supportsImageSize, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import promptInput from "@toonflow/nodes-scaffold/promptInput";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
@@ -126,6 +143,38 @@ const referenceHint = computed(() => refList.value.some(item => item.dataType ==
 const models = ref<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const uploading = ref(false);
+const upscaleVisible = ref(false);
+const upscaleScale = ref(4);
+const upscaling = ref(false);
+
+// ACT: 本机超分替换当前节点输出；原文件仍保留在磁盘与撤销历史里，用户可撤销恢复。
+async function upscaleOutput() {
+  const source = outputFile.value;
+  if (!source || upscaling.value) return;
+  upscaling.value = true;
+  try {
+    const original = await fetch(source.url);
+    if (!original.ok) throw new Error("原图无法读取，请重新上传图片");
+    const result = await fetch(`/api/localModels/upscale?scale=${upscaleScale.value}`, {
+      method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: await original.arrayBuffer(),
+    });
+    if (!result.ok) {
+      const payload = await result.json().catch(() => undefined) as { message?: string } | undefined;
+      throw new Error(payload?.message || "本机超分失败，请稍后重试");
+    }
+    const blob = await result.blob();
+    if (disposed) return;
+    const url = await files.uploadFile(new File([blob], `upscaled-${Date.now()}.png`, { type: "image/png" }));
+    if (disposed) return;
+    outputs.value.image = { dataType: "IMAGE", value: { url, mimeType: "image/png" } };
+    upscaleVisible.value = false;
+    ElMessage.success(`已放大到 ${result.headers.get("X-Image-Width")}×${result.headers.get("X-Image-Height")}`);
+  } catch (error) {
+    showNodeError(error, "超分放大失败");
+  } finally {
+    upscaling.value = false;
+  }
+}
 let disposed = false;
 const deleting = ref(false);
 const previewVisible = ref(false);
@@ -481,4 +530,11 @@ nodeTools.register({
 
 }
 
+
+.upscaleHint {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
 </style>

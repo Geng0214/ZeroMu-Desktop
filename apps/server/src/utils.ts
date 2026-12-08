@@ -34,6 +34,9 @@ import * as teams from "@/utils/teams";
 import * as a2aSettings from "@/agent/a2a/settings";
 import * as personalization from "@/utils/personalization";
 import * as mentionFiles from "@/agent/mentionFiles";
+import * as browser from "@/utils/browser";
+import * as localModel from "@/utils/localModel";
+import * as mediaSubtitles from "@/utils/media/subtitles";
 
 export default {
   assets,
@@ -75,4 +78,7 @@ export default {
   a2aSettings,
   personalization,
   mentionFiles,
+  browser,
+  localModel,
+  mediaSubtitles,
 };
