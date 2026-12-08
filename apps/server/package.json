@@ -43,6 +43,7 @@
     "@toonflow/tool-sandbox": "workspace:*",
     "@toonflow/tools-scaffold": "workspace:*",
     "conf": "^15.1.0",
+    "demucs-web": "1.0.2",
     "eventsource-parser": "3.1.1",
     "express": "^5.2.1",
     "fflate": "^0.8.3",

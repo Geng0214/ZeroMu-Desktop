@@ -113,12 +113,23 @@ async function downloadModel(model: LocalModelDefinition, signal: AbortSignal) {
     let lastError: unknown;
     for (const source of model.sources) {
       signal.throwIfAborted();
+      // ACT: 单个镜像长时间没有新数据时主动断开并换下一个线路，避免卡在慢源上无法自愈。
+      const sourceController = new AbortController();
+      const forward = () => sourceController.abort();
+      signal.addEventListener("abort", forward, { once: true });
+      let idle: ReturnType<typeof setTimeout> | undefined;
+      const resetIdle = () => {
+        clearTimeout(idle);
+        idle = setTimeout(() => sourceController.abort(), 45000);
+      };
       try {
-        const response = await downloadSource(model, source, signal);
+        resetIdle();
+        const response = await downloadSource(model, source, sourceController.signal);
         const hash = createHash("sha256");
         let received = 0;
         for await (const chunk of response.body!) {
           signal.throwIfAborted();
+          resetIdle();
           received += chunk.length;
           if (received > model.bytes) invalid("模型下载大小与固定版本不符", 502);
           let written = 0;
@@ -131,9 +142,13 @@ async function downloadModel(model: LocalModelDefinition, signal: AbortSignal) {
         break;
       } catch (error) {
         signal.throwIfAborted();
-        lastError = error;
+        lastError = sourceController.signal.aborted && !signal.aborted
+          ? new Error(`${source.label} 下载超时，请换一个网络环境后重试`) : error;
         await handle.truncate(0);
         await handle.sync();
+      } finally {
+        clearTimeout(idle);
+        signal.removeEventListener("abort", forward);
       }
     }
     if (lastError) throw lastError;
