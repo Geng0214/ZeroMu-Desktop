@@ -207,6 +207,7 @@
         "@toonflow/ffmpeg": "workspace:*",
         "@toonflow/file": "workspace:*",
         "@toonflow/model-icons": "workspace:*",
+        "@toonflow/plugin-server": "workspace:*",
         "@vitejs/plugin-vue": "^6.0.8",
         "eventsource-parser": "3.1.1",
         "vite": "^8.3.8",
@@ -275,9 +276,14 @@
       "version": "2.0.0",
       "dependencies": {
         "@tabler/icons-vue": "^3.46.0",
+        "@toonflow/node-shared": "workspace:*",
+        "@toonflow/plugin-server": "workspace:*",
+        "demucs-web": "1.0.2",
       },
       "devDependencies": {
-        "@toonflow/node-audio-generation": "workspace:*",
+        "@toonflow/ffmpeg": "workspace:*",
+        "@toonflow/i18n": "workspace:*",
+        "@toonflow/node-video": "workspace:*",
         "@toonflow/nodes-scaffold": "workspace:*",
         "typescript": "~6.0.3",
         "vite": "^8.3.8",
@@ -357,10 +363,14 @@
       "version": "2.0.0",
       "dependencies": {
         "@tabler/icons-vue": "^3.46.0",
+        "@toonflow/plugin-server": "workspace:*",
+        "three": "0.184.0",
       },
       "devDependencies": {
-        "@toonflow/node-image-generation": "workspace:*",
+        "@toonflow/i18n": "workspace:*",
+        "@toonflow/node-shared": "workspace:*",
         "@toonflow/nodes-scaffold": "workspace:*",
+        "@types/three": "0.184.0",
         "typescript": "~6.0.3",
         "vite": "^8.3.8",
         "vue-tsc": "^3.3.11",
@@ -448,9 +458,13 @@
       "version": "2.0.0",
       "dependencies": {
         "@tabler/icons-vue": "^3.46.0",
+        "@toonflow/node-image": "workspace:*",
+        "@toonflow/plugin-server": "workspace:*",
       },
       "devDependencies": {
-        "@toonflow/node-video-generation": "workspace:*",
+        "@toonflow/ffmpeg": "workspace:*",
+        "@toonflow/i18n": "workspace:*",
+        "@toonflow/node-shared": "workspace:*",
         "@toonflow/nodes-scaffold": "workspace:*",
         "typescript": "~6.0.3",
         "vite": "^8.3.8",
@@ -459,6 +473,16 @@
       "peerDependencies": {
         "@vue-flow/core": "^1.48.2",
         "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "packages/pluginServer": {
+      "name": "@toonflow/plugin-server",
+      "version": "0.0.0",
+      "dependencies": {
+        "zod": "^4.6.2",
+      },
+      "peerDependencies": {
         "vue": "^3.5.42",
       },
     },
@@ -670,6 +694,7 @@
     "@vue-flow/core@1.48.2": "patches/vueFlowCore.patch",
   },
   "overrides": {
+    "@form-create/element-ui": "3.3.3",
     "@hono/node-server": "2.1.8",
     "body-parser": "2.4.0",
     "brace-expansion": "5.0.12",
@@ -1280,6 +1305,8 @@
     "@toonflow/node-video-generation": ["@toonflow/node-video-generation@workspace:packages/nodes/videoGenerationNode"],
 
     "@toonflow/nodes-scaffold": ["@toonflow/nodes-scaffold@workspace:packages/nodeScaffold"],
+
+    "@toonflow/plugin-server": ["@toonflow/plugin-server@workspace:packages/pluginServer"],
 
     "@toonflow/providers": ["@toonflow/providers@workspace:packages/providers"],
 

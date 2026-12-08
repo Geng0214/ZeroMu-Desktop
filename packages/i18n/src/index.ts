@@ -53,6 +53,12 @@ export function translate(message: string | MessageDescriptor, values?: Record<s
   } catch { return id.replace(/\{(\d+)\}/g, (token, key) => Object.hasOwn(parameters, key) ? String(parameters[key]) : token); }
 }
 
+/**
+ * 原样返回参数，只供文案抽取识别：其中的中文字面量会收进字典，数据本身保持原文。
+ * 用于业务比较或交给 Agent 的数据数组，显示时再在显示边界调用 translate。
+ */
+export function markMessages<T>(value: T): T { return value; }
+
 export function t(strings: TemplateStringsArray, ...values: unknown[]): string {
   return translate(msg(strings, ...values));
 }

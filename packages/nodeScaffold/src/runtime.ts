@@ -19,5 +19,4 @@ export * from "./nodeAi";
 export * from "./nodeFfmpeg";
 export * from "./nodeModel";
 export * from "./nodeAsr";
-export * from "./modelCatalog";
 export type * from "./directorProduction";

@@ -72,9 +72,15 @@ export interface CanvasContext extends CanvasInfo {
   call(request: CanvasToolCall, signal?: AbortSignal): Promise<unknown>;
 }
 
+/**
+ * 模型自定义配置表单的规则。这里只约束可序列化字段，不绑定 form-create 的具体类型，
+ * 避免不同副本的 Rule 类型互不兼容；真正渲染时由 form-create 校验。
+ */
+export type MediaModelRule = { field?: string; [key: string]: unknown };
+
 export interface MediaModel {
   /** 模型自定义配置表单（form-create 规则），用于渲染模型专属参数。 */
-  rules?: Rule[];
+  rules?: MediaModelRule[];
   /** 是否支持服务端报价；不支持时节点不展示价格。 */
   supportsPrice?: boolean;
   providerId: string;

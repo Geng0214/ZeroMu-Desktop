@@ -24,7 +24,7 @@
       </template>
     </el-dropdown>
     <div
-      v-if="topVisible && $slots.top && slotsVisible"
+      v-if="interactive && topVisible && slotsVisible && ($slots.top || $slots.topActions || $slots.topRightActions)"
       class="floatingSlot topSlot nodrag nopan nowheel"
       :style="{ width: typeof topWidth === 'number' ? `${topWidth}px` : topWidth }"
       @pointerdown.stop
@@ -32,7 +32,37 @@
       @dblclick.stop
       @keydown.stop
       @contextmenu.stop>
-      <slot name="top" />
+      <slot name="top">
+        <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '6px', display: 'flex', alignItems: 'center' }">
+          <el-button
+            v-if="assetOutputs.length && saveNodeToAssets"
+            :icon="IconFolderPlus"
+            text
+            title="添加到素材库"
+            aria-label="添加到素材库"
+            @click.stop="handleCommand('saveAsset')">添加到素材库</el-button>
+          <slot name="topActions" />
+          <el-divider v-if="$slots.topRightActions" direction="vertical" />
+          <slot name="topRightActions" />
+          <el-button
+            v-if="downloadUrl"
+            tag="a"
+            :href="downloadUrl"
+            :download="downloadName"
+            :icon="IconDownload"
+            text
+            title="下载"
+            aria-label="下载"
+            @click.stop />
+          <el-button
+            v-if="fullscreenVisible && downloadUrl"
+            :icon="IconMaximize"
+            text
+            title="全屏"
+            aria-label="全屏"
+            @click.stop="emit('fullscreen')" />
+        </el-card>
+      </slot>
     </div>
     <div
       v-if="bottomVisible && $slots.bottom && slotsVisible"
@@ -69,6 +99,7 @@
         @keydown.enter.stop.prevent="editLabel">
         {{ label }}
       </span>
+      <span v-if="titleDetail" class="titleDetail">{{ titleDetail }}</span>
       <div class="nodeActions nodrag nopan" @pointerdown.stop @mousedown.stop @dblclick.stop>
         <el-button
           :icon="IconRefresh"
@@ -91,6 +122,11 @@
         <div v-if="loading" class="loadingContent" role="status" aria-label="节点加载中">
           <icon-loader2 class="loadingIcon" :size="24" aria-hidden="true" />
           <span>加载中...</span>
+        </div>
+        <div v-else-if="processingTask" class="processingContent" role="status">
+          <icon-loader2 class="loadingIcon" :size="24" aria-hidden="true" />
+          <span>{{ processingTask.text }}</span>
+          <el-button v-if="processingTask.cancel" text :loading="processingTask.cancelling" @click.stop="processingTask.cancel()">取消</el-button>
         </div>
         <slot v-else-if="previewReady" />
       </el-card>
@@ -141,35 +177,50 @@ import {
   IconCircleDashed,
   IconCircleDot,
   IconLoader2,
+  IconDownload,
+  IconMaximize,
 } from "@tabler/icons-vue";
-import { ElCard, ElButton, ElDropdown, ElDropdownMenu, ElDropdownItem, ElMessage } from "element-plus";
+import { ElCard, ElButton, ElDivider, ElDropdown, ElDropdownMenu, ElDropdownItem, ElMessage } from "element-plus";
 import type { DropdownInstance } from "element-plus";
 import { validateConnection } from "./connection";
 import { useNodeEvent } from "./nodeEvent";
 import type { NodeConnectionFeedback, NodeData, NodeHandle } from "./connection";
 import type { NodeOutput } from "./values";
 
+const emit = defineEmits<{ fullscreen: [] }>();
 const topVisible = defineModel<boolean>("topVisible", { default: false });
 const bottomVisible = defineModel<boolean>("bottomVisible", { default: false });
 const props = withDefaults(
   defineProps<
     NodeData & {
       icon?: Component;
+      titleDetail?: string;
       loading?: boolean;
+      processing?: boolean | { text: string; cancelling?: boolean; cancel?: () => void };
+      readOnly?: boolean;
       previewReady?: boolean;
       topWidth?: string | number;
       bottomWidth?: string | number;
+      downloadUrl?: string;
+      downloadName?: string;
+      fullscreenVisible?: boolean;
+      mediaAspect?: number;
     }
   >(),
   {
     label: "未命名节点",
     handles: () => [],
     outputs: () => ({}),
+    processing: false,
     previewReady: true,
+    readOnly: false,
+    fullscreenVisible: true,
     topWidth: "20vw",
     bottomWidth: "20vw",
   }
 );
+const processingTask = computed(() => typeof props.processing === "object" ? props.processing : undefined);
+const interactive = computed(() => !props.readOnly && !processingTask.value);
 const handleGroups = computed(() => [
   { type: "target" as const, position: Position.Left, items: props.handles.filter((item) => item.type === "target") },
   { type: "source" as const, position: Position.Right, items: props.handles.filter((item) => item.type === "source") },
@@ -675,5 +726,24 @@ watch(
   to {
     transform: rotate(360deg);
   }
+}
+
+.titleDetail {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.processingContent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 80px;
+  padding: 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

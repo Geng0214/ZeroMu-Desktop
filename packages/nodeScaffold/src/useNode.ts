@@ -7,6 +7,9 @@ import { nodeTools } from "./nodeTools";
 import { useNodeFiles } from "./workspaceFiles";
 import { useNodeAi } from "./nodeAi";
 import { useNodeFfmpeg } from "./nodeFfmpeg";
+import { useNodeModel } from "./nodeModel";
+import { useNodeAsr } from "./nodeAsr";
+import { useNodeServer } from "./nodeServer";
 import { useNodePreviewReady } from "./useNodePreviewReady";
 
 export type NodeOptions<T extends NodeOutputs = NodeOutputs> = {
@@ -15,6 +18,7 @@ export type NodeOptions<T extends NodeOutputs = NodeOutputs> = {
   handles?: NodeHandle[];
   outputs?: T;
   restoreMediaTask?: "image" | "video" | "audio";
+  onModelsChanged?: () => unknown;
 };
 
 export function useNode<T extends NodeOutputs = NodeOutputs>(options: NodeOptions<T> = {}) {
@@ -42,11 +46,14 @@ export function useNode<T extends NodeOutputs = NodeOutputs>(options: NodeOption
   const nodeEvent = useNodeEvent();
   inject<((id: string, events: typeof nodeEvent) => void) | undefined>("nodeFrameLifecycle", undefined)?.(id, nodeEvent);
   const getCanvasContext = inject<(() => { id: string; independentCanvasId?: string } | undefined) | undefined>("canvas", undefined);
-  const { getWorkspaceFiles, nodeDirectory, nodeCanvasId, uploadFile, removeNodeFiles, useFileUrl, useMediaPreview } = useNodeFiles();
-  const ai = useNodeAi(() => {
-    const canvas = getCanvasContext?.();
-    const canvasId = canvas?.independentCanvasId ?? canvas?.id;
-    return { kind: "node", nodeId: id, ...(canvasId ? { canvasId } : {}) };
+  const { getWorkspaceFiles, nodeDirectory, nodeCanvasId, uploadFile, removeNodeFiles, useFileUrl, useMediaPreview, pickAsset, pickAssets } = useNodeFiles();
+  const ai = useNodeAi({
+    source: () => {
+      const canvas = getCanvasContext?.();
+      const canvasId = canvas?.independentCanvasId ?? canvas?.id;
+      return { kind: "node", nodeId: id, ...(canvasId ? { canvasId } : {}) };
+    },
+    onModelsChanged: options.onModelsChanged,
   }, taskId => { node.data.generationTaskId = taskId; });
 
   const initialTaskId = node.data.generationTaskId;
@@ -91,7 +98,10 @@ export function useNode<T extends NodeOutputs = NodeOutputs>(options: NodeOption
     nodeEvent,
     nodeTools,
     ai,
+    model: useNodeModel(),
     ffmpeg: useNodeFfmpeg(),
+    asr: useNodeAsr(),
+    server: useNodeServer(),
     files: {
       getWorkspaceFiles,
       nodeDirectory,
@@ -100,6 +110,8 @@ export function useNode<T extends NodeOutputs = NodeOutputs>(options: NodeOption
       useMediaPreview,
       uploadFile: (file: File) => uploadFile(id, file),
       removeNodeFiles: () => removeNodeFiles(id),
+      pickAsset: pickAsset && ((kind: "image" | "video" | "audio") => pickAsset(id, kind)),
+      pickAssets: pickAssets && ((accept: string, multiple?: boolean, signal?: AbortSignal) => pickAssets(id, accept, multiple, signal)),
     },
     updateNodeInternals: () => updateNodeInternals([id]),
   };

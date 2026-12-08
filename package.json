@@ -77,6 +77,7 @@
     "hono": "4.13.18",
     "body-parser": "2.4.0",
     "follow-redirects": "1.16.3",
-    "qs": "6.17.1"
+    "qs": "6.17.1",
+    "@form-create/element-ui": "3.3.3"
   }
 }

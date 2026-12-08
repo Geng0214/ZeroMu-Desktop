@@ -29,7 +29,8 @@
     "./referenceItem": "./src/components/referenceItem.vue",
     "./nodeModel": "./src/nodeModel.ts",
     "./modelCatalog": "./src/modelCatalog.ts",
-    "./nodeAsr": "./src/nodeAsr.ts"
+    "./nodeAsr": "./src/nodeAsr.ts",
+    "./nodeServer": "./src/nodeServer.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"
@@ -51,7 +52,8 @@
     "eventsource-parser": "3.1.1",
     "zod": "^4.6.7",
     "vue-draggable-plus": "^0.6.1",
-    "x-sender": "1.4.6"
+    "x-sender": "1.4.6",
+    "@toonflow/plugin-server": "workspace:*"
   },
   "devDependencies": {
     "@form-create/element-ui": "^3",

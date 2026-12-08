@@ -1,6 +1,6 @@
 import { readonly, shallowRef } from "vue";
 import * as core from "./index";
-export { supportedLocales, normalizeLocale, detectLocale, msg, setLocale } from "./index";
+export { supportedLocales, normalizeLocale, detectLocale, msg, markMessages, setLocale } from "./index";
 export type { Locale, MessageDescriptor } from "./index";
 
 export const locale = readonly(shallowRef(core.getLocale()));
