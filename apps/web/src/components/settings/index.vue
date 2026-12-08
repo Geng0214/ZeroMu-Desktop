@@ -19,7 +19,7 @@
             <component
               ref="activePanelRef"
               :is="activePanel.component"
-              v-bind="['personalization', 'mcp', 'ffmpeg', 'localModels', 'mediaChannel'].includes(activePanel.id) ? { visible } : {}" />
+              v-bind="['personalization', 'mcp', 'ffmpeg', 'localModels', 'localTools', 'mediaChannel'].includes(activePanel.id) ? { visible } : {}" />
           </keep-alive>
         </div>
       </section>
@@ -41,6 +41,7 @@ import {
   IconPlug,
   IconCpu,
   IconMovie,
+  IconWand,
 } from "@tabler/icons-vue";
 
 function loadPanel(loader: AsyncComponentLoader) {
@@ -51,6 +52,7 @@ const settingsPanels = [
   { id: "general", label: "画布设置", icon: IconSettings, component: loadPanel(() => import("./panels/general/index.vue")) },
   { id: "mediaChannel", label: "模型配置", icon: IconServer, component: loadPanel(() => import("./panels/mediaChannel/index.vue")) },
   { id: "localModels", label: "本地模型", icon: IconCpu, component: loadPanel(() => import("./panels/localModels.vue")) },
+  { id: "localTools", label: "本机工具模型", icon: IconWand, component: loadPanel(() => import("./panels/localTools.vue")) },
   { id: "mcp", label: "MCP 连接", icon: IconPlug, component: loadPanel(() => import("./panels/mcp/index.vue")) },
   { id: "ffmpeg", label: "音视频依赖", icon: IconMovie, component: loadPanel(() => import("./panels/ffmpeg.vue")) },
   { id: "personalization", label: "创作偏好", icon: IconUserCog, component: loadPanel(() => import("./panels/personalization.vue")) },

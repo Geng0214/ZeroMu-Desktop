@@ -14,6 +14,11 @@
       <mediaInputActions v-else-if="!outputFile" kind="audio" :uploading="uploading" :disabled="deleting || uploading || mediaProcessing" @file="replaceOutput" />
       <span v-if="generating && previewUrl" class="progressText" role="status">正在生成新语音，当前仍可试听上一次结果</span>
     </div>
+    <template #top>
+      <el-button class="nodrag" :icon="IconMicrophone" text :loading="separating"
+        :disabled="!outputFile || generating || deleting || uploading || separating"
+        title="分离人声与伴奏" aria-label="分离人声与伴奏" @click.stop="separateOutput">分离人声</el-button>
+    </template>
     <template #bottom>
       <nodeComposer title="音频创作" :referenceCount="refList.length">
         <template #references>
@@ -84,8 +89,8 @@ import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
 import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { audioNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, inject, onMounted, onScopeDispose, ref, watch, type Ref } from "vue";
-import { ElButton, ElPopover, ElForm, ElFormItem, ElInput, ElInputNumber, ElSelect, ElOption } from "element-plus";
-import { IconPlayerStop, IconArrowUp, IconAdjustmentsHorizontal, IconChevronDown } from "@tabler/icons-vue";
+import { ElButton, ElMessage, ElPopover, ElForm, ElFormItem, ElInput, ElInputNumber, ElSelect, ElOption } from "element-plus";
+import { IconPlayerStop, IconArrowUp, IconAdjustmentsHorizontal, IconChevronDown, IconMicrophone } from "@tabler/icons-vue";
 import { getMediaCapabilityError, invalidateNodeModels, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
 import mediaActions from "@toonflow/nodes-scaffold/mediaActions";
@@ -145,6 +150,30 @@ const outputFile = computed(() => outputs.value.audio?.dataType === "AUDIO" ? ou
 const audio = ref<HTMLAudioElement>();
 const audioFailed = ref(false);
 const previewUrl = files.useFileUrl(outputFile, () => { audioFailed.value = true; });
+const separating = ref(false);
+
+// ACT: 本机 HTDemucs 分离人声与伴奏；人声替换节点输出，伴奏留在节点目录供混音。
+async function separateOutput() {
+  const source = outputFile.value;
+  if (!source || separating.value) return;
+  separating.value = true;
+  try {
+    const directory = (await files.getWorkspaceFiles().list()).directory;
+    const stem = `${files.nodeDirectory(id)}/separated-${Date.now()}`;
+    const response = await fetch("/api/localModels/separate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ directory, path: source.url, voicePath: `${stem}-voice.wav`, musicPath: `${stem}-music.wav` }),
+    });
+    const payload = await response.json().catch(() => undefined) as { code?: number; data?: { voice: string; music: string; seconds: number }; message?: string } | undefined;
+    if (!response.ok || !payload || payload.code !== 200 || !payload.data) throw new Error(payload?.message || "人声分离失败，请稍后重试");
+    outputs.value.audio = { dataType: "AUDIO", value: { url: payload.data.voice, mimeType: "audio/wav" } };
+    ElMessage.success(`已分离出人声（${payload.data.seconds.toFixed(1)} 秒），伴奏保存在 ${payload.data.music}`);
+  } catch (error) {
+    showNodeError(error, "人声分离失败");
+  } finally {
+    separating.value = false;
+  }
+}
 const canvasActive = inject<Readonly<Ref<boolean>>>("nodeCanvasActive", ref(true));
 watch(previewUrl, () => { audioFailed.value = false; });
 watch(canvasActive, active => { if (!active) audio.value?.pause(); });

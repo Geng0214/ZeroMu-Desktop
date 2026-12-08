@@ -88,6 +88,7 @@ declare module 'vue' {
     LibraryShell: typeof import('./../components/libraryShell.vue')['default']
     LocalExtensions: typeof import('./../components/settings/panels/localExtensions/index.vue')['default']
     LocalModels: typeof import('./../components/settings/panels/localModels.vue')['default']
+    LocalTools: typeof import('./../components/settings/panels/localTools.vue')['default']
     MarkdownContent: typeof import('./../components/markdownContent.vue')['default']
     MarkdownImage: typeof import('./../components/markdownImage.vue')['default']
     Mcp: typeof import('./../components/settings/panels/mcp/index.vue')['default']

@@ -31,8 +31,11 @@
     </div>
     <template #top>
       <el-button class="nodrag" :icon="IconZoomIn" text :loading="upscaling"
-        :disabled="!outputFile || generating || deleting || uploading || upscaling"
+        :disabled="!outputFile || generating || deleting || uploading || upscaling || removingBackground"
         title="超分放大" aria-label="超分放大" @click.stop="upscaleVisible = true">超分放大</el-button>
+      <el-button class="nodrag" :icon="IconCut" text :loading="removingBackground"
+        :disabled="!outputFile || generating || deleting || uploading || upscaling || removingBackground"
+        title="移除背景" aria-label="移除背景" @click.stop="removeOutputBackground">移除背景</el-button>
     </template>
     <template #bottom>
       <nodeComposer title="图片创作" :referenceCount="refList.length">
@@ -105,7 +108,7 @@ import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { imageNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { ElButton, ElDialog, ElLoading, ElImageViewer, ElMessage, ElRadioButton, ElRadioGroup } from "element-plus";
-import { IconArrowUp, IconPlayerStop, IconZoomIn } from "@tabler/icons-vue";
+import { IconArrowUp, IconCut, IconPlayerStop, IconZoomIn } from "@tabler/icons-vue";
 import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, supportsImageSize, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import promptInput from "@toonflow/nodes-scaffold/promptInput";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
@@ -146,6 +149,7 @@ const uploading = ref(false);
 const upscaleVisible = ref(false);
 const upscaleScale = ref(4);
 const upscaling = ref(false);
+const removingBackground = ref(false);
 
 // ACT: 本机超分替换当前节点输出；原文件仍保留在磁盘与撤销历史里，用户可撤销恢复。
 async function upscaleOutput() {
@@ -173,6 +177,33 @@ async function upscaleOutput() {
     showNodeError(error, "超分放大失败");
   } finally {
     upscaling.value = false;
+  }
+}
+// ACT: 本机 BiRefNet 移除背景后替换当前节点输出，保留原文件供撤销。
+async function removeOutputBackground() {
+  const source = outputFile.value;
+  if (!source || removingBackground.value) return;
+  removingBackground.value = true;
+  try {
+    const original = await fetch(source.url);
+    if (!original.ok) throw new Error("原图无法读取，请重新上传图片");
+    const result = await fetch("/api/localModels/removeBackground", {
+      method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: await original.arrayBuffer(),
+    });
+    if (!result.ok) {
+      const payload = await result.json().catch(() => undefined) as { message?: string } | undefined;
+      throw new Error(payload?.message || "本机背景移除失败，请稍后重试");
+    }
+    const blob = await result.blob();
+    if (disposed) return;
+    const url = await files.uploadFile(new File([blob], `no-background-${Date.now()}.png`, { type: "image/png" }));
+    if (disposed) return;
+    outputs.value.image = { dataType: "IMAGE", value: { url, mimeType: "image/png" } };
+    ElMessage.success("已移除背景，输出为透明 PNG");
+  } catch (error) {
+    showNodeError(error, "移除背景失败");
+  } finally {
+    removingBackground.value = false;
   }
 }
 let disposed = false;
