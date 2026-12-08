@@ -75,7 +75,10 @@ import mediaToolMenu from "@toonflow/node-shared/mediaToolMenu";
 defineOptions({
   inheritAttrs: false,
   icon: IconMusic,
-  handles: [{ id: "audio", type: "source", dataType: "AUDIO", label: "音频输出" }] satisfies NodeHandle[],
+  handles: [
+    { id: "in", type: "target", dataType: "AUDIO", label: "来源音频" },
+    { id: "audio", type: "source", dataType: "AUDIO", label: "音频输出" },
+  ] satisfies NodeHandle[],
 });
 const { node, nodeProps, outputs, nodeEvent, files, updateNodeInternals } = useNode({
   label: "音频",

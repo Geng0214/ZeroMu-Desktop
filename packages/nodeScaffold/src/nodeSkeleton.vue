@@ -163,7 +163,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, nextTick, ref, shallowRef, watch, watchEffect, type Component, type ShallowRef } from "vue";
+import { computed, inject, nextTick, onMounted, ref, shallowRef, watch, watchEffect, type Component, type ShallowRef } from "vue";
 import { Handle, Position, getTransformForBounds, pointToRendererPoint, useNode, useVueFlow, wheelDelta } from "@vue-flow/core";
 import {
   IconRefresh,
@@ -522,19 +522,30 @@ watchEffect(() => {
   // 输出由 node 持有，画布仅共享当前值；不使用 JSON 比较或触发端口重测。
   node.data.outputs = props.outputs;
 });
+// 端口增删后旧连线会指向不存在的 handle，Vue Flow 只能把端点算到节点边缘，表现为线扎在卡片上。
+// 挂载与端口变化时都清理这些失效连线，保证画布不留错位线。
+function pruneInvalidEdges() {
+  // 端口尚未就绪时不清线，避免节点定义临时为空造成误删。
+  if (!props.handles.length) return;
+  removeEdges((edges) =>
+    edges.filter(
+      (edge) =>
+        (edge.source === nodeId && !props.handles.some((item) => item.type === "source" && item.id === edge.sourceHandle)) ||
+        (edge.target === nodeId && !props.handles.some((item) => item.type === "target" && item.id === edge.targetHandle))
+    )
+  );
+  updateNodeInternals([nodeId]);
+}
+onMounted(() => {
+  if (props.loading) return;
+  nextTick(pruneInvalidEdges);
+});
 // 比较内容，避免内联数组的新引用触发渲染循环。
 watch(
   () => JSON.stringify([props.label, props.handles]),
   () => {
     if (props.loading) return;
-    removeEdges((edges) =>
-      edges.filter(
-        (edge) =>
-          (edge.source === nodeId && !props.handles.some((item) => item.type === "source" && item.id === edge.sourceHandle)) ||
-          (edge.target === nodeId && !props.handles.some((item) => item.type === "target" && item.id === edge.targetHandle))
-      )
-    );
-    updateNodeInternals([nodeId]);
+    pruneInvalidEdges();
   },
   { flush: "post" }
 );
