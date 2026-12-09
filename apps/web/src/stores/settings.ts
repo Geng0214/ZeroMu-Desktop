@@ -198,11 +198,13 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
 }
 
 /** 渠道事务和普通设置共用保存队列，服务端确认后再替换本地快照。 */
-export function syncSettings(action: () => Promise<Record<string, unknown>>) {
+export function syncSettings(action: () => Promise<Record<string, unknown> | undefined>) {
   const saving = saveQueue.then(async () => {
     const before = cloneSettings(settings.value);
     const base = savedSettings;
-    const next = requireSettings(await action());
+    const result = await action();
+    if (result === undefined) return;
+    const next = requireSettings(result);
     savedSettings = cloneSettings(next);
     applyingSettings = true;
     try { settings.value = retainChanges(before, settings.value, next) as Record<string, unknown>; }

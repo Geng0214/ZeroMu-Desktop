@@ -11,6 +11,7 @@ import * as mediaProvider from "@/utils/media/provider";
 import * as ffmpeg from "@/utils/ffmpeg";
 import * as pluginInstall from "@/utils/plugins/install";
 import * as pluginMarket from "@/utils/pluginMarket";
+import * as zeroMuAccount from "@/utils/zeroMuAccount";
 import conf, { removeLegacySettings, publicSettings, restoreSettingsCredentials } from "@/utils/conf";
 import * as ai from "@/utils/ai";
 import * as previsTools from "@/utils/ai/previsTools";
@@ -56,6 +57,7 @@ export default {
   ffmpeg,
   pluginInstall,
   pluginMarket,
+  zeroMuAccount,
   conf,
   removeLegacySettings,
   publicSettings,

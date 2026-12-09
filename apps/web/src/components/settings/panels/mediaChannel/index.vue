@@ -128,6 +128,7 @@ import type { MediaProvider } from "../mediaModel/types";
 import { kindLabels, protocolOptions, protocolKinds, type MediaChannelKind, type MediaChannelModel, type MediaChannelRow } from "./types";
 
 import type { ChannelCandidate } from "./fetchChannelModels";
+import { zeroMuAccountProviderId } from "@toonflow/providers/channelModels";
 import { creationPreferences, audioFormats } from "@/lib/creationPreferences";
 type DefaultKind = MediaChannelKind | "text";
 type ModelOption = { value: string; label: string; modelId: string };
@@ -328,7 +329,7 @@ async function loadProviders() {
     const { data } = await axios.get<{ data: MediaProvider[] }>("/api/providers/media/list");
     if (request !== loadRequest) return;
     providers.value = data.data ?? [];
-    const channelProviders = providers.value.filter(provider => matchesScope(provider.id) && provider.readme?.startsWith(channelMarker));
+    const channelProviders = providers.value.filter(provider => provider.id !== zeroMuAccountProviderId && matchesScope(provider.id) && provider.readme?.startsWith(channelMarker));
     const saved = new Set(channelProviders.map(provider => provider.id));
     // ACT: 保存后重载会带回同一渠道，只保留服务端还不存在的草稿行。
     rows.value = [...channelProviders.map(provider => {

@@ -68,7 +68,7 @@ export async function processVideo(ffmpeg: BrowserFfmpegFactory, source: string,
   return { duration: resultDuration, width: resultVideo?.width ?? video.width, height: resultVideo?.height ?? video.height };
 }
 
-/** duration 为替换片段要使用的内容时长，与区间时长不同时匀速拉伸到区间时长；省略则按区间时长截取。 */
+/** duration 为替换素材中要使用的时长，省略则取实际时长；素材匀速适配原片区间。 */
 export type VideoReplacement = { start: number; end: number; path: string; duration?: number };
 
 /** 用新片段替换原视频中互不重叠的区间，画面缩放到原视频尺寸，声音统一为 48 kHz 立体声；目录与失败清理由调用方负责。 */
@@ -92,10 +92,11 @@ export async function spliceVideo(ffmpeg: BrowserFfmpegFactory, source: string, 
   for (const range of ranges) {
     // ACT: 容许 0.05 秒的时长探测误差，超出部分按原片结尾截断。
     if (!(range.start >= cursor - 0.000001 && range.end > range.start && range.start < duration && range.end <= duration + 0.05)) throw new Error("替换区间须互不重叠且位于原视频时长内");
-    if (range.duration !== undefined && !(Number.isFinite(range.duration) && range.duration > 0)) throw new Error("替换片段的时长须为正数");
+    const replacementDuration = range.duration ?? Number(streams[range.input]?.video?.duration ?? media[range.input]?.format.duration);
+    if (!Number.isFinite(replacementDuration) || replacementDuration <= 0) throw new Error("替换片段的时长须为正数");
     if (range.start - cursor > 0.001) segments.push({ input: 0, start: cursor, read: range.start - cursor, length: range.start - cursor });
     const length = Math.min(range.end, duration) - range.start;
-    segments.push({ input: range.input, read: range.duration ?? length, length });
+    segments.push({ input: range.input, read: replacementDuration, length });
     cursor = Math.min(range.end, duration);
   }
   if (duration - cursor > 0.001) segments.push({ input: 0, start: cursor, read: duration - cursor, length: duration - cursor });

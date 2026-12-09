@@ -18,10 +18,13 @@
         label="视频"
         @loadedmetadata="resizeVideo" />
       <div v-else-if="outputFile" class="mediaEmpty" role="status"><span class="emptyHint">{{ previewInfo ? '视频文件无法读取，请重新上传' : '正在加载视频…' }}</span></div>
+      <div v-else-if="data.retake" class="mediaEmpty"><span class="emptyHint">重拍后的成片将在这里显示</span></div>
       <mediaInputActions v-else kind="video" :disabled="generating || deleting || exporting || uploading || mediaProcessing" @file="replaceOutput" />
     </div>
     <template #top>
       <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '6px', display: 'flex', alignItems: 'center' }">
+        <el-button v-if="outputFile" :icon="IconMovie" text :disabled="generating || uploading || exporting || mediaProcessing || subtitling || videoTools?.creatingAnalysis"
+          @click.stop="videoTools?.createRetake()">片段重拍</el-button>
         <el-dropdown class="nodrag" trigger="click" :disabled="!outputFile || generating || uploading || exporting || subtitling"
           @command="handleSubtitleCommand">
           <el-button :icon="IconSubtitles" text :loading="subtitling" :disabled="!outputFile || generating || uploading || exporting"
@@ -38,7 +41,7 @@
       </el-card>
     </template>
     <template #bottom>
-      <nodeComposer title="视频创作" :referenceCount="refList.length">
+      <nodeComposer :title="data.retake ? '片段重拍' : '视频创作'" :referenceCount="refList.length">
         <template #references>
           <referenceItem
             v-if="refList.length"
@@ -46,38 +49,44 @@
             @preview="setReferencePreview"
             @remove="removeReference" />
         </template>
-        <template #hint><p v-if="capabilityError">{{ capabilityError }}</p><p v-else-if="frameMode">
+        <template #hint><p v-if="retakeStage" role="status">{{ retakeStage }}</p><p v-else-if="data.retake">
+          {{ data.retakeJob ? '本轮区间和任务已保存，可继续处理。' : retakePlan.error }}
+        </p><p v-else-if="capabilityError">{{ capabilityError }}</p><p v-else-if="frameMode">
           {{ selectedMode === "startFrameOptional" ? "仅一张图片时作为尾帧；两张图片按顺序作为首帧、尾帧" : "图片引用按顺序作为首帧、尾帧" }}
         </p></template>
         <template #default="{ expanded }">
-          <promptInput v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :minHeight="160" placeholder="描述画面、动作与镜头，输入 @ 引用参考" :expandedLayout="expanded" />
+          <retakeEditor v-if="data.retake" v-model="retakeClips" :src="retakeSourceUrl" :hasSource="!!retakeSource" :duration="sourceDuration"
+            :disabled="retakeLocked" @metadata="readRetakeMetadata" />
+          <promptInput v-else v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :minHeight="160" placeholder="描述画面、动作与镜头，输入 @ 引用参考" :expandedLayout="expanded" />
         </template>
         <template #footer>
-          <modelPicker v-model="model" class="modelSelect" :models="models" :loading="modelsLoading" :disabled="generating || deleting || exporting"
+          <modelPicker v-model="model" class="modelSelect" :models="models" :loading="modelsLoading" :disabled="retakeLocked"
             @open="loadModels().catch(error => showNodeError(error, '模型读取失败'))">
             <template #empty>请先在设置中添加视频模型</template>
           </modelPicker>
-          <videoModeSelect :modelValue="mode" :modes="modeOptions" :disabled="generating || deleting || exporting || !selectedModel" @update:modelValue="data.mode = $event" />
+          <videoModeSelect :modelValue="mode" :modes="modeOptions" :disabled="retakeLocked || !selectedModel" @update:modelValue="data.mode = $event" />
           <span class="footerDivider" aria-hidden="true" />
           <generationSettings
-            :duration="duration"
+            :duration="data.retake ? undefined : duration"
             :resolution="resolution"
-            :ratio="ratio"
+            :ratio="data.retake ? retakeRatio : ratio"
             v-model:generateAudio="data.generateAudio"
             @update:duration="data.duration = $event"
             @update:resolution="data.resolution = $event"
             @update:ratio="data.ratio = $event"
-            :ratios="ratioOptions"
+            :ratios="data.retake ? [] : ratioOptions"
+            :retake="data.retake"
             :model="selectedModel"
-            :disabled="generating || deleting || exporting || !selectedModel" />
+            :disabled="retakeLocked || !selectedModel" />
           <div class="footerActions">
-            <cameraControl v-model="data.camera" video :disabled="generating || deleting || uploading || exporting" />
+            <cameraControl v-if="!data.retake" v-model="data.camera" video :disabled="generating || deleting || uploading || exporting" />
+            <el-button v-if="data.retakeJob && !generating" text @click="delete data.retakeJob">放弃本轮</el-button>
             <el-button
               class="sendButton"
               :icon="generating ? IconPlayerStop : IconArrowUp"
-              :disabled="deleting || uploading || exporting || mediaProcessing || (!generating && (!ai.canGenerate || !generationPrompt || !selectedModel || !!capabilityError))"
-              :title="generating ? '停止生成' : ai.canGenerate ? '生成视频' : '隔离试运行暂未开放生成'"
-              :aria-label="generating ? '停止生成' : '生成视频'"
+              :disabled="deleting || uploading || exporting || mediaProcessing || (!generating && (!ai.canGenerate || !canStartGeneration))"
+              :title="ai.canGenerate ? generationLabel : '隔离试运行暂未开放生成'"
+              :aria-label="generationLabel"
               @click="generating ? generationController?.abort() : startGeneration().catch((error) => showNodeError(error, '视频生成失败'))" />
           </div>
           <p v-if="!ai.canGenerate" class="generationUnavailable" role="status">隔离试运行暂未开放生成。</p>
@@ -85,25 +94,30 @@
       </nodeComposer>
     </template>
   </nodeSkeleton>
+  <videoActions v-if="outputFile" ref="videoTools" :file="outputFile" :src="previewUrl" :disabled="generating || deleting || uploading || exporting || mediaProcessing" />
   <mediaActions v-model:processing="mediaProcessing" kind="video" :file="outputFile" :src="previewUrl" :active="node.selected" :disabled="generating || deleting || uploading || exporting" />
 </template>
 
 <script setup lang="ts">
 import { runMediaModelJob } from "@toonflow/node-shared/mediaModelJob";
 import modelPicker from "@toonflow/nodes-scaffold/modelPicker";
+import { useNodePersistence } from "@toonflow/nodes-scaffold/nodeDocument";
 import { useMediaModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import { videoNodeIcon } from "@toonflow/nodes-scaffold/nodeIcons";
-import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
+import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { useVueFlow } from "@vue-flow/core";
 import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu, ElLoading, ElMessage, ElProgress } from "element-plus";
-import { IconArrowUp, IconArrowsUpDown, IconDownload, IconFileText, IconPlayerStop, IconSubtitles } from "@tabler/icons-vue";
+import { IconArrowUp, IconArrowsUpDown, IconDownload, IconFileText, IconMovie, IconPlayerStop, IconSubtitles } from "@tabler/icons-vue";
 import { appendCameraPrompt, cameraControl, cameraSettingsSchema, readCameraSettings, getMediaCapabilityError, nodeSkeleton, nodeComposer, mediaInputActions, nodeTools, showNodeError, useNode, useNodeGeneration, useNodeReferences, z, type CameraSettings, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import promptInput from "@toonflow/nodes-scaffold/promptInput";
 import videoPlayer from "@toonflow/nodes-scaffold/videoPlayer";
 import mediaActions from "@toonflow/nodes-scaffold/mediaActions";
 import referenceItem from "@toonflow/nodes-scaffold/referenceItem";
+import videoActions from "@toonflow/node-video/videoActions";
 import generationSettings from "./components/generationSettings.vue";
+import retakeEditor from "./components/retakeEditor.vue";
 import videoModeSelect from "./components/videoModeSelect.vue";
+import { finishVideoRetake, getRetakeRange, maxRetakeClips, prepareRetakeClips, readRetakeJob, type RetakeClip, type RetakeJob } from "./videoRetake";
 
 defineOptions({
   inheritAttrs: false,
@@ -114,15 +128,19 @@ defineOptions({
   ] satisfies NodeHandle[],
 });
 const vLoading = ElLoading.directive;
-const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals } = useNode({
-  label: "视频",
+const { id, node, nodeProps, nodeEvent, outputs, files, ai, ffmpeg, updateNodeInternals } = useNode({
+  label: "视频生成",
   restoreMediaTask: "video",
 });
 const flow = useVueFlow();
-// ACT: 保留旧类型、节点 ID 和文件引用，只统一内置默认标题。
-if (["视频素材", "视频生成"].includes(String(node.data.label))) node.data.label = "视频";
+// ACT: 保留旧节点 ID 和文件引用。
+if (node.data.label === "视频素材") node.data.label = "视频";
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
-const data = computed(() => node.data as { prompt: string; promptModel: PromptModel; model: string; duration?: number; resolution: string; ratio: string; mode: string; generateAudio: boolean; camera?: CameraSettings });
+const data = computed(() => node.data as {
+  prompt: string; promptModel: PromptModel; model: string; duration?: number; resolution: string; ratio: string; mode: string; generateAudio: boolean; camera?: CameraSettings;
+  retake?: boolean; retakeClips?: RetakeClip[]; retakeJob?: RetakeJob;
+  clipStart?: number; clipLength?: number; otherClips?: { start: number; length: number; prompt: string }[]; noRetakeClips?: boolean;
+});
 data.value.prompt ??= "";
 data.value.promptModel ??= [];
 data.value.model ??= "";
@@ -131,6 +149,29 @@ data.value.mode ??= "";
 data.value.generateAudio ??= true;
 data.value.ratio ??= "9:16";
 const { refList, referenceMentions, setReferencePreview, removeReference } = useNodeReferences();
+const getPersistence = useNodePersistence();
+const videoTools = ref<InstanceType<typeof videoActions>>();
+const retakeStage = ref("");
+const sourceDuration = ref(0);
+const sourceAspect = ref(0);
+const retakeSource = computed(() => {
+  const value = data.value.retake && refList.value.find(item => item.dataType === "VIDEO")?.value;
+  return value && typeof value === "object" ? value : undefined;
+});
+const retakeSourceUrl = files.useFileUrl(retakeSource, error => showNodeError(error, "原视频读取失败"));
+watch(retakeSourceUrl, () => { sourceDuration.value = sourceAspect.value = 0; }, { flush: "sync" });
+const retakeClips = computed({ get: () => data.value.retakeClips ?? [], set: value => { data.value.retakeClips = value; } });
+
+function readRetakeMetadata(length: number, aspect: number) {
+  sourceDuration.value = length;
+  sourceAspect.value = aspect;
+  if (data.value.retakeClips) return;
+  const first = { start: data.value.clipStart ?? 0, length: data.value.clipLength ?? 4, prompt: data.value.prompt };
+  retakeClips.value = data.value.noRetakeClips ? [] : [first, ...(data.value.otherClips ?? [])].slice(0, maxRetakeClips).flatMap(clip => {
+    const range = { id: crypto.randomUUID(), start: clip.start, end: Number(Math.min(clip.start + clip.length, length).toFixed(2)), prompt: clip.prompt };
+    return getRetakeRange(range, length) ? [range] : [];
+  });
+}
 const models = ref<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const uploading = ref(false);
@@ -211,14 +252,13 @@ const duration = computed(() => {
 const resolution = computed(() => selectedModel.value && getResolutions(selectedModel.value, duration.value).includes(data.value.resolution) ? data.value.resolution : "");
 const ratio = computed(() => ratioOptions.value.includes(data.value.ratio) ? data.value.ratio : "");
 const generateAudio = computed(() => selectedModel.value?.audio === "optional" ? data.value.generateAudio : selectedModel.value?.audio);
-const generationPrompt = computed(() =>
-  [
-    data.value.prompt.trim(),
+const generationPrompt = computed(() => promptWithReferences(data.value.prompt));
+function promptWithReferences(prompt: string) {
+  return [
+    prompt.trim(),
     ...refList.value.flatMap((item, index) => (item.dataType === "STRING" && item.value?.trim() ? [`参考 ${index + 1}：\n${item.value.trim()}`] : [])),
-  ]
-    .filter(Boolean)
-    .join("\n\n")
-);
+  ].filter(Boolean).join("\n\n");
+}
 const outputFile = computed(() => outputs.value.video?.dataType === "VIDEO" ? outputs.value.video.value : undefined);
 const subtitling = ref(false);
 const subtitleInput = ref<HTMLInputElement>();
@@ -370,11 +410,116 @@ const generationInput = computed<Omit<NodeVideoRequest, "directory">>(() => {
 });
 const capabilityError = computed(() => selectedModel.value ? getMediaCapabilityError(selectedModel.value, "video", generationInput.value) : undefined);
 
+const retakeLocked = computed(() => generating.value || deleting.value || exporting.value || !!data.value.retakeJob);
+const retakeRatio = computed(() => {
+  if (!sourceAspect.value) return "";
+  const distance = (value: string) => {
+    const [width, height] = value.split(":").map(Number);
+    return Math.abs(Math.log(width! / height! / sourceAspect.value));
+  };
+  return [...ratioOptions.value].sort((a, b) => distance(a) - distance(b))[0] ?? "";
+});
+
+const retakePlan = computed<{ parts?: Omit<RetakeJob["parts"][number], "taskId">[]; error?: string }>(() => {
+  if (!data.value.retake || !retakeSource.value || !sourceDuration.value) return {};
+  if (mediaCounts.value.video !== 1) return { error: "请只连接一段原视频。" };
+  if (!retakeClips.value.length || retakeClips.value.length > maxRetakeClips) return { error: `请选择 1–${maxRetakeClips} 个重拍区间。` };
+  const clips = retakeClips.value.map(clip => ({ range: getRetakeRange(clip, sourceDuration.value), prompt: clip.prompt.trim() }));
+  if (clips.some(clip => !clip.range)) return { error: "请调整片段的起止时间，使其位于原片内。" };
+  clips.sort((left, right) => left.range!.start - right.range!.start);
+  if (clips.some((clip, index) => clip.range!.start < (clips[index - 1]?.range?.end ?? 0))) return { error: "重拍区间不能重叠。" };
+  if (clips.some(clip => !clip.prompt)) return { error: "请为每个重拍片段填写提示词。" };
+  const choice = selectedModel.value;
+  if (!choice || !matchingModes.value.length) return { error: "请选择支持这些参考素材的视频模型。" };
+  if (refList.value.some(item => item.value === undefined)) return { error: "引用节点暂无内容，请先补充引用内容。" };
+  const { outputDirectory, videos, ...common } = generationInput.value;
+  const selectedResolution = getResolutions(choice).includes(data.value.resolution) ? data.value.resolution : undefined;
+  const durations = getDurations(choice).filter(value => !selectedResolution || getResolutions(choice, value).includes(selectedResolution));
+  const parts = [];
+  for (const clip of clips) {
+    const { start, end } = clip.range!;
+    const length = end - start;
+    const requestedDuration = durations.reduce<number | undefined>((nearest, value) =>
+      nearest === undefined || Math.abs(value - length) < Math.abs(nearest - length) ? value : nearest, undefined);
+    const request = { ...common, prompt: appendCameraPrompt(promptWithReferences(clip.prompt), data.value.camera, true),
+      duration: requestedDuration, resolution: selectedResolution, ratio: retakeRatio.value || undefined };
+    const error = getMediaCapabilityError(choice, "video", { ...request, videos });
+    if (error) return { error };
+    parts.push({ start, end, request });
+  }
+  return { parts };
+});
+const canStartGeneration = computed(() => data.value.retake ? !!(data.value.retakeJob || retakePlan.value.parts)
+  : !!generationPrompt.value && !!selectedModel.value && !capabilityError.value);
+const generationLabel = computed(() => generating.value ? "停止生成" : data.value.retakeJob ? "继续重拍"
+  : data.value.retake ? "重拍所选片段" : "生成视频");
+
+async function runRetake(signal: AbortSignal) {
+  const context = getPersistence?.();
+  const workspace = files.getWorkspaceFiles();
+  const canvasId = workspace.independentCanvasId ?? files.nodeCanvasId();
+  if (!context || !canvasId) throw new Error("请先打开画布再重拍");
+  const continuing = !!data.value.retakeJob;
+  const plan = retakePlan.value;
+  const sourcePath = retakeSource.value?.url;
+  if (!continuing && (!sourcePath || !plan.parts)) throw new Error(plan.error || "请先连接原视频并选择片段");
+  const job = continuing ? readRetakeJob(data.value.retakeJob, id, canvasId) : {
+    id: crypto.randomUUID(), nodeId: id, canvasId, sourcePath: sourcePath!,
+    parts: plan.parts!.map(part => ({ ...part, taskId: crypto.randomUUID() })),
+  };
+  const folder = files.nodeDirectory(id);
+  const root = `${folder}/retake${job.id.replaceAll("-", "")}`;
+  const engine = await ffmpeg(signal);
+  if (!continuing) {
+    retakeStage.value = `正在截取 ${job.parts.length} 个片段…`;
+    const parts = folder.split("/");
+    for (const [index] of parts.entries()) {
+      await workspace.mkdir(parts.slice(0, index + 1).join("/")).catch(error => {
+        if (error?.response?.data?.data?.code !== "EEXIST") throw error;
+      });
+    }
+    signal.throwIfAborted();
+    await workspace.mkdir(root);
+    try { await prepareRetakeClips(engine, root, job, signal); signal.throwIfAborted(); }
+    catch (error) {
+      await workspace.remove(root, true).catch(cleanup => showNodeError(cleanup, "重拍临时文件清理失败"));
+      throw error;
+    }
+    data.value.retakeJob = job;
+  }
+  // 先保存本轮任务编号，再提交生成，停止等待或重开时可以按原编号继续。
+  await context.save();
+  signal.throwIfAborted();
+  retakeStage.value = continuing ? "正在核对原重拍任务…" : `正在逐段重拍，共 ${job.parts.length} 段…`;
+  const output = await finishVideoRetake({
+    ffmpeg: engine, workspace, root, outputPath: `${folder}/retakeResult${crypto.randomUUID().replaceAll("-", "")}.mp4`,
+    job, ai, continuing, signal, onSplice: () => { retakeStage.value = "正在拼回原视频…"; },
+  });
+  signal.throwIfAborted();
+  const previous = outputs.value.video;
+  outputs.value.video = output;
+  delete data.value.retakeJob;
+  try { await context.save(); }
+  catch (error) {
+    outputs.value.video = previous;
+    data.value.retakeJob = job;
+    throw error;
+  }
+}
+
 async function startGeneration() {
   const choice = selectedModel.value;
   if (generating.value) throw new Error("视频正在生成，请等待完成");
   if (uploading.value || exporting.value || mediaProcessing.value) throw new Error("视频处理中，请等待完成");
   if (deleting.value) throw new Error("节点正在删除");
+  if (!ai.canGenerate) throw new Error("当前节点环境已关闭生成");
+  if (data.value.retake) {
+    const controller = generationController = new AbortController();
+    generation = generationState.run(() => runRetake(controller.signal))
+      .catch(error => { if (!controller.signal.aborted) showNodeError(error, "片段重拍失败"); })
+      .finally(() => { generationController = undefined; retakeStage.value = ""; });
+    return { status: "generating" };
+  }
   if (!choice) throw new Error("请先选择视频模型");
   if (capabilityError.value) throw new Error(capabilityError.value);
   if (!generationPrompt.value) throw new Error("请输入生成提示词");
@@ -528,6 +673,7 @@ nodeTools.register({
   parameters: z.strictObject({ prompt: z.string() }),
   execute({ prompt: value }) {
     if (deleting.value) throw new Error("节点正在删除，请稍后修改");
+    if (data.value.retake) throw new Error("请在片段重拍编辑器中填写各段提示词");
     data.value.prompt = value;
     data.value.promptModel = value.split("\n").map((text) => [{ type: "Write", text }]);
     return { prompt: value };

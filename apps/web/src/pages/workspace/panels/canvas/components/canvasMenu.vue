@@ -79,6 +79,7 @@ const props = defineProps<{
   independentCanvas?: IndependentCanvas;
   saveStatus: string;
   flushSave: (action?: () => Promise<void>) => Promise<void>;
+  getSnapshot: () => FlowExportObject;
 }>();
 const emit = defineEmits<{ retrySave: []; loaded: [text: string] }>();
 const router = useRouter();
@@ -147,7 +148,7 @@ async function previewCanvas(id: string) {
     await props.flushSave();
     const canvas = canvases.value.find(item => item.canvasId === id);
     if (!canvas) throw new Error("画布不存在，请重新获取画布列表");
-    const document = id === currentCanvasId.value ? { toonflowCanvas: true, ...toObject() } : await useWorkspaceFiles(canvas.directory).readJson(canvasContentName);
+    const document = id === currentCanvasId.value ? { toonflowCanvas: true, ...props.getSnapshot() } : await useWorkspaceFiles(canvas.directory).readJson(canvasContentName);
     validateCanvas(document);
     if (request === previewRequest && directory === props.directory) previewDocument.value = document;
   } catch (cause) {
@@ -165,7 +166,7 @@ const editingId = ref<string | null>(null);
 const nameInputs = ref<InputInstance[]>([]);
 const canvasName = ref("");
 const renameError = ref("");
-const { toObject, setNodes, setEdges, setViewport } = useVueFlow();
+const { setNodes, setEdges, setViewport } = useVueFlow();
 
 watch(() => props.directory, async (directory, _previous, onCleanup) => {
   let cancelled = false;

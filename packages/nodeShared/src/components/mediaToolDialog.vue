@@ -85,6 +85,7 @@ const getCanvas = inject<() => { id: string } | undefined>("canvas", () => undef
 const getDirectory = inject<() => string>("workspaceDirectory", () => "");
 const batchHistory = inject<(action: () => Promise<void>) => Promise<void>>("batchCanvasHistory", action => action());
 const resultHost = inject<MediaToolResults>("mediaToolResults");
+const loadNodeTypes = inject<(types: string[]) => Promise<void>>("loadNodeTypes");
 const formId = useId();
 const kindLabels: Record<string, string> = { image: "图片", video: "视频", audio: "音频", text: "文本" };
 function subtitleFormat(mime: string) {
@@ -256,7 +257,7 @@ async function process(selected: MediaTool, source: NodeMediaValue, current: Abo
   const signal = current.signal;
   let directory: string;
   let canvasId: string | undefined;
-  const outputDirectory = `assets/${crypto.randomUUID()}`;
+  const outputDirectory = files.nodeDirectory(crypto.randomUUID());
   const inputDirectory = `${outputDirectory}/inputs`;
   let workspace: WorkspaceFiles | undefined;
   const temporaryDirectories: string[] = [];
@@ -289,7 +290,7 @@ async function process(selected: MediaTool, source: NodeMediaValue, current: Abo
       const kind = subtitleFormat(mime) ? "text" : /^(image|audio|video)\/[a-z\d.+-]+$/.exec(mime)?.[1];
       if (!kind) throw new Error("此处理结果缺少对应的节点类型");
       const type = `remote-${kind}Node`;
-      if (!nodeTypes?.value?.[type]) throw new Error(`请先启用${kindLabels[kind]}节点插件`);
+      if (!loadNodeTypes && !nodeTypes?.value?.[type]) throw new Error(`请先启用${kindLabels[kind]}节点插件`);
       const label = output.label ? translate(output.label) : resultTitle;
       const existing = destinations[index];
       if (existing) {
@@ -318,7 +319,13 @@ async function process(selected: MediaTool, source: NodeMediaValue, current: Abo
     canvasId = getCanvas()?.id;
     previewOutputs(selected.outputs ?? [source]);
     workspace = files.getWorkspaceFiles();
-    await workspace.mkdir("assets").catch(error => { if (error?.response?.data?.data?.code !== "EEXIST") throw error; });
+    const parts = outputDirectory.split("/").slice(0, -1);
+    for (const [index] of parts.entries()) {
+      await workspace.mkdir(parts.slice(0, index + 1).join("/")).catch(error => {
+        if (error?.response?.data?.data?.code !== "EEXIST") throw error;
+      });
+    }
+    checkSource();
     await workspace.mkdir(outputDirectory);
     temporaryDirectories.push(outputDirectory);
     const inputs: string[] = [];
@@ -354,6 +361,7 @@ async function process(selected: MediaTool, source: NodeMediaValue, current: Abo
     checkSource();
     if (!results.length) throw new Error("处理未生成结果");
     previewOutputs(results);
+    await loadNodeTypes?.([...new Set(destinations.map(node => node.type!))]);
     for (const [index, item] of results.entries()) {
       checkSource();
       const name = item.path.split("/").at(-1);
@@ -362,7 +370,7 @@ async function process(selected: MediaTool, source: NodeMediaValue, current: Abo
       const mimeType = item.mimeType.split(";")[0].trim().toLowerCase();
       const format = subtitleFormat(mimeType);
       const kind = format ? "text" : mimeType.split("/")[0];
-      const resultDirectory = `assets/${destination.id}`;
+      const resultDirectory = files.nodeDirectory(destination.id);
       await workspace.mkdir(resultDirectory);
       temporaryDirectories.push(resultDirectory);
       const url = `${resultDirectory}/${format ? "content.md" : name}`;

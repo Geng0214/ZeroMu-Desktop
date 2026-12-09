@@ -126,11 +126,11 @@ defineOptions({
 });
 const vLoading = ElLoading.directive;
 const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals } = useNode({
-  label: "图片",
+  label: "图片生成",
   restoreMediaTask: "image",
 });
 // ACT: 保留旧类型、节点 ID 和文件引用，只统一内置默认标题。
-if (["图片素材", "图片生成"].includes(String(node.data.label))) node.data.label = "图片";
+if (node.data.label === "图片素材") node.data.label = "图片";
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
 const data = computed(() => node.data as { prompt: string; promptModel: PromptModel; model: string; size: string; ratio: string; n: number; quality?: string; camera?: CameraSettings; inpaint?: ImageInpaint });
 const generateInpaint = useImageInpaint(ai);

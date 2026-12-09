@@ -1,7 +1,7 @@
 import { channelUrl } from "./channelUrl";
 import { t } from "@/lib/i18n";
 import { z } from "zod";
-import { classifyChannelModel, getAgnesModelCapabilities, isSiliconFlow } from "@toonflow/providers/channelModels";
+import { classifyChannelModel, getAgnesModelCapabilities, isSiliconFlow, zeroMuAccountProviderId } from "@toonflow/providers/channelModels";
 import { mediaCapabilityFields } from "@toonflow/providers/mediaCapabilities";
 import conf, { publicSettings, restoreSettingsCredentials } from "@/utils/conf";
 import { assertApiUrl } from "@/utils/conf/credentialSettings";
@@ -98,10 +98,11 @@ function channelProviderSource(channel: MediaChannel) {
 `;
 }
 
-export async function saveMediaChannel(input: unknown) {
+export async function saveMediaChannel(input: unknown, accountUsername?: string) {
   const checked = mediaChannelSchema.safeParse(input);
   if (!checked.success) invalid(checked.error.issues.map(issue => issue.message).join("; "));
   const channel = checked.data;
+  if (channel.id === zeroMuAccountProviderId && !accountUsername) invalid("请在「设置 → 零幕账号」管理此渠道", 403);
   const existing = await getMediaProvider(channel.id).catch((error: unknown) => {
     if ((error as { status?: number }).status === 404) return null;
     throw error;
@@ -117,6 +118,7 @@ export async function saveMediaChannel(input: unknown) {
     const visible = publicSettings({ channel: previous }).channel as Record<string, unknown>;
     const next = { ...visible, apiUrl: channel.apiUrl, protocol: channel.protocol, ...(channel.maxConcurrentTasks !== undefined ? { maxConcurrentTasks: channel.maxConcurrentTasks } : {}), ...(channel.apiKey !== undefined ? { apiKey: channel.apiKey } : {}) };
     const config = restoreSettingsCredentials({ channel: next }, { channel: previous }, { channel: { ...visible, apiKeyRevision: channel.apiKeyRevision ?? "" } }).channel as Record<string, unknown>;
+    if (accountUsername) config.accountUsername = accountUsername;
     for (const key of ["kind", "returnBase64", "submitPath", "pollPath", "contentPath"]) delete config[key];
     if (channel.protocol === "openai") {
       if (channel.returnBase64) config.returnBase64 = true;

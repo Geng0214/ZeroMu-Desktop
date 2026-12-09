@@ -50,7 +50,7 @@
         </div>
       </section>
 
-      <section v-if="durations.length" class="optionSection">
+      <section v-if="!retake && durations.length" class="optionSection">
         <div class="optionLabel">视频时长</div>
         <div class="durationRow">
           <el-slider
@@ -81,7 +81,7 @@ import { ElButton, ElPopover, ElSlider, ElSwitch } from "element-plus";
 import { IconChevronDown } from "@tabler/icons-vue";
 import type { NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
 
-const props = defineProps<{ model?: NodeMediaModel; disabled?: boolean; ratios: string[] }>();
+const props = defineProps<{ model?: NodeMediaModel; disabled?: boolean; ratios: string[]; retake?: boolean }>();
 const duration = defineModel<number | undefined>("duration", { required: true });
 const resolution = defineModel<string>("resolution", { required: true });
 const ratio = defineModel<string>("ratio", { required: true });

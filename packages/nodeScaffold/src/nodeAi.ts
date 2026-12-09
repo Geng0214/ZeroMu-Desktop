@@ -410,8 +410,8 @@ export function useNodeAi(
     const callSignal = requestSignal(signal);
     callSignal.throwIfAborted();
     const { directory, ...request } = input;
-    const id = crypto.randomUUID();
-    onTask?.(id);
+    const id = taskOptions?.taskId ?? crypto.randomUUID();
+    if (!taskOptions?.taskId) onTask?.(id);
     const initial = await readResult<MediaTaskRecord>(await fetch("/api/ai/media/tasks/start", {
       method: "POST", headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
       body: JSON.stringify({ id, directory, mediaType, request, source: source?.() ?? { kind: "node" } }), signal: callSignal,

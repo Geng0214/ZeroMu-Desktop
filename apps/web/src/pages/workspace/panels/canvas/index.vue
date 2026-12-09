@@ -75,7 +75,7 @@
       <background v-if="canvasAppearance.grid !== 'blank'" :gap="canvasAppearance.grid === 'dots' ? 16 : 32"
         :variant="canvasAppearance.grid === 'dots' ? BackgroundVariant.Dots : BackgroundVariant.Lines"
         :patternColor="canvasAppearance.grid === 'dots' ? 'var(--canvasDotColor)' : 'var(--canvasGridColor)'" :lineWidth=".5" :size="1" />
-      <canvasMenu ref="canvasMenuRef" v-model:canvasId="canvasId" :directory="canvasDirectory" :independentCanvas="independentCanvas" :flushSave="flushCanvasSave" :saveStatus="saveStatus" @loaded="rememberCanvasSnapshot" @retrySave="flushCanvasSave().catch(() => {})">
+      <canvasMenu ref="canvasMenuRef" v-model:canvasId="canvasId" :directory="canvasDirectory" :independentCanvas="independentCanvas" :flushSave="flushCanvasSave" :getSnapshot="getCanvasSnapshot" :saveStatus="saveStatus" @loaded="rememberCanvasSnapshot" @retrySave="flushCanvasSave().catch(() => {})">
         <template #elements><canvasElements :flowId="runtimeKey" /></template>
       </canvasMenu>
       <canvasControls
@@ -176,6 +176,7 @@ import { useCanvasTools } from "./useCanvasTools";
 import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import { loadNodeComponent } from "./loadNodeComponent";
 import { useCanvasHistory } from "./useCanvasHistory";
+import { useMediaToolResults } from "./useMediaToolResults";
 import { copyNodeToClipboard, copyNodesToClipboard, nodeClipboardCommand, readClipboardNodes } from "./nodeClipboard";
 import { readClipboardText } from "@/lib/clipboard";
 import nodeMenu from "./components/nodeMenu.vue";
@@ -264,12 +265,8 @@ const nodeOrder: Record<string, number> = {
 };
 const availableNodes = computed(() => nodeOptions.value.filter(node => !nodeErrors.value[node.type])
   .sort((left, right) => (nodeOrder[left.type] ?? 8) - (nodeOrder[right.type] ?? 8) || left.type.localeCompare(right.type)));
-// 旧类型使用同一个白模预演编辑器，只在加载已有节点时出现。
-const nodeChoices = computed(() => availableNodes.value.filter(node => {
-  if (node.type === `remote-${legacyPrevisName}`) return false;
-  const match = /^remote-(image|video|audio)GenerationNode$/.exec(node.type);
-  return !match || !availableNodes.value.some(item => item.type === `remote-${match[1]}Node`);
-}));
+// 旧白模类型只在加载已有节点时使用。
+const nodeChoices = computed(() => availableNodes.value.filter(node => node.type !== `remote-${legacyPrevisName}`));
 const nodeListLoading = ref(true);
 const remoteNodeTypes = computed(() => [
   ...new Set(flow.nodes.value.map((item) => item.type).filter((type): type is string => !!type?.startsWith("remote-"))),
@@ -297,6 +294,7 @@ const edgeDisconnect = ref<{ id: string; x: number; y: number }>();
 const selectedEdgeId = ref("");
 watch([canvasId, () => props.active], () => clearEdgeSelection());
 const flow = useVueFlow(props.runtimeKey);
+const mediaResults = useMediaToolResults(flow, type => availableNodes.value.some(node => node.type === type));
 installNodePlacement(flow);
 let dragCopy: ReturnType<InstanceType<typeof selectionToolbar>["startDragCopy"]>;
 flow.onNodeDragStart(({ event, nodes }) => {
@@ -316,7 +314,8 @@ flow.onNodeDragStop(({ nodes }) => {
   else settleNodeDrag(flow, nodes);
 });
 const canvasHistory = useCanvasHistory(flow, () =>
-  canvasDirectory && canvasId.value ? JSON.stringify([canvasDirectory, canvasId.value]) : ""
+  canvasDirectory && canvasId.value ? JSON.stringify([canvasDirectory, canvasId.value]) : "",
+  mediaResults.isPersistent,
 );
 const { canUndo, canRedo } = canvasHistory;
 provide("batchCanvasHistory", canvasHistory.batch);
@@ -354,6 +353,7 @@ let workspaceController = new AbortController();
 const createCanvasContext = useCanvasTools({
   availableNodes,
   nodeChoices,
+  isPersistent: mediaResults.isPersistent,
   loadNodes: loadNodeTypes,
   flushSave: flushCanvasSave,
   menu() {
@@ -760,6 +760,8 @@ const showSavePending = debounce(() => {
 }, 1000);
 function getCanvasSnapshot() {
   const snapshot = toObject();
+  snapshot.nodes = snapshot.nodes.filter(mediaResults.isPersistent);
+  snapshot.edges = snapshot.edges.filter(mediaResults.isPersistent);
   for (const node of snapshot.nodes) Reflect.deleteProperty(node, "initialized");
   for (const edge of snapshot.edges) {
     for (const key of ["sourceX", "sourceY", "targetX", "targetY", "initialized"]) Reflect.deleteProperty(edge, key);
@@ -787,13 +789,14 @@ function backupCanvas(snapshot?: ReturnType<typeof toObject>) {
 }
 
 async function flushNodeEdits() {
-  await Promise.all(flow.getNodes.value.map(node => useNodeEvent(node.id, flow).emit("save")));
+  await Promise.all(flow.getNodes.value.filter(mediaResults.isPersistent).map(node => useNodeEvent(node.id, flow).emit("save")));
   await nextTick();
 }
 
 async function applyDiskCanvas(directory: string, fileName: string, disk: { data: CanvasDocument; text: string }) {
   const menu = canvasMenuRef.value;
   if (!menu || saveCancelled || directory !== canvasDirectory || fileName !== canvasId.value) throw new Error("当前画布已切换");
+  mediaResults.cancelAll();
   saveCanvas.cancel();
   pendingCanvasSaves.delete(JSON.stringify([directory, fileName]));
   changedWhilePaused = false;
@@ -834,7 +837,7 @@ async function refreshCanvasOnFocus() {
   const fileName = canvasId.value;
   const signal = canvasController.signal;
   const canRefresh = () => props.active && !signal.aborted && !canvasDirty.value && !savePaused && !reloadingCanvas.value
-    && !canvasCalls.value && canvasHistory.canUnload() && directory === canvasDirectory && fileName === canvasId.value;
+    && !canvasCalls.value && !mediaResults.pending.size && canvasHistory.canUnload() && directory === canvasDirectory && fileName === canvasId.value;
   if (!directory || !fileName || !savedDiskText || !canRefresh()) return;
   try {
     const disk = await useWorkspaceFiles(directory).readJsonInfo<CanvasDocument>(fileName, signal);
@@ -955,8 +958,9 @@ const nodeRuntimeFields = new Set([
 const edgeRuntimeFields = new Set(["data", "selected", "sourceNode", "targetNode", "sourceX", "sourceY", "targetX", "targetY", "events", "initialized"]);
 // ACT: 仅增删、替换元素时扫描列表；位移与 data 各自监听，单个节点变化不遍历其余节点。
 watch(
-  () => [...flow.nodes.value, ...flow.edges.value],
-  (elements) => {
+  () => [...flow.nodes.value.filter(mediaResults.isPersistent), ...flow.edges.value.filter(mediaResults.isPersistent)],
+  (elements, previous) => {
+    if (elements.length === previous?.length && elements.every((element, index) => element === previous[index])) return;
     const current = new Set<Node | Edge>(elements);
     for (const [element, stop] of elementSaveWatchers) {
       if (!current.has(element)) {
@@ -1339,6 +1343,7 @@ onMounted(() => {
   void loadRemoteNodes();
 });
 onBeforeUnmount(() => {
+  mediaResults.cancelAll();
   resetCanvasKeys();
   window.removeEventListener("keydown", updateCanvasKeys, true);
   window.removeEventListener("keyup", updateCanvasKeys, true);

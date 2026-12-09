@@ -21,6 +21,7 @@
     "@toonflow/assets": "workspace:*",
     "@toonflow/i18n": "workspace:*",
     "@toonflow/model-icons": "workspace:*",
+    "@toonflow/node-shared": "workspace:*",
     "@toonflow/node-truman-map": "workspace:*",
     "@toonflow/nodes-scaffold": "workspace:*",
     "@toonflow/providers": "workspace:*",

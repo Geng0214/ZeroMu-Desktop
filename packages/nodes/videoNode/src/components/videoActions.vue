@@ -96,6 +96,7 @@ const loadFfmpeg = useNodeFfmpeg();
 const nodeEvent = useNodeEvent();
 const getCanvas = inject<(() => { id: string } | undefined) | undefined>("canvas", undefined);
 const batchHistory = inject<(action: () => Promise<void>) => Promise<void>>("batchCanvasHistory", action => action());
+const loadNodeTypes = inject<(types: string[]) => Promise<void>>("loadNodeTypes");
 const actionLabels = { extractAudio: "提取声音", separate: "分离音视频", trim: "截取片段" };
 const action = ref<keyof typeof actionLabels>("trim");
 const visible = ref(false);
@@ -165,8 +166,11 @@ async function createVideoChild(retake = false) {
   const nodeId = crypto.randomUUID();
   creatingAnalysis.value = true;
   try {
+    await loadNodeTypes?.([type]);
     if (!nodeTypes?.value?.[type]) throw new Error(retake ? "请先启用视频生成节点插件" : "请先启用逐帧拉片节点插件");
-    if (findNode(node.id) !== node) throw new Error("原视频节点已变化，请重新操作");
+    if (!canvasId || getCanvas?.()?.id !== canvasId || findNode(node.id) !== node || props.file?.url !== source) {
+      throw new Error("画布或原视频节点已变化，请重新操作");
+    }
     const width = Math.max(240, node.dimensions.width || 320);
     const x = node.computedPosition.x + (node.dimensions.width || 320) + 80;
     let y = node.computedPosition.y;
@@ -180,7 +184,7 @@ async function createVideoChild(retake = false) {
     await batchHistory(async () => {
       try {
         // 组内视频使用绝对坐标，新拉片节点直接放到画布，不继承父组的相对位置。
-        addNodes({ id: nodeId, type, position: { x, y }, data: { label: `${node.data.label || "视频"} · ${label}`, ...(retake && { retake: true, duration: 4 }) } });
+        addNodes({ id: nodeId, type, position: { x, y }, data: { label: `${node.data.label || "视频"} · ${label}`, ...(retake && { retake: true }) } });
         await nextTick();
         if (getCanvas?.()?.id !== canvasId || findNode(node.id) !== node || props.file?.url !== source
           || !nodeTypes?.value?.[type] || !findNode(nodeId)) throw new Error("画布或视频已变化，请重新操作");

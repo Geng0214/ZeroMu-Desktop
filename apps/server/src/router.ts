@@ -189,6 +189,11 @@ import route186 from "./routes/workspaces/files/rename";
 import route187 from "./routes/workspaces/files/write";
 import route188 from "./routes/workspaces/list";
 import route189 from "./routes/workspaces/selectDirectory";
+import route190 from "./routes/zeroMuAccount/get";
+import route191 from "./routes/zeroMuAccount/login";
+import route192 from "./routes/zeroMuAccount/logout";
+import route193 from "./routes/zeroMuAccount/refreshModels";
+import route194 from "./routes/zeroMuAccount/verify";
 
 export default (app: Express) => {
   app.use("/api/agent", route1);
@@ -380,4 +385,9 @@ export default (app: Express) => {
   app.use("/api/workspaces/files/write", route187);
   app.use("/api/workspaces/list", route188);
   app.use("/api/workspaces/selectDirectory", route189);
+  app.use("/api/zeroMuAccount/get", route190);
+  app.use("/api/zeroMuAccount/login", route191);
+  app.use("/api/zeroMuAccount/logout", route192);
+  app.use("/api/zeroMuAccount/refreshModels", route193);
+  app.use("/api/zeroMuAccount/verify", route194);
 }

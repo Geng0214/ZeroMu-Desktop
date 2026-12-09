@@ -2,6 +2,7 @@ import type { MediaCapabilities } from "./mediaCapabilities";
 
 export type ChannelModelKind = "image" | "video" | "audio" | "text";
 export type ChannelProtocol = "openai" | "apimart" | "minimax" | "muse";
+export const zeroMuAccountProviderId = "zeroMuAccount";
 export const channelProtocolKinds: Record<ChannelProtocol, ChannelModelKind[]> = { openai: ["image", "video", "audio", "text"], apimart: ["image", "video"], minimax: ["video"], muse: ["image", "video"] };
 
 export function isSiliconFlow(apiUrl: string) {

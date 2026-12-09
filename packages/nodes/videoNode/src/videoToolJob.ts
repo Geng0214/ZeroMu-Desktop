@@ -110,6 +110,6 @@ export function fitSize(width: number, height: number) {
 
 export function tempo(speed: number) {
   // 每级 atempo 保持在 0.5–2，兼容旧版 FFmpeg 并避免高速播放时跳过采样。
-  if (speed < 0.5 || speed > 2) return `atempo=${Math.sqrt(speed)},atempo=${Math.sqrt(speed)}`;
-  return `atempo=${speed}`;
+  const stages = Math.max(1, Math.ceil(Math.abs(Math.log2(speed))));
+  return Array<string>(stages).fill(`atempo=${speed ** (1 / stages)}`).join(",");
 }

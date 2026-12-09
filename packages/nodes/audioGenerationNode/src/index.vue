@@ -106,9 +106,9 @@ defineOptions({
     { id: "audio", type: "source", dataType: "AUDIO", label: "音频输出" },
   ] satisfies NodeHandle[],
 });
-const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals } = useNode({ label: "音频", restoreMediaTask: "audio" });
+const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals } = useNode({ label: "音频生成", restoreMediaTask: "audio" });
 // ACT: 保留旧类型、节点 ID 和文件引用，只统一内置默认标题。
-if (["音频素材", "音频生成", "语音生成"].includes(String(node.data.label))) node.data.label = "音频";
+if (["音频素材", "语音生成"].includes(String(node.data.label))) node.data.label = "音频";
 const data = computed(() => node.data as { prompt: string; model: string; voice: string; speed: number; format: string });
 data.value.prompt ??= "";
 data.value.model ??= "";

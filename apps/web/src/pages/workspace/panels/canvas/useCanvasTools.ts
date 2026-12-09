@@ -1,7 +1,7 @@
 import { nextTick, watch, type Ref } from "vue";
 import { createIndependentCanvas } from "@/lib/independentCanvas";
 import { newGenerationData } from "@/lib/creationPreferences";
-import { useVueFlow, type XYPosition } from "@vue-flow/core";
+import { useVueFlow, type Edge, type Node, type XYPosition } from "@vue-flow/core";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
 import { useNodeToolsContext } from "@toonflow/nodes-scaffold/nodeTools";
 import { validateConnection } from "@toonflow/nodes-scaffold/connection";
@@ -13,6 +13,7 @@ import { canvasEdgeSummary, canvasNodeSummary, createCanvasQueries, isCanvasRead
 export function useCanvasTools(options: {
   availableNodes: Ref<{ type: string; label: string }[]>;
   nodeChoices: Ref<{ type: string; label: string }[]>;
+  isPersistent(element: Node | Edge): boolean;
   loadNodes(types: string[]): Promise<void>;
   flushSave(): Promise<void>;
   menu(): {
@@ -30,9 +31,9 @@ export function useCanvasTools(options: {
   watch(flow.nodes, () => nodeRevision++, { deep: 1 });
   watch(flow.edges, () => edgeRevision++, { deep: 1 });
   const readCanvas = createCanvasQueries({
-    nodes: () => flow.nodes.value,
-    edges: () => flow.edges.value,
-    findNode: flow.findNode,
+    nodes: () => flow.nodes.value.filter(options.isPersistent),
+    edges: () => flow.edges.value.filter(options.isPersistent),
+    findNode: findPersistentNode,
     viewport: () => flow.viewport.value,
     selectedCount: () => flow.getSelectedNodes.value.length,
     nodeRevision: () => nodeRevision,
@@ -43,8 +44,13 @@ export function useCanvasTools(options: {
     nodeToolPermissions: () => agentNodeToolPermissions.value,
   });
 
-  function findNode(nodeId: string) {
+  function findPersistentNode(nodeId: string) {
     const node = flow.findNode(nodeId);
+    return node && options.isPersistent(node) ? node : undefined;
+  }
+
+  function findNode(nodeId: string) {
+    const node = findPersistentNode(nodeId);
     if (!node) throw new Error(`节点不存在：${nodeId}`);
     return node;
   }
@@ -66,7 +72,7 @@ export function useCanvasTools(options: {
       // 函数定义通过 getNodeTools 按需发现，初始化消息不携带节点清单。
       tools: [],
       getNodeLabel(nodeId) {
-        const node = flow.findNode(nodeId);
+        const node = findPersistentNode(nodeId);
         const label = node?.data.label ?? node?.label;
         return typeof label === "string" && label.trim() ? label : undefined;
       },

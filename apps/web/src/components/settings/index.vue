@@ -19,7 +19,7 @@
             <component
               ref="activePanelRef"
               :is="activePanel.component"
-              v-bind="['personalization', 'mcp', 'ffmpeg', 'localModels', 'localTools', 'mediaChannel'].includes(activePanel.id) ? { visible } : {}" />
+              v-bind="['personalization', 'mcp', 'ffmpeg', 'localModels', 'localTools', 'mediaChannel', 'zeroMuAccount'].includes(activePanel.id) ? { visible } : {}" />
           </keep-alive>
         </div>
       </section>
@@ -37,6 +37,7 @@ import {
   IconSettings,
   IconInfoCircle,
   IconUserCog,
+  IconUserCircle,
   IconServer,
   IconPlug,
   IconCpu,
@@ -50,6 +51,7 @@ function loadPanel(loader: AsyncComponentLoader) {
 const settingsPanels = [
   { id: "ui", label: "界面设置", icon: IconPalette, component: loadPanel(() => import("./panels/ui.vue")) },
   { id: "general", label: "画布设置", icon: IconSettings, component: loadPanel(() => import("./panels/general/index.vue")) },
+  { id: "zeroMuAccount", label: "零幕账号", icon: IconUserCircle, component: loadPanel(() => import("./panels/zeroMuAccount.vue")) },
   { id: "mediaChannel", label: "模型配置", icon: IconServer, component: loadPanel(() => import("./panels/mediaChannel/index.vue")) },
   { id: "localModels", label: "本地模型", icon: IconCpu, component: loadPanel(() => import("./panels/localModels.vue")) },
   { id: "localTools", label: "本机工具模型", icon: IconWand, component: loadPanel(() => import("./panels/localTools.vue")) },

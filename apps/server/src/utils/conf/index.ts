@@ -35,7 +35,7 @@ type ModelReasoningPreferences = {
   mediaModels?: Partial<Record<"image" | "video" | "audio", ModelSelection>>;
 };
 
-type configuration = { workspaceDirectory: string; legacyCanvasDirectories: string[]; nativeCanvasDirectory: string; nativeCanvasLocations: Record<string, string>; nativeCanvasTrash: Record<string, CanvasTrashRecord>; nativeCanvasPurgedSources: Record<string, CanvasLegacySource>; credentialStorageKeyId: string; settings: Record<string, unknown>; mcpServers: SavedMcpServer[]; toolConfigs: Record<string, Record<string, unknown>>; nodeConfigs: Record<string, Record<string, unknown>>; remoteConnections: Record<string, RemoteTeam>; a2a: A2aSettings; desktopUpdateAttempt: desktopUpdateAttempt; skillDisplayNames: Record<string, string>; modelReasoningPreferences: ModelReasoningPreferences };
+type configuration = { workspaceDirectory: string; legacyCanvasDirectories: string[]; nativeCanvasDirectory: string; nativeCanvasLocations: Record<string, string>; nativeCanvasTrash: Record<string, CanvasTrashRecord>; nativeCanvasPurgedSources: Record<string, CanvasLegacySource>; credentialStorageKeyId: string; settings: Record<string, unknown>; mcpServers: SavedMcpServer[]; toolConfigs: Record<string, Record<string, unknown>>; nodeConfigs: Record<string, Record<string, unknown>>; remoteConnections: Record<string, RemoteTeam>; a2a: A2aSettings; desktopUpdateAttempt: desktopUpdateAttempt; skillDisplayNames: Record<string, string>; modelReasoningPreferences: ModelReasoningPreferences; zeroMuAccountDeviceId: string };
 const config = new conf<configuration>({
   cwd: configDirectory,
   configName: "settings",

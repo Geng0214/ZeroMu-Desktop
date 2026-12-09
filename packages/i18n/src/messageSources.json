@@ -1657,7 +1657,11 @@
   ],
   "本地模型": [
     "apps/web/src/components/settings/index.vue",
-    "apps/server/src/utils/desktop/index.ts"
+    "apps/server/src/utils/desktop/index.ts",
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "本机工具模型": [
+    "apps/web/src/components/settings/index.vue"
   ],
   "MCP 连接": [
     "apps/web/src/components/settings/index.vue"
@@ -1825,7 +1829,8 @@
     "apps/web/src/components/settings/panels/ffmpeg.vue"
   ],
   "已就绪": [
-    "apps/web/src/components/settings/panels/ffmpeg.vue"
+    "apps/web/src/components/settings/panels/ffmpeg.vue",
+    "apps/web/src/components/settings/panels/localTools.vue"
   ],
   "待配置": [
     "apps/web/src/components/settings/panels/ffmpeg.vue"
@@ -1948,6 +1953,7 @@
   "操作失败": [
     "apps/web/src/components/settings/panels/ffmpeg.vue",
     "apps/web/src/components/settings/panels/localExtensions/index.vue",
+    "apps/web/src/components/settings/panels/localTools.vue",
     "apps/web/src/components/settings/panels/mcp/server.vue"
   ],
   "读取下载进度失败": [
@@ -2370,6 +2376,21 @@
   ],
   "本地模型已添加": [
     "apps/web/src/components/settings/panels/localModels.vue"
+  ],
+  "这些模型在本机运行，不上传素材，也不需要模型渠道或 API Key。下载后会核对固定摘要，之后可直接在图片、视频、音频节点里使用。": [
+    "apps/web/src/components/settings/panels/localTools.vue"
+  ],
+  "下载中": [
+    "apps/web/src/components/settings/panels/localTools.vue"
+  ],
+  "下载模型": [
+    "apps/web/src/components/settings/panels/localTools.vue"
+  ],
+  "读取本机模型失败": [
+    "apps/web/src/components/settings/panels/localTools.vue"
+  ],
+  "已开始下载模型": [
+    "apps/web/src/components/settings/panels/localTools.vue"
   ],
   "MCP 功能": [
     "apps/web/src/components/settings/panels/mcp/index.vue"
@@ -5625,6 +5646,9 @@
   "没有匹配的节点": [
     "apps/web/src/pages/workspace/panels/canvas/components/nodeSearch.vue"
   ],
+  "取消处理": [
+    "apps/web/src/pages/workspace/panels/canvas/components/remoteNode.vue"
+  ],
   "重新加载节点": [
     "apps/web/src/pages/workspace/panels/canvas/components/remoteNode.vue"
   ],
@@ -5966,6 +5990,12 @@
   "未知画布操作：{0}": [
     "apps/web/src/pages/workspace/panels/canvas/useCanvasTools.ts"
   ],
+  "请先启用对应的结果节点插件": [
+    "apps/web/src/pages/workspace/panels/canvas/useMediaToolResults.ts"
+  ],
+  "处理结果节点已变化，请重新操作": [
+    "apps/web/src/pages/workspace/panels/canvas/useMediaToolResults.ts"
+  ],
   "画布编号无效": [
     "apps/web/src/router/index.ts"
   ],
@@ -6050,7 +6080,9 @@
     "apps/server/src/agent/a2a/settings.ts"
   ],
   "来源必须是当前工作区内的普通文件": [
-    "apps/server/src/agent/assets.ts"
+    "apps/server/src/agent/assets.ts",
+    "apps/server/src/utils/localModel/audio/separation.ts",
+    "apps/server/src/utils/localModel/video/processing.ts"
   ],
   "素材文件不能超过 100 MB": [
     "apps/server/src/agent/assets.ts",
@@ -6705,6 +6737,9 @@
   "仅允许本机零幕页面访问，请从客户端或本机地址打开。": [
     "apps/server/src/lib/localRequest.ts"
   ],
+  "请求已在执行": [
+    "apps/server/src/lib/mediaModelRequest.ts"
+  ],
   "字段 {0} {1}": [
     "apps/server/src/lib/middleware.ts"
   ],
@@ -6813,14 +6848,30 @@
     "apps/server/src/routes/assets/save.ts",
     "apps/server/src/routes/workspaces/files/write.ts"
   ],
+  "浏览器操作仅在桌面客户端中可用": [
+    "apps/server/src/routes/browser/input.ts"
+  ],
+  "浏览器画面仅在桌面客户端中可用": [
+    "apps/server/src/routes/browser/stream.ts"
+  ],
+  "浏览器会话不存在或已关闭": [
+    "apps/server/src/routes/browser/stream.ts"
+  ],
+  "浏览器画面连接失败": [
+    "apps/server/src/routes/browser/stream.ts"
+  ],
   "生图模型不接受视频配套权重": [
     "apps/server/src/routes/desktop/localModels/add.ts"
   ],
   "请提供要保存的文件内容": [
-    "apps/server/src/routes/desktop/saveFile.ts"
+    "apps/server/src/routes/desktop/saveFile.ts",
+    "apps/server/src/routes/localModels/importFile.ts"
   ],
   "FFmpeg 请求已在执行": [
     "apps/server/src/routes/ffmpeg/execute.ts"
+  ],
+  "插件服务请求过于频繁": [
+    "apps/server/src/routes/localModels/run.ts"
   ],
   "请在桌面端或服务器本机管理 MCP": [
     "apps/server/src/routes/mcp/servers/remove.ts",
@@ -6838,6 +6889,9 @@
   ],
   "渠道接口连接成功；尚不代表生成接口、用量或费用可用": [
     "apps/server/src/routes/mediaChannel/check.ts"
+  ],
+  "输出文件已存在，请换一个文件名": [
+    "apps/server/src/routes/mediaSubtitles/burn.ts"
   ],
   "节点不存在": [
     "apps/server/src/routes/nodes/files.ts",
@@ -6940,6 +6994,9 @@
   "已存在同名文件或目录": [
     "apps/server/src/routes/skills/create.ts",
     "apps/server/src/routes/skills/move.ts",
+    "apps/server/src/utils/localModel/audio/separation.ts",
+    "apps/server/src/utils/localModel/image/upscale.ts",
+    "apps/server/src/utils/localModel/video/processing.ts",
     "apps/server/src/utils/skills/files.ts",
     "apps/server/src/utils/workspace/files.ts"
   ],
@@ -7320,11 +7377,340 @@
   ],
   "此下载源暂不可用，请选择其他下载源": [
     "apps/server/src/utils/ffmpeg/index.ts",
+    "apps/server/src/utils/localModel/index.ts",
     "packages/ffmpeg/src/index.ts"
   ],
   "暂不支持自动下载 {0} 版本": [
     "apps/server/src/utils/ffmpeg/index.ts",
+    "apps/server/src/utils/localModel/index.ts",
     "packages/ffmpeg/src/index.ts"
+  ],
+  "照片转法线图": [
+    "apps/server/src/utils/localModel/assets/mattingNormals.ts"
+  ],
+  "视频人像抠像": [
+    "apps/server/src/utils/localModel/assets/mattingNormals.ts"
+  ],
+  "魔搭社区": [
+    "apps/server/src/utils/localModel/assets/sources.ts"
+  ],
+  "对白与停顿检测": [
+    "apps/server/src/utils/localModel/assets/speech.ts"
+  ],
+  "对白降噪": [
+    "apps/server/src/utils/localModel/assets/speech.ts"
+  ],
+  "定位画面中的字幕": [
+    "apps/server/src/utils/localModel/assets/videoProduction.ts"
+  ],
+  "读取画面中的字幕": [
+    "apps/server/src/utils/localModel/assets/videoProduction.ts"
+  ],
+  "参考画面对齐": [
+    "apps/server/src/utils/localModel/assets/videoProduction.ts"
+  ],
+  "视频主体跟踪": [
+    "apps/server/src/utils/localModel/assets/videoProduction.ts"
+  ],
+  "音频处理未完成：{0}": [
+    "apps/server/src/utils/localModel/audio/command.ts"
+  ],
+  "对白降噪需要 48 kHz 的单声道或双声道 16 位 PCM 音频": [
+    "apps/server/src/utils/localModel/audio/deepFilterNet.ts"
+  ],
+  "此版本的对白降噪运行器使用 CPU": [
+    "apps/server/src/utils/localModel/audio/deepFilterNet.ts"
+  ],
+  "本地模型正在运行，请稍后再试": [
+    "apps/server/src/utils/localModel/audio/deepFilterNet.ts",
+    "apps/server/src/utils/localModel/audio/whisper.ts",
+    "apps/server/src/utils/localModel/onnx/runner.ts"
+  ],
+  "对白降噪运行器校验失败": [
+    "apps/server/src/utils/localModel/audio/deepFilterNet.ts"
+  ],
+  "对白降噪未生成完整音轨": [
+    "apps/server/src/utils/localModel/audio/deepFilterNet.ts"
+  ],
+  "对白降噪临时目录清理失败": [
+    "apps/server/src/utils/localModel/audio/deepFilterNet.ts"
+  ],
+  "未能读取有效的音频采样": [
+    "apps/server/src/utils/localModel/audio/separation.ts",
+    "apps/server/src/utils/localModel/audio/speech.ts"
+  ],
+  "音频分段长度无效": [
+    "apps/server/src/utils/localModel/audio/separation.ts"
+  ],
+  "文件路径无效": [
+    "apps/server/src/utils/localModel/audio/separation.ts",
+    "apps/server/src/utils/localModel/image/upscale.ts",
+    "apps/server/src/utils/localModel/video/processing.ts",
+    "apps/server/src/utils/skills/files.ts",
+    "apps/server/src/utils/workspace/files.ts"
+  ],
+  "不能通过符号链接操作文件": [
+    "apps/server/src/utils/localModel/audio/separation.ts",
+    "apps/server/src/utils/localModel/image/upscale.ts",
+    "apps/server/src/utils/localModel/video/processing.ts",
+    "apps/server/src/utils/workspace/files.ts"
+  ],
+  "FFmpeg 临时目录清理失败": [
+    "apps/server/src/utils/localModel/audio/separation.ts",
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "音频采样文件不完整": [
+    "apps/server/src/utils/localModel/audio/speech.ts"
+  ],
+  "对白降噪模型返回的音轨尺寸无效": [
+    "apps/server/src/utils/localModel/audio/speech.ts"
+  ],
+  "语音检测模型返回的状态无效": [
+    "apps/server/src/utils/localModel/audio/speech.ts"
+  ],
+  "语音检测模型返回的片段数无效": [
+    "apps/server/src/utils/localModel/audio/speech.ts"
+  ],
+  "未检测到可保留的对白": [
+    "apps/server/src/utils/localModel/audio/speech.ts"
+  ],
+  "请安装 whisper.cpp 的 whisper-cli 并加入 PATH": [
+    "apps/server/src/utils/localModel/audio/whisper.ts"
+  ],
+  "运行库校验失败，请使用当前平台和版本的文件": [
+    "apps/server/src/utils/localModel/audio/whisper.ts",
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "需要 16 kHz 单声道音频和字幕语言": [
+    "apps/server/src/utils/localModel/audio/whisper.ts"
+  ],
+  "字幕语言无效": [
+    "apps/server/src/utils/localModel/audio/whisper.ts"
+  ],
+  "音频中没有可识别的采样": [
+    "apps/server/src/utils/localModel/audio/whisper.ts"
+  ],
+  "读取音频片段失败": [
+    "apps/server/src/utils/localModel/audio/whisper.ts"
+  ],
+  "字幕模型返回了无效的结果": [
+    "apps/server/src/utils/localModel/audio/whisper.ts"
+  ],
+  "语音模型返回的字幕时间码无效": [
+    "apps/server/src/utils/localModel/audio/whisper.ts"
+  ],
+  "未识别到对白，可尝试指定对白语言": [
+    "apps/server/src/utils/localModel/audio/whisper.ts"
+  ],
+  "画面轮廓与线稿提取": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "动漫人脸分区蒙版": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "手掌定位": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "手部姿势骨架": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "离线字幕运行库": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "动漫画质增强（快速）": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "动漫画质增强（均衡）": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "动漫画质增强（高质量）": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "视频补帧": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "人脸检测与跟踪": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "人像背景分割": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "图片与视频高清放大": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "图片深度估计": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "图片抠图与视频主体分割": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "图片局部擦除与修复": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "离线语音转字幕": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "人声与伴奏分离": [
+    "apps/server/src/utils/localModel/catalog.ts"
+  ],
+  "输出尺寸超过上限，请降低倍率或裁剪原图": [
+    "apps/server/src/utils/localModel/image/upscale.ts",
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "请选择静态图片，GIF 不能用于此工具": [
+    "apps/server/src/utils/localModel/image/upscale.ts"
+  ],
+  "无法解码这张图片": [
+    "apps/server/src/utils/localModel/image/upscale.ts"
+  ],
+  "请选择不超过 256 MB 的图片文件": [
+    "apps/server/src/utils/localModel/image/upscale.ts"
+  ],
+  "阿里镜像（推荐）": [
+    "apps/server/src/utils/localModel/index.ts",
+    "packages/ffmpeg/src/catalog.ts"
+  ],
+  "本地模型运行库": [
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "Windows 显卡加速运行库": [
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "安装目录必须是普通文件夹：{0}": [
+    "apps/server/src/utils/localModel/index.ts",
+    "packages/ffmpeg/src/index.ts"
+  ],
+  "插件模型已发生变化，请重新选择": [
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "未知的本地模型": [
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "请先在本地模型列表中安装对应版本的文件": [
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "文件下载失败，请更换下载源后重试": [
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "正在安装此文件，请稍后再试": [
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "模型校验失败，请使用对应版本的文件": [
+    "apps/server/src/utils/localModel/index.ts"
+  ],
+  "输入张量总大小超过 64 MiB": [
+    "apps/server/src/utils/localModel/inference.ts"
+  ],
+  "张量 {0} 的数据与形状不符": [
+    "apps/server/src/utils/localModel/inference.ts"
+  ],
+  "本地模型调用参数无效": [
+    "apps/server/src/utils/localModel/inference.ts"
+  ],
+  "本地模型响应无效": [
+    "apps/server/src/utils/localModel/inference.ts"
+  ],
+  "模型须为完整的单文件 ONNX protobuf": [
+    "apps/server/src/utils/localModel/onnx/format.ts"
+  ],
+  "本地模型仅支持内嵌权重，不能引用外部文件": [
+    "apps/server/src/utils/localModel/onnx/format.ts"
+  ],
+  "无法加载 ONNX Runtime": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "请安装对应版本的 ONNX Runtime": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "模型文件已变更，请重新检查本地模型": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "无法使用 GPU 执行此模型：{0}": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "布尔张量的元素只能为 0 或 1": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "模型输出超过 64 个，请指定需要的输出名称": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "模型没有可读取的输出": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "模型输出 {0} 的元素类型暂不支持": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "输出张量的维数超过 32": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "输出张量总大小超过 64 MiB": [
+    "apps/server/src/utils/localModel/onnx/localModelProcess.ts"
+  ],
+  "此运行器支持单文件 ONNX 模型": [
+    "apps/server/src/utils/localModel/onnx/runner.ts"
+  ],
+  "请先在本地模型列表中安装 Windows 显卡加速运行库 DirectML": [
+    "apps/server/src/utils/localModel/onnx/runner.ts"
+  ],
+  "本地模型进程已退出": [
+    "apps/server/src/utils/localModel/onnx/runner.ts"
+  ],
+  "本地模型运行超时或超过输出上限": [
+    "apps/server/src/utils/localModel/onnx/runner.ts"
+  ],
+  "当前版本不支持插件携带本机模型": [
+    "apps/server/src/utils/localModel/pluginCatalog.ts"
+  ],
+  "本地模型目录无效": [
+    "apps/server/src/utils/localModel/pluginChanges.ts"
+  ],
+  "本地模型登记文件无效": [
+    "apps/server/src/utils/localModel/pluginChanges.ts"
+  ],
+  "插件已更新，请重新加载插件": [
+    "apps/server/src/utils/localModel/pluginChanges.ts"
+  ],
+  "插件已登记同名模型，请使用更新操作": [
+    "apps/server/src/utils/localModel/pluginChanges.ts"
+  ],
+  "插件尚未登记此模型": [
+    "apps/server/src/utils/localModel/pluginChanges.ts"
+  ],
+  "本地模型登记数量超过限制": [
+    "apps/server/src/utils/localModel/pluginChanges.ts"
+  ],
+  "请提供包含视频画面的文件": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "无法取得视频帧率或画面尺寸": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "FFmpeg 执行失败": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "解码的视频帧尺寸无效": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "无法读取视频帧": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "选区内没有识别到字幕，请选择清晰且包含字幕的区域": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "请选取前后都有好帧的中间画面": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "没有可处理的视频帧": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "选区内没有找到可擦除的字幕，请调整选区后重试": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "所选画面缺少相邻好帧，请选取片段中间的一帧": [
+    "apps/server/src/utils/localModel/video/processing.ts"
+  ],
+  "视频至少需要两帧才能补帧": [
+    "apps/server/src/utils/localModel/video/processing.ts"
   ],
   "只允许零幕页面访问控制连接": [
     "apps/server/src/utils/mcp/control.ts"
@@ -8114,6 +8500,27 @@
   "供应商调用已结束": [
     "apps/server/src/utils/media/isolatedProvider.ts"
   ],
+  "兼容预览等待超时，请稍后重试": [
+    "apps/server/src/utils/media/preview.ts"
+  ],
+  "兼容预览生成失败": [
+    "apps/server/src/utils/media/preview.ts"
+  ],
+  "无法生成兼容预览，文件格式或编码不受支持": [
+    "apps/server/src/utils/media/preview.ts"
+  ],
+  "兼容预览超过 100 MB，请使用较短或较小的媒体文件": [
+    "apps/server/src/utils/media/preview.ts"
+  ],
+  "兼容预览内容为空": [
+    "apps/server/src/utils/media/preview.ts"
+  ],
+  "兼容预览生成超时，请使用较短或较小的媒体文件": [
+    "apps/server/src/utils/media/preview.ts"
+  ],
+  "兼容预览临时目录超出系统临时目录，已停止清理": [
+    "apps/server/src/utils/media/preview.ts"
+  ],
   "供应商 ID 不能是系统保留文件名": [
     "apps/server/src/utils/media/provider.ts"
   ],
@@ -8254,6 +8661,18 @@
   ],
   "供应商没有实现此方法": [
     "apps/server/src/utils/media/providerWorker.ts"
+  ],
+  "字幕处理输出超出大小限制": [
+    "apps/server/src/utils/media/subtitles.ts"
+  ],
+  "字幕处理未完成，请检查视频与字幕文件": [
+    "apps/server/src/utils/media/subtitles.ts"
+  ],
+  "这个视频没有内嵌字幕轨，无法直接提取；需要语音转字幕请使用逐帧拉片或配音工具": [
+    "apps/server/src/utils/media/subtitles.ts"
+  ],
+  "字幕轨为空，没有可导出的内容": [
+    "apps/server/src/utils/media/subtitles.ts"
   ],
   "系统配音仅支持 Windows，请选择当前设备可用的音频渠道": [
     "apps/server/src/utils/media/systemSpeech.ts"
@@ -9889,10 +10308,6 @@
   "技能路径不能包含符号链接、特殊文件或越界目录": [
     "apps/server/src/utils/skills/files.ts"
   ],
-  "文件路径无效": [
-    "apps/server/src/utils/skills/files.ts",
-    "apps/server/src/utils/workspace/files.ts"
-  ],
   "技能文件超出目录范围": [
     "apps/server/src/utils/skills/files.ts"
   ],
@@ -10165,10 +10580,10 @@
   "旧画布备份校验失败": [
     "apps/server/src/utils/workspace/canvasMigration.ts"
   ],
-  "文件名过长，单个名称最多 255 个字符": [
-    "apps/server/src/utils/workspace/files.ts"
+  "当前版本不支持从外部链接下载插件模型": [
+    "apps/server/src/utils/workspace/download.ts"
   ],
-  "不能通过符号链接操作文件": [
+  "文件名过长，单个名称最多 255 个字符": [
     "apps/server/src/utils/workspace/files.ts"
   ],
   "只能操作当前工作区内的文件": [
@@ -10778,9 +11193,6 @@
   "目标服务未提供 MCP 工具": [
     "packages/mcp/src/stdio.ts"
   ],
-  "阿里镜像（推荐）": [
-    "packages/ffmpeg/src/catalog.ts"
-  ],
   "国内下载源，建议优先使用": [
     "packages/ffmpeg/src/catalog.ts"
   ],
@@ -10851,9 +11263,6 @@
     "packages/ffmpeg/src/index.ts"
   ],
   "未找到可用程序": [
-    "packages/ffmpeg/src/index.ts"
-  ],
-  "安装目录必须是普通文件夹：{0}": [
     "packages/ffmpeg/src/index.ts"
   ],
   "{0} 下载失败（HTTP {1}）": [

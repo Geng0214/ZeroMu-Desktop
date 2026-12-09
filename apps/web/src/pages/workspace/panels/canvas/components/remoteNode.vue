@@ -1,5 +1,12 @@
 <template>
-  <nodeSkeleton v-if="loading" loading :label="node.data.label || node.type" :handles="node.data.handles" :outputs="node.data.outputs" />
+  <el-card v-if="pendingResult" class="remoteNodeState nodrag nopan" shadow="never" aria-busy="true">
+    <div class="stateHeader">
+      <strong>{{ node.data.label }}</strong>
+      <el-button text :disabled="pendingResult.cancelling" @click.stop="pendingResult.cancel()">取消处理</el-button>
+    </div>
+    <p role="status">{{ pendingResult.text }}</p>
+  </el-card>
+  <nodeSkeleton v-else-if="loading" loading :label="node.data.label || node.type" :handles="node.data.handles" :outputs="node.data.outputs" />
   <div v-else-if="code && frameState && !error && !runtimeError" class="isolatedNodeShell" :class="{ selected: node.selected }">
     <div class="isolatedDragBar">{{ node.data.label || node.type }}</div>
     <isolatedNodeView ref="isolatedView" :code="code" :state="frameState" :currentScope="currentFrameScope" :operate="operateFrame" />
@@ -38,10 +45,13 @@ import { useNodeFrameAppearance } from "@/lib/nodeFrameAppearance";
 import { useNodeInputs } from "@toonflow/nodes-scaffold/nodeInputs";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
 import type { NodeAssetKind } from "@toonflow/nodes-scaffold/workspaceFiles";
+import type { MediaToolResultState } from "@toonflow/node-shared/mediaTools";
 
 defineOptions({ inheritAttrs: false });
 const props = defineProps<{ component?: Component | string; code?: string; framePilot?: boolean; error?: string; loading?: boolean; retired?: boolean }>();
 const { node } = useNode<NodeData>();
+const getPendingResult = inject<(id: string) => MediaToolResultState | undefined>("pendingMediaToolResult");
+const pendingResult = computed(() => getPendingResult?.(node.id));
 const frameAppearance = useNodeFrameAppearance();
 const isolatedNodeView = defineAsyncComponent(() => import("./isolatedNodeView.vue"));
 const isolatedView = ref<InstanceType<typeof import("./isolatedNodeView.vue")["default"]>>();

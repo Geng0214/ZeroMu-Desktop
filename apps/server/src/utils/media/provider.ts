@@ -309,23 +309,27 @@ export async function refreshMediaProviderModels(fileName: string, revision?: st
 
 export async function deleteMediaProvider(fileName: string, revision: string) {
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
-  const path = await directory();
+  const path = await directory(revision === "");
   if (!path) invalid("供应商文件不存在", 404);
   const file = join(path, fileName);
   const release = lockWorkspaceFiles([file]);
   try {
-    const current = await readProvider(path, fileName);
-    if (current.revision !== revision) invalid("供应商文件已被修改，请刷新页面后再删除", 409);
-    await unlink(file);
+    const current = await readProvider(path, fileName).catch((cause: NodeJS.ErrnoException) => {
+      if (revision === "" && cause.code === "ENOENT") return null;
+      throw cause;
+    });
+    if ((current?.revision ?? "") !== revision) invalid("供应商文件已被修改，请刷新页面后再删除", 409);
+    const id = fileName.slice(0, -3);
+    if (current) await unlink(file);
     try {
       const settings = conf.get("settings", {});
       const configs = { ...(settings.mediaProviderConfigs as Record<string, unknown> ?? {}) };
       const defaults = { ...(settings.mediaChannelDefaults as Record<string, { providerId?: string }> ?? {}) };
-      delete configs[current.id];
-      for (const kind of Object.keys(defaults)) if (defaults[kind]?.providerId === current.id) delete defaults[kind];
-      const customProviders = Array.isArray(settings.customProviders) ? settings.customProviders.filter(provider => provider?.id !== current.id) : [];
+      delete configs[id];
+      for (const kind of Object.keys(defaults)) if (defaults[kind]?.providerId === id) delete defaults[kind];
+      const customProviders = Array.isArray(settings.customProviders) ? settings.customProviders.filter(provider => provider?.id !== id) : [];
       conf.set("settings", { ...settings, mediaProviderConfigs: configs, mediaChannelDefaults: defaults, customProviders });
-    } catch (error) { await writeWorkspaceFile(file, current.source); throw error; }
+    } catch (error) { if (current) await writeWorkspaceFile(file, current.source); throw error; }
   } finally { release(); }
 }
 

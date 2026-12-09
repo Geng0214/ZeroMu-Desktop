@@ -22,6 +22,7 @@ declare module 'vue' {
     ChatBubble: typeof import('./../components/agent/chatBubble.vue')['default']
     ContextUsage: typeof import('./../components/agent/contextUsage.vue')['default']
     Conversation: typeof import('./../components/agent/conversation.vue')['default']
+    DesktopUpdateButton: typeof import('./../components/desktopUpdateButton.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElBadge: typeof import('element-plus/es')['ElBadge']
     ElButton: typeof import('element-plus/es')['ElButton']
@@ -115,6 +116,7 @@ declare module 'vue' {
     ToolMessage: typeof import('./../components/agent/toolMessage.vue')['default']
     Ui: typeof import('./../components/settings/panels/ui.vue')['default']
     UpdateBox: typeof import('./../components/updateBox.vue')['default']
+    ZeroMuAccount: typeof import('./../components/settings/panels/zeroMuAccount.vue')['default']
   }
   export interface GlobalDirectives {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']
